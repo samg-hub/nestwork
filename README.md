@@ -8,6 +8,18 @@ collaboration studio.
 
 **Live:** https://hamneshin-office.pages.dev
 
+![Nestwork lobby](https://hamneshin-office.pages.dev/screenshots/lobby.jpg)
+
+## Gallery
+
+| Terrace and pond | Avatar customizer |
+| --- | --- |
+| ![Terrace and pond](https://hamneshin-office.pages.dev/screenshots/terrace.jpg) | ![Avatar customizer](https://hamneshin-office.pages.dev/screenshots/avatar-customizer.jpg) |
+| **Library** | **Game room** |
+| ![Library](https://hamneshin-office.pages.dev/screenshots/library.jpg) | ![Game room](https://hamneshin-office.pages.dev/screenshots/game-room.jpg) |
+| **Cafe** | **Meeting room** |
+| ![Cafe](https://hamneshin-office.pages.dev/screenshots/cafe.jpg) | ![Meeting room](https://hamneshin-office.pages.dev/screenshots/meeting-room.jpg) |
+
 ## Highlights
 
 - Name-only login, optional job title, private offices with invite links

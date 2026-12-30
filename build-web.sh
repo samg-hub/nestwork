@@ -30,4 +30,8 @@ if [ -d web/modules ]; then
     rm -rf web/dist/modules
     cp -r web/modules web/dist/modules
 fi
+if [ -d web/screenshots ]; then
+    rm -rf web/dist/screenshots
+    cp -r web/screenshots web/dist/screenshots
+fi
 echo "web build ok: web/dist/hamneshin.wasm ($(wc -c < web/dist/hamneshin.wasm) bytes)"
