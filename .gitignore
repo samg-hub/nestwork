@@ -1,0 +1,7 @@
+web/dist/
+work/
+*.wasm
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*
+node_modules/
+.DS_Store

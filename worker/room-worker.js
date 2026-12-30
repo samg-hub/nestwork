@@ -1,0 +1,766 @@
+// Nestwork — OfficeRoom Durable Object (WebSocket hibernation), protocol v2.
+// One DO instance per room code (/ws?room=CODE, default "main"; routing in
+// web/_worker.js). All v1 messages preserved; v2 adds look/title, sync
+// channels with last-state memory, knock/emote/sit/look, voice notes,
+// chat mid/replyTo + chat-react, abuse counter. No persistent storage:
+// board/note/sync live in DO memory only; per-socket state lives in the
+// hibernation attachment. Keep in sync with tools/local-server.mjs.
+
+const MAP_W = 64;
+const MAP_H = 44;
+const SPAWN = { x: 12, y: 38, dir: 1 }; // lobby, facing north
+const MAX_USERS = 60;
+const MAX_NAME = 24;
+const MAX_TITLE = 32;
+const MAX_CHAT = 500;
+const MAX_NOTE = 300;
+const MAX_BOARD_STROKES = 400;
+const MAX_MESSAGE_BYTES = 340 * 1024; // headroom for a 300KB voice note
+const MAX_SIGNAL_BYTES = 32768;
+const MAX_STROKE_BYTES = 8192;
+const MAX_SYNC_BYTES = 16 * 1024;
+const MAX_VOICE_CHARS = 300 * 1024; // base64 payload cap
+const CHAT_INTERVAL_MS = 500;
+const DM_INTERVAL_MS = 250;
+const NOTE_INTERVAL_MS = 500;
+const REACT_INTERVAL_MS = 250;
+const KNOCK_INTERVAL_MS = 1500;
+const EMOTE_INTERVAL_MS = 400;
+const SIT_INTERVAL_MS = 150;
+const LOOK_INTERVAL_MS = 250;
+const STATUS_INTERVAL_MS = 200;
+const VOICE_INTERVAL_MS = 3000; // 1 voice note / 3s
+const MOVE_PER_SECOND = 20;
+const SIGNAL_PER_10S = 120; // ICE candidates come in bursts; still capped
+const BOARD_PER_SECOND = 45;
+const SYNC_PER_SECOND = 4;
+const PING_PER_SECOND = 20;
+const GLOBAL_PER_SECOND = 240; // hard flood ceiling; excess counts as abuse
+const ABUSE_LIMIT = 50; // disconnect after this many bad messages
+const ROOM_RE = /^[a-z0-9-]{3,24}$/;
+const SYNC_CHANNELS = new Set([
+  "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks",
+]);
+// look field ranges (avatar-customizer contract)
+const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4 };
+const LOOK_FIELDS = Object.keys(LOOK_RANGES);
+const encoder = new TextEncoder();
+const byteLen = (s) => encoder.encode(s).length;
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function cleanName(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f<>\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...cleaned].slice(0, MAX_NAME).join("").trim();
+}
+
+function cleanText(raw, max) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+  return [...cleaned].slice(0, max).join("");
+}
+
+// Title / status text: like name, no angle brackets, capped.
+function cleanLabel(raw, max) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f<>\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...cleaned].slice(0, max).join("").trim();
+}
+
+function cleanInt(raw, lo, hi, fallback) {
+  if (typeof raw !== "number" && typeof raw !== "string") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? clamp(Math.trunc(n), lo, hi) : fallback;
+}
+
+const cleanAvatar = (raw) => cleanInt(raw, 0, 7, 0);
+const cleanStatus = (raw) => cleanInt(raw, 0, 5, 0);
+const cleanDir = (raw, fallback) => cleanInt(raw, 0, 3, fallback);
+
+// Sanitize look: plain object or [skin,hairStyle,hairColor,body,accessory].
+// Invalid/missing fields fall back to defaults (body defaults to avatar).
+function cleanLook(raw, avatar) {
+  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 9), accessory: 0 };
+  let src = null;
+  if (Array.isArray(raw)) {
+    src = {};
+    LOOK_FIELDS.forEach((f, i) => { src[f] = raw[i]; });
+  } else if (raw && typeof raw === "object") {
+    src = raw;
+  }
+  const out = {};
+  for (const f of LOOK_FIELDS) {
+    out[f] = src ? cleanInt(src[f], 0, LOOK_RANGES[f], defaults[f]) : defaults[f];
+  }
+  return out;
+}
+
+function cleanMid(raw) {
+  return typeof raw === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : null;
+}
+
+function peerOf(state) {
+  return {
+    id: state.id,
+    name: state.name,
+    avatar: state.avatar,
+    look: state.look,
+    title: state.title,
+    x: state.x,
+    y: state.y,
+    dir: state.dir,
+    status: state.status,
+    statusText: state.statusText,
+    sitting: !!state.sitting,
+    emote: state.emote | 0,
+  };
+}
+
+function roomCodeOf(request) {
+  const raw = new URL(request.url).searchParams.get("room");
+  if (raw === null) return "main";
+  return ROOM_RE.test(raw) ? raw : null;
+}
+
+export class OfficeRoom {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.board = []; // strokes, memory only, capped at MAX_BOARD_STROKES
+    this.note = ""; // notice-board text, memory only
+    this.sync = {}; // channel -> last data, memory only
+  }
+
+  async fetch(request) {
+    const room = roomCodeOf(request);
+    if (room === null) {
+      return Response.json({ ok: false, error: "invalid room" }, { status: 400 });
+    }
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return Response.json({ ok: true, service: "hamneshin-room", room });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      joined: false,
+      left: false,
+      room,
+      id: "",
+      name: "",
+      avatar: 0,
+      look: cleanLook(null, 0),
+      title: "",
+      x: SPAWN.x,
+      y: SPAWN.y,
+      dir: SPAWN.dir,
+      status: 0,
+      statusText: "",
+      sitting: false,
+      emote: 0,
+      abuse: 0,
+      lastBad: 0,
+      lastChat: 0,
+      lastDm: 0,
+      lastNote: 0,
+      lastReact: 0,
+      lastKnock: 0,
+      lastEmote: 0,
+      lastSit: 0,
+      lastLook: 0,
+      lastStatus: 0,
+      lastVoice: 0,
+      moveWin: 0, moveCount: 0,
+      sigWin: 0, sigCount: 0,
+      boardWin: 0, boardCount: 0,
+      syncWin: 0, syncCount: 0,
+      pingWin: 0, pingCount: 0,
+      globalWin: 0, globalCount: 0,
+    });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // --- helpers -----------------------------------------------------------
+
+  stateOf(ws) {
+    try {
+      return ws.deserializeAttachment() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  save(ws, state) {
+    try {
+      ws.serializeAttachment(state);
+    } catch {
+      /* attachment too large / socket gone: state still used for this msg */
+    }
+  }
+
+  send(ws, obj) {
+    try {
+      if (ws.readyState === 1) ws.send(JSON.stringify(obj));
+    } catch {
+      /* socket already gone; close handler will clean up */
+    }
+  }
+
+  joinedSockets() {
+    const out = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const state = this.stateOf(ws);
+      if (state && state.joined && !state.left) out.push({ ws, state });
+    }
+    return out;
+  }
+
+  broadcast(obj, exceptWs = null) {
+    for (const { ws } of this.joinedSockets()) {
+      if (ws !== exceptWs) this.send(ws, obj);
+    }
+  }
+
+  findById(id) {
+    if (typeof id !== "string" || !id) return null;
+    for (const entry of this.joinedSockets()) {
+      if (entry.state.id === id) return entry;
+    }
+    return null;
+  }
+
+  newId() {
+    const taken = new Set(this.joinedSockets().map((e) => e.state.id));
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const bytes = crypto.getRandomValues(new Uint8Array(6));
+      let id = "";
+      for (const b of bytes) id += b.toString(36).padStart(2, "0");
+      id = id.slice(0, 8);
+      if (!taken.has(id)) return id;
+    }
+    return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  }
+
+  newMid() {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    let s = "";
+    for (const b of bytes) s += b.toString(36).padStart(2, "0");
+    return "m" + Date.now().toString(36) + s.slice(0, 8);
+  }
+
+  error(ws, msg) {
+    this.send(ws, { t: "error", msg });
+  }
+
+  // Fixed-window rate counter stored in the attachment.
+  rateOk(state, winKey, countKey, limit, windowMs, now) {
+    if (now - state[winKey] >= windowMs) {
+      state[winKey] = now;
+      state[countKey] = 0;
+    }
+    state[countKey] += 1;
+    return state[countKey] <= limit;
+  }
+
+  // Count a bad message (invalid/oversize/unknown/flood). Counter decays
+  // 1 per 5s of good behaviour so rare client glitches never add up;
+  // a fast flooder still hits ABUSE_LIMIT and is disconnected.
+  // Returns true when the socket was closed and handling must stop.
+  noteBad(ws, state, now, errMsg = null) {
+    if (state.lastBad) {
+      const decay = Math.floor((now - state.lastBad) / 5000);
+      if (decay > 0) state.abuse = Math.max(0, (state.abuse | 0) - decay);
+    }
+    state.abuse = (state.abuse | 0) + 1;
+    state.lastBad = now;
+    this.save(ws, state);
+    if (errMsg) this.error(ws, errMsg);
+    if (state.abuse >= ABUSE_LIMIT) {
+      try {
+        ws.close(1008, "abuse limit");
+      } catch {
+        /* already gone */
+      }
+      this.cleanup(ws);
+      return true;
+    }
+    return false;
+  }
+
+  nearSet(raw, selfId) {
+    const near = new Set(
+      (Array.isArray(raw) ? raw : [])
+        .filter((id) => typeof id === "string" && id.length <= 32)
+        .slice(0, MAX_USERS),
+    );
+    if (selfId) near.add(selfId);
+    return near;
+  }
+
+  // --- hibernation handlers ----------------------------------------------
+
+  async webSocketMessage(ws, message) {
+    const state = this.stateOf(ws);
+    if (!state || state.left) return;
+    const now = Date.now();
+    if (typeof message !== "string") {
+      this.noteBad(ws, state, now, "binary not supported");
+      return;
+    }
+    if (byteLen(message) > MAX_MESSAGE_BYTES) {
+      this.noteBad(ws, state, now, "message too large");
+      return;
+    }
+    let msg;
+    try {
+      msg = JSON.parse(message);
+    } catch {
+      this.noteBad(ws, state, now, "invalid json");
+      return;
+    }
+    if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.t !== "string") {
+      this.noteBad(ws, state, now, "invalid message");
+      return;
+    }
+    // Hard flood ceiling across all types (per-type limits below just drop).
+    if (!this.rateOk(state, "globalWin", "globalCount", GLOBAL_PER_SECOND, 1000, now)) {
+      this.noteBad(ws, state, now);
+      return;
+    }
+
+    if (msg.t === "ping") {
+      if (!this.rateOk(state, "pingWin", "pingCount", PING_PER_SECOND, 1000, now)) {
+        this.noteBad(ws, state, now);
+        return;
+      }
+      this.save(ws, state);
+      this.send(ws, { t: "pong", ts: Number.isFinite(msg.ts) ? msg.ts : now });
+      return;
+    }
+
+    if (msg.t === "join") {
+      this.handleJoin(ws, state, msg, now);
+      return;
+    }
+
+    if (!state.joined) {
+      this.noteBad(ws, state, now, "not joined");
+      return;
+    }
+
+    switch (msg.t) {
+      case "move": {
+        if (!this.rateOk(state, "moveWin", "moveCount", MOVE_PER_SECOND, 1000, now)) {
+          this.save(ws, state);
+          return; // excess moves are dropped
+        }
+        const x = Number(msg.x);
+        const y = Number(msg.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        state.x = clamp(x, 0, MAP_W);
+        state.y = clamp(y, 0, MAP_H);
+        state.dir = cleanDir(msg.dir, state.dir);
+        this.save(ws, state);
+        this.broadcast(
+          { t: "move", id: state.id, x: state.x, y: state.y, dir: state.dir, moving: !!msg.moving },
+          ws,
+        );
+        return;
+      }
+
+      case "chat": {
+        if (now - state.lastChat < CHAT_INTERVAL_MS) return; // dropped
+        const text = cleanText(msg.text, MAX_CHAT);
+        if (!text) {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        state.lastChat = now;
+        this.save(ws, state);
+        const scope = msg.scope === "near" ? "near" : "all";
+        const out = {
+          t: "chat",
+          mid: cleanMid(msg.mid) || this.newMid(),
+          replyTo: cleanMid(msg.replyTo),
+          from: state.id,
+          name: state.name,
+          scope,
+          text,
+          ts: now,
+        };
+        if (scope === "all") {
+          this.broadcast(out);
+        } else {
+          const near = this.nearSet(msg.near, state.id);
+          for (const entry of this.joinedSockets()) {
+            if (near.has(entry.state.id)) this.send(entry.ws, out);
+          }
+        }
+        return;
+      }
+
+      case "chat-react": {
+        if (now - state.lastReact < REACT_INTERVAL_MS) return;
+        const mid = cleanMid(msg.mid);
+        const emoji = cleanText(msg.emoji, 32);
+        if (!mid || !emoji) {
+          this.noteBad(ws, state, now, "invalid chat-react");
+          return;
+        }
+        state.lastReact = now;
+        this.save(ws, state);
+        this.broadcast(
+          { t: "chat-react", mid, emoji, from: state.id, name: state.name, ts: now },
+          ws,
+        );
+        return;
+      }
+
+      case "dm": {
+        if (now - state.lastDm < DM_INTERVAL_MS) return;
+        const text = cleanText(msg.text, MAX_CHAT);
+        if (!text) {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        const target = this.findById(msg.to);
+        if (!target) {
+          this.error(ws, "user not found");
+          return;
+        }
+        state.lastDm = now;
+        this.save(ws, state);
+        this.send(target.ws, {
+          t: "dm",
+          mid: cleanMid(msg.mid) || this.newMid(),
+          replyTo: cleanMid(msg.replyTo),
+          from: state.id,
+          name: state.name,
+          text,
+          ts: now,
+        });
+        return;
+      }
+
+      case "status": {
+        if (now - state.lastStatus < STATUS_INTERVAL_MS) return;
+        state.lastStatus = now;
+        state.status = cleanStatus(msg.status);
+        if (msg.statusText !== undefined) state.statusText = cleanLabel(msg.statusText, 48);
+        this.save(ws, state);
+        this.broadcast(
+          { t: "status", id: state.id, status: state.status, statusText: state.statusText },
+          ws,
+        );
+        return;
+      }
+
+      case "react": {
+        if (now - state.lastReact < REACT_INTERVAL_MS) return;
+        const emoji = cleanText(msg.emoji, 32);
+        if (!emoji) {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        state.lastReact = now;
+        this.save(ws, state);
+        this.broadcast({ t: "react", id: state.id, emoji }, ws);
+        return;
+      }
+
+      case "knock": {
+        if (now - state.lastKnock < KNOCK_INTERVAL_MS) return;
+        const target = this.findById(msg.to);
+        if (!target || target.ws === ws) {
+          this.error(ws, "user not found");
+          return;
+        }
+        state.lastKnock = now;
+        this.save(ws, state);
+        this.send(target.ws, { t: "knock", from: state.id, name: state.name, ts: now });
+        return;
+      }
+
+      case "emote": {
+        if (now - state.lastEmote < EMOTE_INTERVAL_MS) return;
+        const kind = cleanInt(msg.kind, -1, 3, -1);
+        if (kind < 0 || Number(msg.kind) !== kind) {
+          this.noteBad(ws, state, now, "invalid emote");
+          return;
+        }
+        state.lastEmote = now;
+        state.emote = kind;
+        this.save(ws, state);
+        this.broadcast({ t: "emote", id: state.id, kind, ts: now }, ws);
+        return;
+      }
+
+      case "sit": {
+        if (now - state.lastSit < SIT_INTERVAL_MS) return;
+        state.lastSit = now;
+        state.sitting = !!msg.on;
+        this.save(ws, state);
+        this.broadcast({ t: "sit", id: state.id, on: state.sitting }, ws);
+        return;
+      }
+
+      case "look": {
+        if (now - state.lastLook < LOOK_INTERVAL_MS) return;
+        if (msg.look !== undefined &&
+            !(Array.isArray(msg.look) || (msg.look && typeof msg.look === "object"))) {
+          this.noteBad(ws, state, now, "invalid look");
+          return;
+        }
+        state.lastLook = now;
+        if (msg.look !== undefined) state.look = cleanLook(msg.look, state.avatar);
+        if (msg.title !== undefined) state.title = cleanLabel(msg.title, MAX_TITLE);
+        this.save(ws, state);
+        this.broadcast(
+          { t: "look", id: state.id, look: state.look, title: state.title },
+          ws,
+        );
+        return;
+      }
+
+      case "sync": {
+        if (!SYNC_CHANNELS.has(msg.channel) || !("data" in msg)) {
+          this.noteBad(ws, state, now, "invalid sync channel");
+          return;
+        }
+        if (!this.rateOk(state, "syncWin", "syncCount", SYNC_PER_SECOND, 1000, now)) {
+          this.save(ws, state);
+          return; // excess sync dropped; client throttles to 4/s
+        }
+        let size = 0;
+        try {
+          size = byteLen(JSON.stringify(msg.data ?? null));
+        } catch {
+          this.noteBad(ws, state, now, "invalid sync data");
+          return;
+        }
+        if (size > MAX_SYNC_BYTES) {
+          this.noteBad(ws, state, now, "sync data too large");
+          return;
+        }
+        this.save(ws, state);
+        this.sync[msg.channel] = msg.data ?? null;
+        this.broadcast(
+          { t: "sync", channel: msg.channel, data: this.sync[msg.channel], from: state.id, name: state.name, ts: now },
+          ws,
+        );
+        return;
+      }
+
+      case "voice": {
+        if (now - state.lastVoice < VOICE_INTERVAL_MS) {
+          this.error(ws, "voice rate limited");
+          return;
+        }
+        const data = msg.data;
+        if (typeof data !== "string" || !data || data.length > MAX_VOICE_CHARS ||
+            !/^[A-Za-z0-9+/=_-]+$/.test(data)) {
+          this.noteBad(ws, state, now, "invalid voice data");
+          return;
+        }
+        state.lastVoice = now;
+        this.save(ws, state);
+        const scope = msg.scope === "near" ? "near" : "all";
+        const out = {
+          t: "voice",
+          from: state.id,
+          name: state.name,
+          scope,
+          data,
+          mime: cleanLabel(msg.mime, 64) || "audio/webm",
+          dur: clamp(Number(msg.dur) || 0, 0, 20),
+          ts: now,
+        };
+        if (scope === "all") {
+          this.broadcast(out, ws);
+        } else {
+          const near = this.nearSet(msg.near, null);
+          near.delete(state.id);
+          for (const entry of this.joinedSockets()) {
+            if (near.has(entry.state.id)) this.send(entry.ws, out);
+          }
+        }
+        return;
+      }
+
+      case "signal": {
+        if (!this.rateOk(state, "sigWin", "sigCount", SIGNAL_PER_10S, 10000, now)) {
+          this.save(ws, state);
+          return;
+        }
+        this.save(ws, state);
+        const target = this.findById(msg.to);
+        if (!target) return; // peer already left; drop silently (RTC teardown race)
+        let size = 0;
+        try {
+          size = byteLen(JSON.stringify(msg.data ?? null));
+        } catch {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        if (size > MAX_SIGNAL_BYTES) {
+          this.noteBad(ws, state, now, "signal too large");
+          return;
+        }
+        this.send(target.ws, { t: "signal", from: state.id, data: msg.data ?? null });
+        return;
+      }
+
+      case "board": {
+        if (!this.rateOk(state, "boardWin", "boardCount", BOARD_PER_SECOND, 1000, now)) {
+          this.save(ws, state);
+          return;
+        }
+        this.save(ws, state);
+        const stroke = msg.stroke;
+        if (!stroke || typeof stroke !== "object" || Array.isArray(stroke)) {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        let size = 0;
+        try {
+          size = byteLen(JSON.stringify(stroke));
+        } catch {
+          this.noteBad(ws, state, now);
+          return;
+        }
+        if (size > MAX_STROKE_BYTES) {
+          this.noteBad(ws, state, now, "stroke too large");
+          return;
+        }
+        if (stroke.clear) {
+          this.board = [];
+          this.broadcast({ t: "board", stroke: { clear: 1 } }, ws);
+          return;
+        }
+        this.board.push(stroke);
+        if (this.board.length > MAX_BOARD_STROKES) {
+          this.board.splice(0, this.board.length - MAX_BOARD_STROKES);
+        }
+        this.broadcast({ t: "board", stroke }, ws);
+        return;
+      }
+
+      case "note": {
+        if (now - state.lastNote < NOTE_INTERVAL_MS) return;
+        const text = cleanText(msg.text, MAX_NOTE);
+        state.lastNote = now;
+        this.save(ws, state);
+        this.note = text;
+        this.broadcast({ t: "note", text, from: state.id, name: state.name }, ws);
+        return;
+      }
+
+      default:
+        this.noteBad(ws, state, now, "unknown message type");
+    }
+  }
+
+  handleJoin(ws, state, msg, now) {
+    if (state.joined) {
+      this.noteBad(ws, state, now, "already joined");
+      return;
+    }
+    const name = cleanName(msg.name);
+    if (!name) {
+      this.noteBad(ws, state, now, "invalid name");
+      return;
+    }
+    const peers = this.joinedSockets();
+    if (peers.length >= MAX_USERS) {
+      this.error(ws, "room full");
+      try {
+        ws.close(1013, "room full");
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    state.joined = true;
+    state.left = false;
+    state.id = this.newId();
+    state.name = name;
+    state.avatar = cleanAvatar(msg.avatar);
+    state.look = cleanLook(msg.look, state.avatar);
+    state.title = cleanLabel(msg.title, MAX_TITLE);
+    state.x = SPAWN.x;
+    state.y = SPAWN.y;
+    state.dir = SPAWN.dir;
+    state.status = 0;
+    state.statusText = "";
+    state.sitting = false;
+    state.emote = 0;
+    this.save(ws, state);
+    this.send(ws, {
+      t: "welcome",
+      id: state.id,
+      room: state.room || "main",
+      me: peerOf(state),
+      peers: peers.map((e) => peerOf(e.state)),
+      board: this.board,
+      note: this.note,
+      sync: { ...this.sync },
+      locks: this.sync.locks ?? {},
+      map: { w: MAP_W, h: MAP_H },
+    });
+    this.broadcast({ t: "join", peer: peerOf(state) }, ws);
+  }
+
+  cleanup(ws) {
+    const state = this.stateOf(ws);
+    if (!state || !state.joined || state.left) return;
+    state.left = true;
+    state.joined = false;
+    this.save(ws, state);
+    this.broadcast({ t: "leave", id: state.id }, ws);
+  }
+
+  async webSocketClose(ws, code, reason, wasClean) {
+    this.cleanup(ws);
+    try {
+      ws.close(code, reason);
+    } catch {
+      /* already closed */
+    }
+  }
+
+  async webSocketError(ws, error) {
+    this.cleanup(ws);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/" || url.pathname === "/health") {
+      return Response.json({ ok: true, service: "hamneshin-room" });
+    }
+    if (url.pathname === "/ws") {
+      const room = roomCodeOf(request);
+      if (room === null) {
+        return Response.json({ ok: false, error: "invalid room" }, { status: 400 });
+      }
+      if (!env || !env.ROOM) {
+        return new Response("room binding missing", { status: 503 });
+      }
+      return env.ROOM.get(env.ROOM.idFromName(room)).fetch(request);
+    }
+    return new Response("not found", { status: 404 });
+  },
+};

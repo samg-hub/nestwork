@@ -1,0 +1,626 @@
+// Nestwork — local dev/test server: static web/dist + WebSocket rooms on
+// /ws?room=CODE (default "main", each code an isolated room like a DO).
+// Exactly the same protocol and validation as worker/room-worker.js (keep
+// in sync); per-socket state is kept in a plain object here instead of a
+// hibernation attachment. Port 8791 (override with PORT), dist ../web/dist
+// (override with HAMNESHIN_DIST). Rooms work even when dist does not exist.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+let WebSocketServer;
+try {
+  ({ WebSocketServer } = require(
+    path.join(os.homedir(), "workspace/tools/shot/node_modules/ws"),
+  ));
+} catch {
+  ({ WebSocketServer } = require("ws"));
+}
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DIST = process.env.HAMNESHIN_DIST
+  ? path.resolve(process.env.HAMNESHIN_DIST)
+  : path.resolve(HERE, "../web/dist");
+const PORT = Number(process.env.PORT) || 8791;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".webp": "image/webp",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".webm": "video/webm",
+};
+
+// --- protocol constants/helpers: mirror worker/room-worker.js --------------
+const MAP_W = 64;
+const MAP_H = 44;
+const SPAWN = { x: 12, y: 38, dir: 1 };
+const MAX_USERS = 60;
+const MAX_NAME = 24;
+const MAX_TITLE = 32;
+const MAX_CHAT = 500;
+const MAX_NOTE = 300;
+const MAX_BOARD_STROKES = 400;
+const MAX_MESSAGE_BYTES = 340 * 1024;
+const MAX_SIGNAL_BYTES = 32768;
+const MAX_STROKE_BYTES = 8192;
+const MAX_SYNC_BYTES = 16 * 1024;
+const MAX_VOICE_CHARS = 300 * 1024;
+const CHAT_INTERVAL_MS = 500;
+const DM_INTERVAL_MS = 250;
+const NOTE_INTERVAL_MS = 500;
+const REACT_INTERVAL_MS = 250;
+const KNOCK_INTERVAL_MS = 1500;
+const EMOTE_INTERVAL_MS = 400;
+const SIT_INTERVAL_MS = 150;
+const LOOK_INTERVAL_MS = 250;
+const STATUS_INTERVAL_MS = 200;
+const VOICE_INTERVAL_MS = 3000;
+const MOVE_PER_SECOND = 20;
+const SIGNAL_PER_10S = 120;
+const BOARD_PER_SECOND = 45;
+const SYNC_PER_SECOND = 4;
+const PING_PER_SECOND = 20;
+const GLOBAL_PER_SECOND = 240;
+const ABUSE_LIMIT = 50;
+const ROOM_RE = /^[a-z0-9-]{3,24}$/;
+const SYNC_CHANNELS = new Set([
+  "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks",
+]);
+const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4 };
+const LOOK_FIELDS = Object.keys(LOOK_RANGES);
+const byteLen = (s) => Buffer.byteLength(s, "utf8");
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+function cleanName(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f<>\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...cleaned].slice(0, MAX_NAME).join("").trim();
+}
+
+function cleanText(raw, max) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+  return [...cleaned].slice(0, max).join("");
+}
+
+function cleanLabel(raw, max) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f<>\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...cleaned].slice(0, max).join("").trim();
+}
+
+function cleanInt(raw, lo, hi, fallback) {
+  if (typeof raw !== "number" && typeof raw !== "string") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? clamp(Math.trunc(n), lo, hi) : fallback;
+}
+
+const cleanAvatar = (raw) => cleanInt(raw, 0, 7, 0);
+const cleanStatus = (raw) => cleanInt(raw, 0, 5, 0);
+const cleanDir = (raw, fallback) => cleanInt(raw, 0, 3, fallback);
+
+function cleanLook(raw, avatar) {
+  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 9), accessory: 0 };
+  let src = null;
+  if (Array.isArray(raw)) {
+    src = {};
+    LOOK_FIELDS.forEach((f, i) => { src[f] = raw[i]; });
+  } else if (raw && typeof raw === "object") {
+    src = raw;
+  }
+  const out = {};
+  for (const f of LOOK_FIELDS) {
+    out[f] = src ? cleanInt(src[f], 0, LOOK_RANGES[f], defaults[f]) : defaults[f];
+  }
+  return out;
+}
+
+const cleanMid = (raw) =>
+  typeof raw === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : null;
+
+const peerOf = (s) => ({
+  id: s.id, name: s.name, avatar: s.avatar, look: s.look, title: s.title,
+  x: s.x, y: s.y, dir: s.dir, status: s.status, statusText: s.statusText,
+  sitting: !!s.sitting, emote: s.emote | 0,
+});
+
+// --- rooms ------------------------------------------------------------------
+// code -> { code, clients:Set, board:[], note:"", sync:{} } (memory only,
+// like a DO; empty rooms keep their sync/board until process restart).
+const rooms = new Map();
+
+function roomOf(code) {
+  let room = rooms.get(code);
+  if (!room) {
+    if (rooms.size >= 512) {
+      for (const [c, r] of rooms) if (r.clients.size === 0) rooms.delete(c);
+    }
+    room = { code, clients: new Set(), board: [], note: "", sync: {} };
+    rooms.set(code, room);
+  }
+  return room;
+}
+
+function send(client, obj) {
+  try {
+    if (client.ws.readyState === 1) client.ws.send(JSON.stringify(obj));
+  } catch {
+    /* gone; close handler cleans up */
+  }
+}
+
+const joinedClients = (room) =>
+  [...room.clients].filter((c) => c.state.joined && !c.state.left);
+
+function broadcast(room, obj, except = null) {
+  for (const c of joinedClients(room)) if (c !== except) send(c, obj);
+}
+
+function findById(room, id) {
+  if (typeof id !== "string" || !id) return null;
+  return joinedClients(room).find((c) => c.state.id === id) || null;
+}
+
+function newId(room) {
+  const taken = new Set(joinedClients(room).map((c) => c.state.id));
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let id = "";
+    for (const b of crypto.randomBytes(6)) id += b.toString(36).padStart(2, "0");
+    id = id.slice(0, 8);
+    if (!taken.has(id)) return id;
+  }
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+}
+
+function newMid() {
+  let s = "";
+  for (const b of crypto.randomBytes(6)) s += b.toString(36).padStart(2, "0");
+  return "m" + Date.now().toString(36) + s.slice(0, 8);
+}
+
+const error = (client, msg) => send(client, { t: "error", msg });
+
+function rateOk(state, winKey, countKey, limit, windowMs, now) {
+  if (now - state[winKey] >= windowMs) {
+    state[winKey] = now;
+    state[countKey] = 0;
+  }
+  state[countKey] += 1;
+  return state[countKey] <= limit;
+}
+
+// Mirror of OfficeRoom.noteBad: decay 1/5s, disconnect at ABUSE_LIMIT.
+function noteBad(client, now, errMsg = null) {
+  const state = client.state;
+  if (state.lastBad) {
+    const decay = Math.floor((now - state.lastBad) / 5000);
+    if (decay > 0) state.abuse = Math.max(0, (state.abuse | 0) - decay);
+  }
+  state.abuse = (state.abuse | 0) + 1;
+  state.lastBad = now;
+  if (errMsg) error(client, errMsg);
+  if (state.abuse >= ABUSE_LIMIT) {
+    try { client.ws.close(1008, "abuse limit"); } catch { /* already gone */ }
+    cleanup(client);
+    return true;
+  }
+  return false;
+}
+
+function nearSet(raw, selfId) {
+  const near = new Set(
+    (Array.isArray(raw) ? raw : [])
+      .filter((id) => typeof id === "string" && id.length <= 32)
+      .slice(0, MAX_USERS),
+  );
+  if (selfId) near.add(selfId);
+  return near;
+}
+
+function handleJoin(client, msg, now) {
+  const { room, state } = client;
+  if (state.joined) return noteBad(client, now, "already joined");
+  const name = cleanName(msg.name);
+  if (!name) return noteBad(client, now, "invalid name");
+  const peers = joinedClients(room);
+  if (peers.length >= MAX_USERS) {
+    error(client, "room full");
+    try { client.ws.close(1013, "room full"); } catch { /* ignore */ }
+    return;
+  }
+  Object.assign(state, {
+    joined: true, left: false, id: newId(room), name,
+    avatar: cleanAvatar(msg.avatar),
+    title: cleanLabel(msg.title, MAX_TITLE),
+    x: SPAWN.x, y: SPAWN.y, dir: SPAWN.dir, status: 0, statusText: "",
+    sitting: false, emote: 0,
+  });
+  state.look = cleanLook(msg.look, state.avatar);
+  send(client, {
+    t: "welcome",
+    id: state.id,
+    room: room.code,
+    me: peerOf(state),
+    peers: peers.map((c) => peerOf(c.state)),
+    board: room.board,
+    note: room.note,
+    sync: { ...room.sync },
+    locks: room.sync.locks ?? {},
+    map: { w: MAP_W, h: MAP_H },
+  });
+  broadcast(room, { t: "join", peer: peerOf(state) }, client);
+}
+
+function handleMessage(client, raw, isBinary) {
+  const { room, state } = client;
+  if (state.left) return;
+  const now = Date.now();
+  if (isBinary) return noteBad(client, now, "binary not supported");
+  const message = raw.toString();
+  if (byteLen(message) > MAX_MESSAGE_BYTES) return noteBad(client, now, "message too large");
+  let msg;
+  try {
+    msg = JSON.parse(message);
+  } catch {
+    return noteBad(client, now, "invalid json");
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.t !== "string") {
+    return noteBad(client, now, "invalid message");
+  }
+  if (!rateOk(state, "globalWin", "globalCount", GLOBAL_PER_SECOND, 1000, now)) {
+    return noteBad(client, now);
+  }
+  if (msg.t === "ping") {
+    if (!rateOk(state, "pingWin", "pingCount", PING_PER_SECOND, 1000, now)) {
+      return noteBad(client, now);
+    }
+    return send(client, { t: "pong", ts: Number.isFinite(msg.ts) ? msg.ts : now });
+  }
+  if (msg.t === "join") return handleJoin(client, msg, now);
+  if (!state.joined) return noteBad(client, now, "not joined");
+
+  switch (msg.t) {
+    case "move": {
+      if (!rateOk(state, "moveWin", "moveCount", MOVE_PER_SECOND, 1000, now)) return;
+      const x = Number(msg.x);
+      const y = Number(msg.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return noteBad(client, now);
+      state.x = clamp(x, 0, MAP_W);
+      state.y = clamp(y, 0, MAP_H);
+      state.dir = cleanDir(msg.dir, state.dir);
+      broadcast(room,
+        { t: "move", id: state.id, x: state.x, y: state.y, dir: state.dir, moving: !!msg.moving },
+        client);
+      return;
+    }
+    case "chat": {
+      if (now - state.lastChat < CHAT_INTERVAL_MS) return;
+      const text = cleanText(msg.text, MAX_CHAT);
+      if (!text) return noteBad(client, now);
+      state.lastChat = now;
+      const scope = msg.scope === "near" ? "near" : "all";
+      const out = {
+        t: "chat",
+        mid: cleanMid(msg.mid) || newMid(),
+        replyTo: cleanMid(msg.replyTo),
+        from: state.id, name: state.name, scope, text, ts: now,
+      };
+      if (scope === "all") {
+        broadcast(room, out);
+      } else {
+        const near = nearSet(msg.near, state.id);
+        for (const c of joinedClients(room)) if (near.has(c.state.id)) send(c, out);
+      }
+      return;
+    }
+    case "chat-react": {
+      if (now - state.lastReact < REACT_INTERVAL_MS) return;
+      const mid = cleanMid(msg.mid);
+      const emoji = cleanText(msg.emoji, 32);
+      if (!mid || !emoji) return noteBad(client, now, "invalid chat-react");
+      state.lastReact = now;
+      broadcast(room,
+        { t: "chat-react", mid, emoji, from: state.id, name: state.name, ts: now },
+        client);
+      return;
+    }
+    case "dm": {
+      if (now - state.lastDm < DM_INTERVAL_MS) return;
+      const text = cleanText(msg.text, MAX_CHAT);
+      if (!text) return noteBad(client, now);
+      const target = findById(room, msg.to);
+      if (!target) return error(client, "user not found");
+      state.lastDm = now;
+      send(target, {
+        t: "dm",
+        mid: cleanMid(msg.mid) || newMid(),
+        replyTo: cleanMid(msg.replyTo),
+        from: state.id, name: state.name, text, ts: now,
+      });
+      return;
+    }
+    case "status": {
+      if (now - state.lastStatus < STATUS_INTERVAL_MS) return;
+      state.lastStatus = now;
+      state.status = cleanStatus(msg.status);
+      if (msg.statusText !== undefined) state.statusText = cleanLabel(msg.statusText, 48);
+      broadcast(room,
+        { t: "status", id: state.id, status: state.status, statusText: state.statusText },
+        client);
+      return;
+    }
+    case "react": {
+      if (now - state.lastReact < REACT_INTERVAL_MS) return;
+      const emoji = cleanText(msg.emoji, 32);
+      if (!emoji) return noteBad(client, now);
+      state.lastReact = now;
+      broadcast(room, { t: "react", id: state.id, emoji }, client);
+      return;
+    }
+    case "knock": {
+      if (now - state.lastKnock < KNOCK_INTERVAL_MS) return;
+      const target = findById(room, msg.to);
+      if (!target || target === client) return error(client, "user not found");
+      state.lastKnock = now;
+      send(target, { t: "knock", from: state.id, name: state.name, ts: now });
+      return;
+    }
+    case "emote": {
+      if (now - state.lastEmote < EMOTE_INTERVAL_MS) return;
+      const kind = cleanInt(msg.kind, -1, 3, -1);
+      if (kind < 0 || Number(msg.kind) !== kind) return noteBad(client, now, "invalid emote");
+      state.lastEmote = now;
+      state.emote = kind;
+      broadcast(room, { t: "emote", id: state.id, kind, ts: now }, client);
+      return;
+    }
+    case "sit": {
+      if (now - state.lastSit < SIT_INTERVAL_MS) return;
+      state.lastSit = now;
+      state.sitting = !!msg.on;
+      broadcast(room, { t: "sit", id: state.id, on: state.sitting }, client);
+      return;
+    }
+    case "look": {
+      if (now - state.lastLook < LOOK_INTERVAL_MS) return;
+      if (msg.look !== undefined &&
+          !(Array.isArray(msg.look) || (msg.look && typeof msg.look === "object"))) {
+        return noteBad(client, now, "invalid look");
+      }
+      state.lastLook = now;
+      if (msg.look !== undefined) state.look = cleanLook(msg.look, state.avatar);
+      if (msg.title !== undefined) state.title = cleanLabel(msg.title, MAX_TITLE);
+      broadcast(room,
+        { t: "look", id: state.id, look: state.look, title: state.title },
+        client);
+      return;
+    }
+    case "sync": {
+      if (!SYNC_CHANNELS.has(msg.channel) || !("data" in msg)) {
+        return noteBad(client, now, "invalid sync channel");
+      }
+      if (!rateOk(state, "syncWin", "syncCount", SYNC_PER_SECOND, 1000, now)) return;
+      let size = 0;
+      try {
+        size = byteLen(JSON.stringify(msg.data ?? null));
+      } catch {
+        return noteBad(client, now, "invalid sync data");
+      }
+      if (size > MAX_SYNC_BYTES) return noteBad(client, now, "sync data too large");
+      room.sync[msg.channel] = msg.data ?? null;
+      broadcast(room,
+        { t: "sync", channel: msg.channel, data: room.sync[msg.channel], from: state.id, name: state.name, ts: now },
+        client);
+      return;
+    }
+    case "voice": {
+      if (now - state.lastVoice < VOICE_INTERVAL_MS) {
+        return error(client, "voice rate limited");
+      }
+      const data = msg.data;
+      if (typeof data !== "string" || !data || data.length > MAX_VOICE_CHARS ||
+          !/^[A-Za-z0-9+/=_-]+$/.test(data)) {
+        return noteBad(client, now, "invalid voice data");
+      }
+      state.lastVoice = now;
+      const scope = msg.scope === "near" ? "near" : "all";
+      const out = {
+        t: "voice", from: state.id, name: state.name, scope, data,
+        mime: cleanLabel(msg.mime, 64) || "audio/webm",
+        dur: clamp(Number(msg.dur) || 0, 0, 20),
+        ts: now,
+      };
+      if (scope === "all") {
+        broadcast(room, out, client);
+      } else {
+        const near = nearSet(msg.near, null);
+        near.delete(state.id);
+        for (const c of joinedClients(room)) if (near.has(c.state.id)) send(c, out);
+      }
+      return;
+    }
+    case "signal": {
+      if (!rateOk(state, "sigWin", "sigCount", SIGNAL_PER_10S, 10000, now)) return;
+      const target = findById(room, msg.to);
+      if (!target) return;
+      let size = 0;
+      try {
+        size = byteLen(JSON.stringify(msg.data ?? null));
+      } catch {
+        return noteBad(client, now);
+      }
+      if (size > MAX_SIGNAL_BYTES) return noteBad(client, now, "signal too large");
+      send(target, { t: "signal", from: state.id, data: msg.data ?? null });
+      return;
+    }
+    case "board": {
+      if (!rateOk(state, "boardWin", "boardCount", BOARD_PER_SECOND, 1000, now)) return;
+      const stroke = msg.stroke;
+      if (!stroke || typeof stroke !== "object" || Array.isArray(stroke)) {
+        return noteBad(client, now);
+      }
+      let size = 0;
+      try {
+        size = byteLen(JSON.stringify(stroke));
+      } catch {
+        return noteBad(client, now);
+      }
+      if (size > MAX_STROKE_BYTES) return noteBad(client, now, "stroke too large");
+      if (stroke.clear) {
+        room.board = [];
+        broadcast(room, { t: "board", stroke: { clear: 1 } }, client);
+        return;
+      }
+      room.board.push(stroke);
+      if (room.board.length > MAX_BOARD_STROKES) {
+        room.board.splice(0, room.board.length - MAX_BOARD_STROKES);
+      }
+      broadcast(room, { t: "board", stroke }, client);
+      return;
+    }
+    case "note": {
+      if (now - state.lastNote < NOTE_INTERVAL_MS) return;
+      const text = cleanText(msg.text, MAX_NOTE);
+      state.lastNote = now;
+      room.note = text;
+      broadcast(room, { t: "note", text, from: state.id, name: state.name }, client);
+      return;
+    }
+    default:
+      noteBad(client, now, "unknown message type");
+  }
+}
+
+function cleanup(client) {
+  const { room, state } = client;
+  room.clients.delete(client);
+  if (!state.joined || state.left) return;
+  state.left = true;
+  state.joined = false;
+  broadcast(room, { t: "leave", id: state.id }, client);
+}
+
+// --- http static + ws upgrade ------------------------------------------------
+const server = http.createServer((req, res) => {
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("bad request");
+  }
+  if (urlPath === "/ws") {
+    res.writeHead(426, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("websocket upgrade required");
+  }
+  if (urlPath === "/health") {
+    const roomCounts = {};
+    let users = 0;
+    for (const [code, room] of rooms) {
+      const n = joinedClients(room).length;
+      if (n > 0) roomCounts[code] = n;
+      users += n;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({
+      ok: true, service: "hamneshin-local", users, rooms: roomCounts,
+    }));
+  }
+  const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+  const full = path.resolve(DIST, rel);
+  if (full !== DIST && !full.startsWith(DIST + path.sep)) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("forbidden");
+  }
+  fs.stat(full, (err, st) => {
+    const file = !err && st.isDirectory() ? path.join(full, "index.html") : full;
+    fs.readFile(file, (err2, data) => {
+      if (err2) {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end("not found");
+      }
+      res.writeHead(200, {
+        "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream",
+        "Cache-Control": "no-store",
+      });
+      res.end(req.method === "HEAD" ? undefined : data);
+    });
+  });
+});
+
+// maxPayload is a hard DoS ceiling above the protocol cap: messages between
+// MAX_MESSAGE_BYTES and 1MB get an error + abuse count without disconnect.
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url, "http://localhost");
+  if (url.pathname !== "/ws") {
+    socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const raw = url.searchParams.get("room");
+  const code = raw === null ? "main" : raw;
+  if (!ROOM_RE.test(code)) {
+    socket.write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n\r\n" +
+      JSON.stringify({ ok: false, error: "invalid room" }));
+    socket.destroy();
+    return;
+  }
+  const room = roomOf(code);
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    const client = {
+      ws,
+      room,
+      state: {
+        joined: false, left: false, id: "", name: "", avatar: 0,
+        look: cleanLook(null, 0), title: "",
+        x: SPAWN.x, y: SPAWN.y, dir: SPAWN.dir, status: 0, statusText: "",
+        sitting: false, emote: 0, abuse: 0, lastBad: 0,
+        lastChat: 0, lastDm: 0, lastNote: 0, lastReact: 0,
+        lastKnock: 0, lastEmote: 0, lastSit: 0, lastLook: 0,
+        lastStatus: 0, lastVoice: 0,
+        moveWin: 0, moveCount: 0, sigWin: 0, sigCount: 0,
+        boardWin: 0, boardCount: 0, syncWin: 0, syncCount: 0,
+        pingWin: 0, pingCount: 0, globalWin: 0, globalCount: 0,
+      },
+    };
+    room.clients.add(client);
+    ws.on("message", (data, isBinary) => handleMessage(client, data, isBinary));
+    ws.on("close", () => cleanup(client));
+    ws.on("error", () => cleanup(client));
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`Nestwork local server http://localhost:${PORT}  dist=${DIST}  ws=ws://localhost:${PORT}/ws?room=main`);
+});

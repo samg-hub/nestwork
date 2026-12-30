@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nestwork — Virtual Office</title>
+<meta name="description" content="Nestwork: a playful virtual office for work, meetings and coffee chats with your team.">
+<meta name="theme-color" content="#173f35">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23173f35'/%3E%3Ccircle cx='24' cy='26' r='8' fill='%23f4a259'/%3E%3Ccircle cx='42' cy='26' r='8' fill='%232a9d8f'/%3E%3Cpath d='M12 52c2-8 7-12 12-12s10 4 12 12M30 52c2-8 7-12 12-12s10 4 12 12' stroke='%23fff7ea' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Login -->
+<section id="login" aria-label="Join the Nestwork office">
+  <div class="login-card">
+    <div class="brand-mark" aria-hidden="true">
+      <span class="bm-dot bm-a"></span><span class="bm-dot bm-b"></span>
+      <span class="bm-body bm-a"></span><span class="bm-body bm-b"></span>
+    </div>
+    <h1>Nestwork</h1>
+    <p class="login-sub">Our virtual office: work side by side, meet, play and chat.</p>
+
+    <form id="login-form" autocomplete="off">
+      <label class="field-label" for="name-input">What's your name?</label>
+      <input id="name-input" type="text" maxlength="24" placeholder="e.g. Maya" required>
+
+      <span class="field-label" id="avatar-label">Pick your avatar</span>
+      <div id="avatar-picker" role="radiogroup" aria-labelledby="avatar-label"></div>
+
+      <label class="field-label" for="title-input">Job title (optional)</label>
+      <input id="title-input" type="text" maxlength="32" placeholder="e.g. Product designer">
+
+      <label class="field-label" for="room-input">Office code (empty = public office)</label>
+      <div class="room-row">
+        <input id="room-input" type="text" maxlength="24" placeholder="e.g. team-abc">
+        <button id="create-room-btn" type="button" class="tool-btn">Create office</button>
+      </div>
+      <div id="recent-rooms" class="recent-rooms"></div>
+
+      <button id="join-btn" type="submit">Enter the office</button>
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+    </form>
+    <p class="login-hint">Microphone and camera only turn on when you enable them.</p>
+  </div>
+  <div class="login-decor" aria-hidden="true">
+    <span class="decor-chip dc1">Coffee bar</span>
+    <span class="decor-chip dc2">Lounge</span>
+    <span class="decor-chip dc3">Focus rooms</span>
+    <span class="decor-chip dc4">Terrace</span>
+  </div>
+</section>
+
+<!-- Office -->
+<main id="office" hidden>
+  <canvas id="gl" aria-label="Virtual office map"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+
+  <header id="topbar">
+    <div class="top-start">
+      <span class="logo">Nestwork</span>
+      <span id="zone-badge" title="Current area">Lobby</span>
+      <span id="room-badge" title="Office code" hidden></span>
+      <span id="conn-badge" class="conn-off" title="Connection status"><i></i><span>Connecting...</span></span>
+    </div>
+    <div class="top-end">
+      <button id="invite-btn" class="icon-btn" title="Copy invite link" aria-label="Copy invite link">&#128279;</button>
+      <button id="search-btn" class="icon-btn" title="Search (Ctrl+K)" aria-label="Search">&#128270;</button>
+      <button id="people-btn" class="icon-btn" title="People" aria-label="People">&#128101;<span id="people-count" class="count-badge">1</span></button>
+      <button id="help-btn" class="icon-btn" title="Help" aria-label="Help">?</button>
+      <button id="exit-btn" class="icon-btn" title="Leave the office" aria-label="Leave the office">&#9211;</button>
+    </div>
+  </header>
+
+  <div id="video-bar" aria-label="Nearby teammates video"></div>
+  <div id="banner" role="alert" hidden></div>
+
+  <aside id="people-panel" class="panel" hidden aria-label="People in the office">
+    <div class="panel-head">
+      <h2>People <span id="people-total"></span></h2>
+      <button class="panel-close" data-close="people-panel" aria-label="Close">&#10005;</button>
+    </div>
+    <p class="panel-hint">Click a name for a private message. Use the buttons to find, follow or knock.</p>
+    <ul id="people-list"></ul>
+  </aside>
+
+  <aside id="chat-panel" class="panel" aria-label="Chat">
+    <div class="panel-head">
+      <div id="chat-tabs" role="tablist">
+        <button class="chat-tab active" data-tab="all" role="tab">Everyone</button>
+        <button class="chat-tab" data-tab="near" role="tab">Nearby</button>
+        <button class="chat-tab" data-tab="dm" role="tab" hidden>Private</button>
+      </div>
+      <button class="panel-close only-mobile" data-close="chat-panel" aria-label="Close chat">&#10005;</button>
+    </div>
+    <div id="chat-log" aria-live="polite"></div>
+    <form id="chat-form">
+      <input id="chat-input" type="text" maxlength="500" placeholder="Write a message... (Enter)" autocomplete="off">
+      <button id="chat-send" type="submit" aria-label="Send">&#10148;</button>
+    </form>
+  </aside>
+
+  <div id="dock" aria-label="Office tools"></div>
+  <div id="panel-root"></div>
+
+  <canvas id="minimap" width="256" height="176" aria-label="Office minimap"></canvas>
+  <button id="interact-prompt" hidden></button>
+
+  <div id="joystick" aria-hidden="true"><div id="joystick-knob"></div></div>
+  <button id="interact-btn" aria-label="Interact">&#9995;</button>
+
+  <nav id="controls" aria-label="Controls">
+    <button id="mic-btn" class="ctl-btn off" title="Microphone" aria-label="Microphone"><span class="ctl-icon">&#127897;</span><span class="ctl-label">Mic</span></button>
+    <button id="cam-btn" class="ctl-btn off" title="Camera" aria-label="Camera"><span class="ctl-icon">&#128247;</span><span class="ctl-label">Camera</span></button>
+    <button id="screen-btn" class="ctl-btn off" title="Share screen" aria-label="Share screen"><span class="ctl-icon">&#128421;</span><span class="ctl-label">Screen</span></button>
+    <div class="ctl-wrap">
+      <button id="status-btn" class="ctl-btn" title="Status" aria-label="Status"><span class="ctl-icon"><i id="status-dot" class="st-0"></i></span><span class="ctl-label" id="status-label">Available</span></button>
+      <div id="status-menu" class="pop-menu" hidden>
+        <button data-status="0"><i class="st-0"></i>Available</button>
+        <button data-status="1"><i class="st-1"></i>Focused</button>
+        <button data-status="2"><i class="st-2"></i>Busy</button>
+      </div>
+    </div>
+    <div class="ctl-wrap">
+      <button id="react-btn" class="ctl-btn" title="Reactions" aria-label="Reactions"><span class="ctl-icon">&#128512;</span><span class="ctl-label">React</span></button>
+      <div id="react-menu" class="pop-menu emoji-menu" hidden></div>
+    </div>
+    <button id="sit-btn" class="ctl-btn" title="Sit or stand (X)" aria-label="Sit or stand"><span class="ctl-icon">&#129681;</span><span class="ctl-label">Sit</span></button>
+    <button id="chat-btn" class="ctl-btn only-mobile-flex" title="Chat" aria-label="Chat"><span class="ctl-icon">&#128172;</span><span class="ctl-label">Chat</span><span id="chat-unread" class="count-badge" hidden>0</span></button>
+  </nav>
+
+  <div id="board-modal" class="modal" hidden role="dialog" aria-label="Shared whiteboard">
+    <div class="modal-card board-card">
+      <div class="panel-head">
+        <h2>Shared whiteboard</h2>
+        <button class="panel-close" data-close="board-modal" aria-label="Close">&#10005;</button>
+      </div>
+      <canvas id="board-canvas" width="960" height="600"></canvas>
+      <div class="board-tools">
+        <div id="board-colors"></div>
+        <button id="board-clear" class="tool-btn">Clear all</button>
+        <span class="board-hint">Draw with mouse or finger; it syncs for everyone.</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="note-modal" class="modal" hidden role="dialog" aria-label="Notice board">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2>Notice board</h2>
+        <button class="panel-close" data-close="note-modal" aria-label="Close">&#10005;</button>
+      </div>
+      <p id="note-author" class="panel-hint"></p>
+      <textarea id="note-text" maxlength="300" rows="6" placeholder="Write a note for everyone..."></textarea>
+      <div class="modal-actions">
+        <span id="note-count">0/300</span>
+        <button id="note-save" class="primary-btn">Post to board</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help-modal" class="modal" hidden role="dialog" aria-label="Help and controls">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2>Nestwork guide</h2>
+        <button class="panel-close" data-close="help-modal" aria-label="Close">&#10005;</button>
+      </div>
+      <ul class="help-list">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys - walk; <kbd>Shift</kbd> - run</li>
+        <li>Click anywhere to walk there; scroll to zoom</li>
+        <li><kbd>E</kbd> - interact with whiteboards, games, coffee and more</li>
+        <li><kbd>X</kbd> - sit or stand; <kbd>F</kbd> - wave; <kbd>G</kbd> - dance</li>
+        <li><kbd>Ctrl</kbd>+<kbd>K</kbd> - search people, rooms and objects</li>
+        <li><kbd>Enter</kbd> - jump to chat</li>
+        <li>Voice and video connect automatically with nearby teammates; closer means louder, with spatial stereo.</li>
+        <li>Meeting, focus and studio rooms are private: outside voices stay out. Knock from the people list.</li>
+        <li>Focused status means nobody outside your private room can connect to you.</li>
+        <li>Nearby chat only reaches people standing close to you.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="toast" role="status" hidden></div>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

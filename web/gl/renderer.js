@@ -1,0 +1,1155 @@
+// Nestwork — WebGL2 renderer v2. One dynamic quad batch sampling the
+// procedural atlas from atlas.js, plus a second small texture atlas for
+// customizable avatars from avatar.js (loaded dynamically; if absent the
+// 8 built-in models are used). World units are tiles, map 64x44.
+// Camera: smooth follow (view.follow or view.me), smooth zoom
+// (setZoom / view.zoom). project()/unproject() map between world tiles
+// and CSS pixels for DOM labels and click-to-go.
+// Day cycle: view.dayPhase 0 day / 1 dusk / 2 night, cross-faded.
+// Quality: view.quality 0 low / 1 balanced / 2 high (default high) plus
+// an adaptive resolution governor for weak/software GPUs.
+// Hot loop: pooled draw list, preallocated vertex buffer, deterministic
+// hash-based particles — no per-frame allocation beyond tiny scratch.
+import { buildAtlas } from './atlas.js';
+
+const MAP_W = 64, MAP_H = 44;
+const MAX_QUADS = 16384;
+const FLOATS_PER_VERT = 8; // x, y, u, v, r, g, b, a
+const TERRACE = { x: 26, y: 29, w: 22, h: 14 };
+
+const VS = `#version 300 es
+layout(location=0) in vec2 aPos;
+layout(location=1) in vec2 aUv;
+layout(location=2) in vec4 aColor;
+uniform vec2 uRes;
+out vec2 vUv;
+out vec4 vColor;
+void main() {
+  vUv = aUv;
+  vColor = aColor;
+  gl_Position = vec4(aPos / uRes * 2.0 - 1.0, 0.0, 1.0);
+  gl_Position.y = -gl_Position.y;
+}`;
+const FS = `#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+in vec2 vUv;
+in vec4 vColor;
+out vec4 outColor;
+void main() { outColor = texture(uTex, vUv) * vColor; }`;
+
+// ---- zone styles v2 (ids per CONTRACT-V2) ----
+// floors: candidate atlas names, first existing wins; tint multiplies the
+// floor sprite so new zones stay distinct even on the v1 atlas.
+const ZONE_STYLE = [
+  { floors: ['floor_lobby', 'floor_wood'], tint: [1.02, 1.0, 0.96], inlay: [0.72, 0.42, 0.24], light: [1.0, 0.80, 0.52], lightA: 0.07, span: 2 }, // 0 lobby
+  { floors: ['floor_meeting', 'floor_carpet'], tint: [0.95, 1.02, 1.0], inlay: [0.55, 0.85, 0.78], light: [0.75, 0.95, 0.90], lightA: 0.06, span: 2 }, // 1 meeting
+  { floors: ['floor_cafe'], tint: [1.0, 0.99, 0.96], inlay: [0.78, 0.42, 0.26], light: [1.0, 0.74, 0.46], lightA: 0.08, span: 1 }, // 2 cafe
+  { floors: ['floor_focus', 'floor_carpet'], tint: [1.0, 0.98, 1.03], inlay: [0.78, 0.72, 0.95], light: [0.82, 0.78, 1.0], lightA: 0.05, span: 2 }, // 3 focus A
+  { floors: ['floor_focus2', 'floor_focus', 'floor_carpet'], tint: [0.97, 1.02, 0.98], inlay: [0.65, 0.88, 0.72], light: [0.78, 0.95, 0.82], lightA: 0.05, span: 2 }, // 4 focus B
+  { floors: ['floor_work', 'floor_open', 'floor_carpet'], tint: [1.0, 1.0, 1.02], inlay: [0.62, 0.74, 0.92], light: [0.85, 0.90, 1.0], lightA: 0.05, span: 2 }, // 5 open work
+  { floors: ['floor_cafe_nook', 'floor_wood', 'floor_cafe'], tint: [1.04, 0.94, 0.84], inlay: [0.85, 0.62, 0.40], light: [1.0, 0.72, 0.44], lightA: 0.09, span: 2 }, // 6 cafe nook (private)
+  { floors: ['floor_stone', 'floor_wood'], tint: [0.96, 0.95, 0.94], inlay: [0.6, 0.55, 0.45], light: [1.0, 0.85, 0.62], lightA: 0.03, span: 2 }, // 7 corridor
+  { floors: ['floor_library', 'floor_wood'], tint: [0.88, 0.74, 0.58], inlay: [0.72, 0.52, 0.30], light: [1.0, 0.76, 0.48], lightA: 0.08, span: 2 }, // 8 library
+  { floors: ['floor_game', 'floor_carpet'], tint: [0.82, 0.78, 1.08], inlay: [0.95, 0.55, 0.85], light: [0.85, 0.65, 1.0], lightA: 0.07, span: 2 }, // 9 game room
+  { floors: ['floor_terrace', 'floor_grass', 'floor_stone'], tint: [0.72, 0.95, 0.66], inlay: [0.55, 0.80, 0.50], light: [1.0, 0.92, 0.66], lightA: 0.06, span: 2 }, // 10 terrace
+  { floors: ['floor_studio', 'floor_carpet'], tint: [0.90, 0.98, 1.06], inlay: [0.50, 0.85, 0.95], light: [0.80, 0.92, 1.0], lightA: 0.06, span: 2 }, // 11 studio (private)
+  { floors: ['floor_focus3', 'floor_focus2', 'floor_focus', 'floor_carpet'], tint: [0.94, 0.90, 1.04], inlay: [0.70, 0.66, 0.98], light: [0.80, 0.76, 1.0], lightA: 0.05, span: 2 }, // 12 focus C (private)
+  { floors: ['floor_lounge', 'floor_wood'], tint: [1.05, 0.92, 0.80], inlay: [0.90, 0.58, 0.38], light: [1.0, 0.74, 0.50], lightA: 0.08, span: 2 }, // 13 lounge
+];
+
+// ---- object sprites: type -> [candidate names, extra height, width scale]
+const OBJ_SPRITE = {
+  1: [['desk', 'desk2'], 0.55, 1.05], 2: [['chair', 'chair2'], 0.45, 1.10],
+  3: [['plant', 'plant2'], 0.90, 1.15], 4: [['sofa', 'sofa2'], 0.38, 1.03],
+  5: [['meeting_table'], 0.60, 1.02], 6: [['whiteboard'], 1.35, 1.00],
+  7: [['notice'], 1.20, 1.00], 8: [['coffee'], 0.95, 1.10],
+  10: [['bookshelf'], 1.55, 1.02], 11: [['lamp'], 1.65, 1.15],
+  12: [['counter'], 1.00, 1.02], 13: [['tv'], 1.18, 1.00],
+  14: [['stool', 'stool2'], 0.42, 1.10], 15: [['partition'], 1.15, 1.02],
+  17: [['tree', 'tree2', 'plant_large'], 1.70, 1.30],          // tree
+  18: [['pond'], 0.0, 1.0],                                    // pond (flat)
+  19: [['bench'], 0.40, 1.05],                                 // bench
+  20: [['arcade', 'arcade_machine'], 1.15, 1.10],              // arcade
+  21: [['game_table', 'games_table'], 0.55, 1.02],             // game_table
+  22: [['piano'], 0.75, 1.05],                                 // piano
+  23: [['fountain'], 0.85, 1.05],                              // fountain
+  24: [['window', 'window_glow'], 1.00, 1.00],                 // window
+  25: [['fireplace'], 1.00, 1.02],                             // fireplace
+  26: [['beanbag'], 0.32, 1.12],                               // beanbag
+  27: [['pingpong', 'ping_pong'], 0.55, 1.02],                 // pingpong
+  28: [['umbrella', 'parasol'], 1.45, 1.25],                   // umbrella
+  29: [['flowerbed', 'flowers'], 0.35, 1.05],                  // flowerbed
+  30: [['taskboard', 'task_board'], 1.35, 1.00],               // taskboard
+  31: [['calendar'], 1.15, 1.00],                              // calendar
+  32: [['plant_large', 'plant2', 'plant'], 1.35, 1.20],        // plant_large
+  33: [['rug_round'], 0.0, 1.0],                               // rug_round (flat)
+  34: [['path_stone', 'stone_path'], 0.0, 1.0],                // path_stone (flat)
+};
+const FLAT_TYPES = { 9: 1, 16: 1, 18: 1, 33: 1, 34: 1 }; // drawn under everything
+const SWAY = { 3: 0.030, 17: 0.020, 28: 0.015, 32: 0.035 }; // type -> sway rad
+const STATUS_COLOR = [[0.24, 0.86, 0.52], [0.63, 0.42, 1.0], [1.0, 0.35, 0.35]];
+
+// ---- day-cycle palettes: day / dusk / night ----
+const PHASES = [
+  { amb: [1.0, 1.0, 1.0], backTop: [0.42, 0.54, 0.62], backBot: [0.24, 0.32, 0.36],
+    glow: 0.35, pool: 0.55, shadowA: 0.30, shadowDx: 0.05, windowA: 0.10,
+    dustA: 0.50, starA: 0.0, fireflyA: 0.0, sunA: 0.50, vig: 0.75 },
+  { amb: [1.04, 0.83, 0.67], backTop: [0.40, 0.23, 0.30], backBot: [0.17, 0.11, 0.17],
+    glow: 1.0, pool: 1.25, shadowA: 0.36, shadowDx: 0.30, windowA: 0.55,
+    dustA: 0.85, starA: 0.25, fireflyA: 0.35, sunA: 0.85, vig: 1.0 },
+  { amb: [0.44, 0.50, 0.68], backTop: [0.06, 0.08, 0.16], backBot: [0.03, 0.04, 0.08],
+    glow: 1.7, pool: 1.9, shadowA: 0.20, shadowDx: 0.10, windowA: 0.95,
+    dustA: 0.12, starA: 1.0, fireflyA: 1.0, sunA: 0.55, vig: 1.1 },
+];
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const frac = (v) => v - Math.floor(v);
+const hash2 = (x, y) => {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  n ^= n >>> 16; n = Math.imul(n, 0x85ebca6b);
+  n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35);
+  n ^= n >>> 16;
+  return (n >>> 0) / 4294967296;
+};
+const hash1 = (i) => hash2(i * 17 + 3, i * 131 + 7);
+
+export function createRenderer(canvas) {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+  if (!gl) throw new Error('WebGL2 not available');
+
+  const atlas = buildAtlas();
+  const R = atlas.regions;
+  const U = (name) => R[name] || R.white;
+  const WHITE = U('white'), DISC = U('disc'), RING = U('ring'), DOT = U('dot'),
+    ROUNDED = U('rounded'), VIGNETTE = R.vignette || null;
+
+  // resolve sprite candidates once against whatever atlas we got
+  const objSpec = {}; // type -> {names:[existing], extraH, wScale} | null
+  for (const t in OBJ_SPRITE) {
+    const s = OBJ_SPRITE[t];
+    const names = s[0].filter((n) => R[n]);
+    objSpec[t] = names.length ? { names, extraH: s[1], wScale: s[2] } : null;
+  }
+  const zoneFloorReg = ZONE_STYLE.map((z) => {
+    for (const n of z.floors) if (R[n]) return R[n];
+    return R.floor_wood || WHITE;
+  });
+
+  function shader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+  const uRes = gl.getUniformLocation(prog, 'uRes');
+
+  function makeTexture(source, w, h) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+  // Upload the atlas at native resolution (2048) when the GPU allows it,
+  // no mipmaps: cheap upload/sampling on weak/software GPUs (mipmap gen
+  // took tens of seconds under SwiftShader).
+  const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024;
+  const texSize = Math.min(atlas.canvas.width || 1024, maxTex, 2048);
+  let texAtlas;
+  if (texSize >= (atlas.canvas.width || 1024)) {
+    texAtlas = makeTexture(atlas.canvas);
+  } else {
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = texSize; texCanvas.height = texSize;
+    texCanvas.getContext('2d').drawImage(atlas.canvas, 0, 0, texSize, texSize);
+    texAtlas = makeTexture(texCanvas);
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  const verts = new Float32Array(MAX_QUADS * 6 * FLOATS_PER_VERT);
+  gl.bufferData(gl.ARRAY_BUFFER, verts.byteLength, gl.DYNAMIC_DRAW);
+  const stride = FLOATS_PER_VERT * 4;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 8);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 16);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.DEPTH_TEST);
+
+  // ---- customizable avatars (avatar.js, optional) ----
+  let buildAvatarCanvas = null;
+  import('./avatar.js')
+    .then((m) => { if (m && typeof m.buildAvatarCanvas === 'function') buildAvatarCanvas = m.buildAvatarCanvas; })
+    .catch(() => { /* fallback to built-in models */ });
+  const AV_CELL_W = 128, AV_CELL_H = 160, AV_COLS = 8, AV_ROWS = 6;
+  const AV_CELLS = AV_COLS * AV_ROWS;
+  let texAvatar = null, avScratch = null, avScratchCtx = null;
+  const avCache = new Map(); // key -> {u0,v0,u1,v1,aspect}
+  let avNextCell = 0;
+  function lookKey(look) {
+    if (look == null) return null;
+    if (typeof look === 'object')
+      return (look.skin | 0) + ',' + (look.hairStyle | 0) + ',' + (look.hairColor | 0) +
+        ',' + (look.body | 0) + ',' + (look.accessory | 0);
+    return String(look);
+  }
+  function avatarRegion(p, dir, frame, sitting, emote) {
+    if (!buildAvatarCanvas || p.look == null) return null;
+    const key = lookKey(p.look) + '|' + dir + '|' + frame + '|' + (sitting ? 1 : 0) + '|' + emote;
+    let reg = avCache.get(key);
+    if (reg) return reg;
+    let cv;
+    try {
+      const out = buildAvatarCanvas(p.look, dir, frame, sitting, emote);
+      cv = out && out.canvas ? out.canvas : out;
+    } catch (_) { return null; }
+    if (!cv || !cv.width || !cv.height) return null;
+    if (!texAvatar) {
+      const blank = document.createElement('canvas');
+      blank.width = AV_COLS * AV_CELL_W; blank.height = AV_ROWS * AV_CELL_H;
+      texAvatar = makeTexture(blank);
+      avScratch = document.createElement('canvas');
+      avScratch.width = AV_CELL_W; avScratch.height = AV_CELL_H;
+      avScratchCtx = avScratch.getContext('2d');
+    }
+    if (avNextCell >= AV_CELLS) { avCache.clear(); avNextCell = 0; } // rare: recycle
+    const cell = avNextCell++;
+    const cx = (cell % AV_COLS) * AV_CELL_W, cy = ((cell / AV_COLS) | 0) * AV_CELL_H;
+    const s = Math.min(AV_CELL_W / cv.width, AV_CELL_H / cv.height);
+    const dw = Math.max(2, Math.round(cv.width * s)), dh = Math.max(2, Math.round(cv.height * s));
+    const dx = ((AV_CELL_W - dw) / 2) | 0, dy = AV_CELL_H - dh;
+    avScratchCtx.clearRect(0, 0, AV_CELL_W, AV_CELL_H);
+    avScratchCtx.drawImage(cv, dx, dy, dw, dh);
+    gl.bindTexture(gl.TEXTURE_2D, texAvatar);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, cx, cy, gl.RGBA, gl.UNSIGNED_BYTE, avScratch);
+    const AW = AV_COLS * AV_CELL_W, AH = AV_ROWS * AV_CELL_H;
+    reg = {
+      u0: (cx + dx + 0.5) / AW, v0: (cy + dy + 0.5) / AH,
+      u1: (cx + dx + dw - 0.5) / AW, v1: (cy + dy + dh - 0.5) / AH,
+      aspect: dh / dw,
+    };
+    avCache.set(key, reg);
+    return reg;
+  }
+
+  // ---- state ----
+  let cssW = 0, cssH = 0, dpr = 1;
+  let softwareGPU = false;
+  try {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const rn = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+    softwareGPU = /swiftshader|llvmpipe|software/i.test(rn);
+  } catch (_) { /* assume hardware */ }
+  let quality = 2;               // 0 low, 1 balanced, 2 high
+  let autoScale = softwareGPU ? 0.4 : 1; // adaptive resolution governor
+  let slowFrames = 0, fastFrames = 0, lastDrawTs = 0, frameNo = 0;
+  let camX = 12, camY = 38, scale = 48, camInit = false, lastTime = -1;
+  let zoomTarget = 1, zoomCur = 1;
+  let phaseTarget = 0, phaseVal = 0, phaseInit = false;
+  let quadCount = 0, flushStart = 0, curTex = null;
+  // current ambient tint multiplied into every vertex; emissive quads
+  // temporarily reset it to white so lamps/windows stay bright at night.
+  let tR = 1, tG = 1, tB = 1;
+  const pal = { // interpolated palette, preallocated
+    amb: [1, 1, 1], backTop: [0, 0, 0], backBot: [0, 0, 0],
+    glow: 0, pool: 0, shadowA: 0, shadowDx: 0, windowA: 0,
+    dustA: 0, starA: 0, fireflyA: 0, sunA: 0, vig: 1,
+  };
+  const zoneGrid = new Int8Array(MAP_W * MAP_H);
+  let zoneChecksum = -1;
+  const drawList = []; // pooled Y-sort entries
+  const sortByBaseY = (a, b) => a.baseY - b.baseY;
+  const lamps = [], fires = [], coffees = [], ponds = [], fountains = [], windows = [];
+  const scratch = { reg: null, x: 0, y: 0, w: 0, h: 0 };
+  let destroyed = false;
+
+  function targetScale() {
+    if (!cssW || !cssH) return 48;
+    const portrait = cssH > cssW;
+    const s = portrait
+      ? Math.min(cssW / 10, cssH / 15)
+      : Math.min(cssW / 24, cssH / 15);
+    return clamp(s, 26, 72) * zoomCur;
+  }
+  function resize() {
+    const w = canvas.clientWidth || canvas.parentElement?.clientWidth || window.innerWidth || 800;
+    const h = canvas.clientHeight || canvas.parentElement?.clientHeight || window.innerHeight || 600;
+    const dprCap = quality === 0 ? 0.9 : quality === 1 ? 1.4 : 1.9;
+    dpr = Math.min(window.devicePixelRatio || 1, dprCap) * autoScale;
+    cssW = w; cssH = h;
+    const pw = Math.max(2, Math.round(w * dpr)), ph = Math.max(2, Math.round(h * dpr));
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+    gl.viewport(0, 0, pw, ph);
+    if (!camInit) scale = targetScale();
+  }
+  const onResize = () => resize();
+  window.addEventListener('resize', onResize);
+  resize();
+
+  function project(x, y) {
+    if (!cssW) resize();
+    return { sx: (x - camX) * scale + cssW / 2, sy: (y - camY) * scale + cssH / 2, scale };
+  }
+  function unproject(sx, sy) {
+    if (sx && typeof sx === 'object') { sy = sx.sy; sx = sx.sx; }
+    if (!cssW) resize();
+    return { x: camX + (sx - cssW / 2) / scale, y: camY + (sy - cssH / 2) / scale };
+  }
+  function setZoom(z) {
+    if (isFinite(z)) zoomTarget = clamp(z, 0.45, 2.4);
+    return zoomTarget;
+  }
+
+  // ---- quad batch (CSS-pixel space), split on texture switch ----
+  function flush() {
+    if (quadCount <= flushStart) return;
+    const nVerts = (quadCount - flushStart) * 6;
+    gl.bufferSubData(gl.ARRAY_BUFFER, flushStart * 6 * FLOATS_PER_VERT * 4,
+      verts.subarray(flushStart * 6 * FLOATS_PER_VERT, quadCount * 6 * FLOATS_PER_VERT));
+    gl.drawArrays(gl.TRIANGLES, flushStart * 6, nVerts);
+    flushStart = quadCount;
+  }
+  function setTex(tex) {
+    if (tex === curTex) return;
+    flush();
+    curTex = tex;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+  }
+  let vertI = 0;
+  function pushVert(x, y, u, v, r, g, b, a) {
+    const o = quadCount * 6 * FLOATS_PER_VERT + vertI * FLOATS_PER_VERT;
+    verts[o] = x * dpr; verts[o + 1] = y * dpr;
+    verts[o + 2] = u; verts[o + 3] = v;
+    verts[o + 4] = r * tR; verts[o + 5] = g * tG; verts[o + 6] = b * tB; verts[o + 7] = a;
+    vertI++;
+  }
+  function quadPx(x, y, w, h, reg, r, g, b, a, flipX = false, uv = null) {
+    if (quadCount >= MAX_QUADS || a <= 0.003 || w <= 0 || h <= 0) return;
+    const u0 = uv ? uv[0] : flipX ? reg.u1 : reg.u0;
+    const u1 = uv ? uv[2] : flipX ? reg.u0 : reg.u1;
+    const v0 = uv ? uv[1] : reg.v0;
+    const v1 = uv ? uv[3] : reg.v1;
+    vertI = 0;
+    pushVert(x, y, u0, v0, r, g, b, a);
+    pushVert(x + w, y, u1, v0, r, g, b, a);
+    pushVert(x, y + h, u0, v1, r, g, b, a);
+    pushVert(x + w, y, u1, v0, r, g, b, a);
+    pushVert(x + w, y + h, u1, v1, r, g, b, a);
+    pushVert(x, y + h, u0, v1, r, g, b, a);
+    quadCount++;
+  }
+  function quadGradPx(x, y, w, h, top, bot) {
+    if (quadCount >= MAX_QUADS) return;
+    vertI = 0;
+    pushVert(x, y, WHITE.u0, WHITE.v0, top[0], top[1], top[2], 1);
+    pushVert(x + w, y, WHITE.u1, WHITE.v0, top[0], top[1], top[2], 1);
+    pushVert(x, y + h, WHITE.u0, WHITE.v1, bot[0], bot[1], bot[2], 1);
+    pushVert(x + w, y, WHITE.u1, WHITE.v0, top[0], top[1], top[2], 1);
+    pushVert(x + w, y + h, WHITE.u1, WHITE.v1, bot[0], bot[1], bot[2], 1);
+    pushVert(x, y + h, WHITE.u0, WHITE.v1, bot[0], bot[1], bot[2], 1);
+    quadCount++;
+  }
+  function quadW(x, y, w, h, reg, r = 1, g = 1, b = 1, a = 1, flipX = false, uv = null) {
+    quadPx((x - camX) * scale + cssW / 2, (y - camY) * scale + cssH / 2,
+      w * scale, h * scale, reg, r, g, b, a, flipX, uv);
+  }
+  // emissive world quad: ignores ambient tint (lamp glow, windows, rings)
+  function glowW(x, y, w, h, reg, r, g, b, a) {
+    const sr = tR, sg = tG, sb = tB;
+    tR = 1; tG = 1; tB = 1;
+    quadW(x, y, w, h, reg, r, g, b, a);
+    tR = sr; tG = sg; tB = sb;
+  }
+  function glowPx(x, y, w, h, reg, r, g, b, a) {
+    const sr = tR, sg = tG, sb = tB;
+    tR = 1; tG = 1; tB = 1;
+    quadPx(x, y, w, h, reg, r, g, b, a);
+    tR = sr; tG = sg; tB = sb;
+  }
+  // rotated quad, pivot at bottom-center (avatar tilt, plant sway)
+  function quadRotW(cx, baseY, w, h, reg, rot, r, g, b, a) {
+    if (quadCount >= MAX_QUADS || a <= 0.003) return;
+    const cos = Math.cos(rot), sin = Math.sin(rot), hw = w / 2;
+    const x0 = (cx - hw * cos + h * sin - camX) * scale + cssW / 2;
+    const y0 = (baseY - hw * sin - h * cos - camY) * scale + cssH / 2;
+    const x1 = (cx + hw * cos + h * sin - camX) * scale + cssW / 2;
+    const y1 = (baseY + hw * sin - h * cos - camY) * scale + cssH / 2;
+    const x2 = (cx - hw * cos - camX) * scale + cssW / 2;
+    const y2 = (baseY - hw * sin - camY) * scale + cssH / 2;
+    const x3 = (cx + hw * cos - camX) * scale + cssW / 2;
+    const y3 = (baseY + hw * sin - camY) * scale + cssH / 2;
+    vertI = 0;
+    pushVert(x0, y0, reg.u0, reg.v0, r, g, b, a);
+    pushVert(x1, y1, reg.u1, reg.v0, r, g, b, a);
+    pushVert(x2, y2, reg.u0, reg.v1, r, g, b, a);
+    pushVert(x1, y1, reg.u1, reg.v0, r, g, b, a);
+    pushVert(x3, y3, reg.u1, reg.v1, r, g, b, a);
+    pushVert(x2, y2, reg.u0, reg.v1, r, g, b, a);
+    quadCount++;
+  }
+  // rotated quad around its center, world units (leaves, hearts)
+  function quadRotC(cx, cy, w, h, reg, rot, r, g, b, a) {
+    if (quadCount >= MAX_QUADS || a <= 0.003) return;
+    const cos = Math.cos(rot), sin = Math.sin(rot), hw = w / 2, hh = h / 2;
+    const px = (cx - camX) * scale + cssW / 2, py = (cy - camY) * scale + cssH / 2;
+    const ax = hw * cos * scale, ay = hw * sin * scale;
+    const bx = -hh * sin * scale, by = hh * cos * scale;
+    vertI = 0;
+    pushVert(px - ax + bx, py - ay + by, reg.u0, reg.v0, r, g, b, a);
+    pushVert(px + ax + bx, py + ay + by, reg.u1, reg.v0, r, g, b, a);
+    pushVert(px - ax - bx, py - ay - by, reg.u0, reg.v1, r, g, b, a);
+    pushVert(px + ax + bx, py + ay + by, reg.u1, reg.v0, r, g, b, a);
+    pushVert(px + ax - bx, py + ay - by, reg.u1, reg.v1, r, g, b, a);
+    pushVert(px - ax - bx, py - ay - by, reg.u0, reg.v1, r, g, b, a);
+    quadCount++;
+  }
+
+  function updatePalette() {
+    const i = clamp(Math.floor(phaseVal), 0, 1);
+    const t = clamp(phaseVal - i, 0, 1);
+    const A = PHASES[i], B = PHASES[i + 1];
+    for (let k = 0; k < 3; k++) {
+      pal.amb[k] = lerp(A.amb[k], B.amb[k], t);
+      pal.backTop[k] = lerp(A.backTop[k], B.backTop[k], t);
+      pal.backBot[k] = lerp(A.backBot[k], B.backBot[k], t);
+    }
+    pal.glow = lerp(A.glow, B.glow, t); pal.pool = lerp(A.pool, B.pool, t);
+    pal.shadowA = lerp(A.shadowA, B.shadowA, t); pal.shadowDx = lerp(A.shadowDx, B.shadowDx, t);
+    pal.windowA = lerp(A.windowA, B.windowA, t); pal.dustA = lerp(A.dustA, B.dustA, t);
+    pal.starA = lerp(A.starA, B.starA, t); pal.fireflyA = lerp(A.fireflyA, B.fireflyA, t);
+    pal.sunA = lerp(A.sunA, B.sunA, t); pal.vig = lerp(A.vig, B.vig, t);
+  }
+
+  function drawWall(o, objects) {
+    const { x, y, w, h } = o;
+    const base = y + h;
+    if (w >= h) { // horizontal segment: front face + top cap
+      const wallH = 1.08, capH = 0.30, top = base - wallH;
+      for (let tx = x; tx < x + w - 0.001; tx += 2) {
+        const tw = Math.min(2, x + w - tx);
+        quadW(tx, top + capH, tw + 0.012, wallH - capH, U('wall_front'), 1, 0.99, 0.96, 1);
+        quadW(tx, top, tw + 0.012, capH, U('wall_top'), 1.02, 1.0, 0.97, 1);
+      }
+      quadW(x, base - 0.045, w, 0.045, WHITE, 0.32, 0.24, 0.16, 0.35);
+      // windows on the outer north wall (skip where window objects sit)
+      if (y < 1.0 && w >= 7 && R.window) {
+        for (let wx = x + 1.6; wx + 1.7 < x + w - 0.6; wx += 5.6) {
+          let blocked = false;
+          for (const ob of objects) {
+            if ((ob.type === 6 || ob.type === 7 || ob.type === 10 || ob.type === 13 || ob.type === 24 || ob.type === 30) &&
+                ob.y < 2.4 && ob.x < wx + 1.7 && ob.x + ob.w > wx) { blocked = true; break; }
+          }
+          if (!blocked) {
+            quadW(wx, top + 0.10, 1.7, 0.92, R.window, 1, 1, 1, 0.98);
+            if (pal.windowA > 0.05)
+              glowW(wx - 0.25, top - 0.05, 2.2, 1.25, DISC, 1.0, 0.78, 0.45, 0.16 * pal.windowA);
+          }
+        }
+      }
+    } else { // vertical segment: column with cap and side shading
+      const top = y - 0.55;
+      quadW(x, top, w, base - top, U('wall_front'), 0.94, 0.92, 0.89, 1);
+      for (let ty = top + 2; ty < base - 0.4; ty += 2)
+        quadW(x + 0.06, ty, w - 0.12, 0.035, WHITE, 0.55, 0.44, 0.32, 0.22);
+      quadW(x - 0.03, top, w + 0.06, 0.30, U('wall_top'), 1.02, 1.0, 0.97, 1);
+      quadW(x, top + 0.30, 0.055, base - top - 0.30, WHITE, 0.45, 0.36, 0.26, 0.30);
+      quadW(x + w - 0.055, top + 0.30, 0.055, base - top - 0.30, WHITE, 1, 0.98, 0.92, 0.35);
+    }
+  }
+
+  // fills scratch with draw rect; returns false if no sprite (fallback)
+  function objectDrawRect(o, objects) {
+    const spec = objSpec[o.type];
+    if (!spec) return false;
+    let name = spec.names.length > 1 &&
+      hash2(Math.round(o.x * 8 + o.y * 3), Math.round(o.y * 8 - o.x)) > 0.5
+      ? spec.names[1] : spec.names[0];
+    if (o.type === 5 && o.w < 2.3 && R.round_table) name = 'round_table';
+    if (o.type === 4 && o.w < 1.9 && R.armchair) name = 'armchair';
+    if (o.type === 2 && objects && R.chair_front) {
+      for (const t of objects) {
+        if ((t.type === 5 || t.type === 21 || t.type === 27) &&
+            o.y + o.h <= t.y + 0.4 && o.y + o.h > t.y - 1.3 &&
+            o.x + o.w > t.x && o.x < t.x + t.w) { name = 'chair_front'; break; }
+      }
+    }
+    const reg = R[name];
+    const dw = Math.max(o.w, 0.3) * spec.wScale;
+    let dh = dw * reg.aspect;
+    dh = clamp(dh, Math.max(o.h * 0.80, 0.3), o.h + spec.extraH);
+    scratch.reg = reg;
+    scratch.x = o.x + o.w / 2 - dw / 2;
+    scratch.y = o.y + o.h - dh;
+    scratch.w = dw; scratch.h = dh;
+    return true;
+  }
+
+  // procedural stand-ins so new types never render as blank boxes,
+  // even if the atlas lacks their sprite.
+  function drawFallbackObject(o, time) {
+    const { x, y, w, h } = o, cx = x + w / 2, base = y + h;
+    switch (o.type) {
+      case 17: case 32: { // tree / plant_large: trunk + canopy discs
+        quadW(cx - 0.09, base - h * 0.55, 0.18, h * 0.55, ROUNDED, 0.42, 0.28, 0.16, 1);
+        const sway = Math.sin(time * 1.1 + x * 1.3 + y) * 0.05;
+        quadW(cx - w * 0.62 + sway, base - h - w * 0.55, w * 1.24, w * 1.05, DISC, 0.20, 0.48, 0.24, 0.96);
+        quadW(cx - w * 0.45 + sway, base - h - w * 0.85, w * 0.9, w * 0.8, DISC, 0.28, 0.60, 0.30, 0.96);
+        quadW(cx - w * 0.28 + sway, base - h - w * 0.62, w * 0.5, w * 0.42, DISC, 0.42, 0.74, 0.38, 0.9);
+        break;
+      }
+      case 18: // pond
+        quadW(x, y, w, h, DISC, 0.16, 0.42, 0.55, 1);
+        quadW(x + w * 0.08, y + h * 0.10, w * 0.84, h * 0.80, DISC, 0.24, 0.58, 0.72, 1);
+        break;
+      case 19: // bench
+        quadW(x, base - 0.42, w, 0.16, ROUNDED, 0.55, 0.36, 0.20, 1);
+        quadW(x, base - 0.78, w, 0.14, ROUNDED, 0.62, 0.42, 0.24, 1);
+        quadW(x + 0.08, base - 0.28, 0.12, 0.28, WHITE, 0.25, 0.22, 0.20, 1);
+        quadW(x + w - 0.20, base - 0.28, 0.12, 0.28, WHITE, 0.25, 0.22, 0.20, 1);
+        break;
+      case 20: // arcade
+        quadW(x, y - 0.55, w, h + 0.55, ROUNDED, 0.30, 0.22, 0.48, 1);
+        glowW(x + w * 0.14, y - 0.38, w * 0.72, h * 0.62, ROUNDED, 0.35, 0.85, 0.95, 0.9);
+        quadW(x + w * 0.2, base - 0.34, w * 0.6, 0.12, ROUNDED, 0.95, 0.45, 0.55, 1);
+        break;
+      case 21: case 27: // game_table / pingpong
+        quadW(x, y, w, h, ROUNDED, o.type === 27 ? 0.16 : 0.30, o.type === 27 ? 0.42 : 0.24, o.type === 27 ? 0.34 : 0.14, 1);
+        quadW(x + 0.08, y + 0.08, w - 0.16, h - 0.16, ROUNDED, o.type === 27 ? 0.22 : 0.78, o.type === 27 ? 0.55 : 0.62, o.type === 27 ? 0.44 : 0.40, 1);
+        if (o.type === 27) quadW(cx - 0.03, y + 0.05, 0.06, h - 0.1, WHITE, 1, 1, 1, 0.85);
+        break;
+      case 22: // piano
+        quadW(x, y - 0.25, w, h + 0.25, ROUNDED, 0.14, 0.12, 0.16, 1);
+        quadW(x + 0.1, base - 0.42, w - 0.2, 0.20, WHITE, 0.96, 0.94, 0.90, 1);
+        for (let i = 1; i < 8; i++) quadW(x + 0.1 + (w - 0.2) * i / 8, base - 0.42, 0.035, 0.20, WHITE, 0.15, 0.13, 0.15, 1);
+        break;
+      case 23: // fountain
+        quadW(x, y + h * 0.25, w, h * 0.75, DISC, 0.55, 0.58, 0.62, 1);
+        quadW(x + w * 0.10, y + h * 0.32, w * 0.8, h * 0.6, DISC, 0.30, 0.62, 0.78, 1);
+        quadW(cx - 0.11, y - 0.35, 0.22, h * 0.75, ROUNDED, 0.62, 0.65, 0.70, 1);
+        quadW(cx - w * 0.24, y - 0.48, w * 0.48, 0.22, DISC, 0.68, 0.71, 0.76, 1);
+        break;
+      case 24: // window
+        quadW(x, y - 0.45, w, h + 0.45, ROUNDED, 0.85, 0.80, 0.72, 1);
+        quadW(x + 0.07, y - 0.38, w - 0.14, h + 0.31, WHITE, 0.62, 0.78, 0.88, 1);
+        quadW(cx - 0.025, y - 0.38, 0.05, h + 0.31, WHITE, 0.85, 0.80, 0.72, 1);
+        break;
+      case 25: { // fireplace
+        quadW(x, y - 0.45, w, h + 0.45, ROUNDED, 0.48, 0.30, 0.24, 1);
+        quadW(x + w * 0.18, base - h * 0.72, w * 0.64, h * 0.72, ROUNDED, 0.16, 0.10, 0.08, 1);
+        const fl = 0.85 + 0.15 * Math.sin(time * 11 + x * 7);
+        glowW(cx - w * 0.20, base - h * 0.58 * fl, w * 0.40, h * 0.58 * fl, DISC, 1.0, 0.52, 0.16, 0.95);
+        glowW(cx - w * 0.11, base - h * 0.40 * fl, w * 0.22, h * 0.40 * fl, DISC, 1.0, 0.80, 0.34, 0.95);
+        break;
+      }
+      case 26: // beanbag
+        quadW(x, base - h * 0.95, w, h * 0.95, DISC, 0.78, 0.42, 0.30, 1);
+        quadW(x + w * 0.16, base - h * 0.80, w * 0.68, h * 0.55, DISC, 0.88, 0.52, 0.38, 1);
+        break;
+      case 28: { // umbrella
+        quadW(cx - 0.035, base - h - 0.55, 0.07, h + 0.55, WHITE, 0.45, 0.36, 0.28, 1);
+        const sway = Math.sin(time * 1.3 + x) * 0.03;
+        quadW(cx - w * 0.72 + sway, base - h - 1.05, w * 1.44, 0.85, DISC, 0.85, 0.48, 0.32, 0.97);
+        quadW(cx - w * 0.72 + sway, base - h - 0.62, w * 1.44, 0.30, WHITE, 0.72, 0.38, 0.26, 0.55);
+        break;
+      }
+      case 29: // flowerbed
+        quadW(x, y + h * 0.3, w, h * 0.7, ROUNDED, 0.36, 0.26, 0.16, 1);
+        for (let i = 0; i < Math.max(3, w * 2.4); i++) {
+          const fx = x + hash2(i, Math.round(y * 8)) * (w - 0.2), fy = y + hash2(Math.round(x * 8), i) * h * 0.6;
+          const c = i % 3;
+          quadW(fx, fy, 0.20, 0.20, DISC, c === 0 ? 0.92 : c === 1 ? 0.95 : 0.85,
+            c === 0 ? 0.45 : c === 1 ? 0.72 : 0.55, c === 0 ? 0.55 : c === 1 ? 0.30 : 0.90, 1);
+        }
+        break;
+      case 30: case 31: // taskboard / calendar
+        quadW(x, y - 0.55, w, h + 0.55, ROUNDED, o.type === 30 ? 0.92 : 0.95, 0.93, 0.88, 1);
+        for (let r2 = 0; r2 < 3; r2++) for (let c2 = 0; c2 < 3; c2++)
+          quadW(x + 0.14 + c2 * (w - 0.28) / 3, y - 0.38 + r2 * (h + 0.2) / 3,
+            (w - 0.28) / 3 - 0.08, (h + 0.2) / 3 - 0.10, ROUNDED,
+            c2 === 0 ? 0.95 : c2 === 1 ? 0.55 : 0.45, c2 === 0 ? 0.78 : 0.82, c2 === 2 ? 0.95 : 0.45, 0.95);
+        break;
+      case 33: // rug_round
+        quadW(x, y, w, h, DISC, 0.62, 0.30, 0.34, 0.97);
+        quadW(x + w * 0.14, y + h * 0.14, w * 0.72, h * 0.72, DISC, 0.78, 0.48, 0.36, 0.97);
+        quadW(x + w * 0.32, y + h * 0.32, w * 0.36, h * 0.36, DISC, 0.90, 0.72, 0.50, 0.97);
+        break;
+      case 34: // path_stone
+        quadW(x + 0.06, y + 0.10, w - 0.12, h - 0.20, DISC, 0.72, 0.70, 0.66, 1);
+        quadW(x + 0.16, y + 0.18, w - 0.32, h - 0.36, DISC, 0.82, 0.80, 0.76, 1);
+        break;
+      default:
+        quadW(x, y, w, h, ROUNDED, 0.55, 0.45, 0.38, 1);
+    }
+  }
+
+  function drawAvatar(p, isMe, time) {
+    const x = p.x, y = p.y;
+    const dir = clamp(p.dir | 0, 0, 3);
+    const moving = !!p.moving && !p.sitting;
+    const sitting = !!p.sitting;
+    const emote = p.emote && typeof p.emote === 'object' ? (p.emote.kind | 0) : (p.emote | 0);
+    const phase = p.walk || 0;
+    const step = moving ? Math.sin(phase) : 0;
+    const dancing = emote === 1 && !sitting;
+    const waving = emote === 2;
+    const bounce = dancing ? Math.abs(Math.sin(time * 7 + x)) * 0.13 : 0;
+    const bob = moving ? Math.abs(Math.cos(phase)) * 0.075
+      : Math.sin(time * 2.1 + x * 1.7 + y) * 0.014;
+    // soft shadow (two layers on higher quality), offset by sun angle
+    const shA = pal.shadowA * (sitting ? 0.85 : 1);
+    if (quality > 0)
+      quadW(x - 0.52 + pal.shadowDx, y - 0.02, 1.04, 0.44, DISC, 0.10, 0.06, 0.04, shA * 0.45);
+    quadW(x - 0.40 + pal.shadowDx * 0.6, y + 0.02, 0.80, 0.34, DISC, 0.10, 0.06, 0.04, shA);
+    // rings: me / near / focus / speaking
+    if (p.speaking) {
+      const cyc = frac(time * 1.4 + x * 0.1);
+      glowW(x - 0.62 - cyc * 0.25, y - 0.10 - cyc * 0.12, 1.24 + cyc * 0.5, 0.58 + cyc * 0.24,
+        RING, 0.30, 0.95, 0.55, 0.75 * (1 - cyc));
+      glowW(x - 0.56, y - 0.06, 1.12, 0.52, RING, 0.30, 0.95, 0.55, 0.85);
+    } else if (isMe || p.near) {
+      const pulse = 0.72 + 0.28 * Math.sin(time * 4.2);
+      const c = isMe ? [0.20, 0.85, 0.74] : [1.0, 0.78, 0.30];
+      glowW(x - 0.56, y - 0.06, 1.12, 0.52, RING, c[0], c[1], c[2], 0.85 * pulse);
+    } else if ((p.status | 0) === 1) {
+      glowW(x - 0.50, y - 0.03, 1.0, 0.46, RING, 0.63, 0.42, 1.0, 0.4);
+    }
+    // feet
+    const feetY = y + (sitting ? 0.40 : 0.30);
+    const spread = dir === 2 || dir === 3 ? 0.10 : 0.17;
+    const liftA = moving ? Math.max(0, step) * 0.09 : 0;
+    const liftB = moving ? Math.max(0, -step) * 0.09 : 0;
+    const fwdA = (dir === 2 || dir === 3) ? step * 0.16 * (dir === 3 ? 1 : -1) : 0;
+    const sitFwd = sitting ? 0.14 : 0;
+    quadW(x - spread - 0.13 + fwdA, feetY - 0.10 - liftA - bounce, 0.27, 0.17, DISC, 0.16, 0.13, 0.16, 0.95);
+    quadW(x + spread - 0.13 - fwdA, feetY - 0.10 - liftB - bounce, 0.27, 0.17, DISC, 0.22, 0.18, 0.22, 0.95);
+    // body: custom avatar if available, else built-in model
+    const frame = moving ? (((phase / (Math.PI / 2)) | 0) & 3)
+      : dancing ? (((time * 6) | 0) & 3)
+      : waving ? (((time * 4) | 0) & 1) : 0;
+    const custom = avatarRegion(p, dir, frame, sitting, emote);
+    let bw = 0.94, bh = 1.30;
+    if (custom) { bw = 0.98; bh = clamp(bw * custom.aspect, 1.02, 1.48); }
+    if (sitting) bh *= 0.86;
+    const tilt = dancing ? Math.sin(time * 7 + x) * 0.11
+      : waving ? Math.sin(time * 6 + x) * 0.05
+      : moving ? step * 0.045 : Math.sin(time * 1.6 + x) * 0.008;
+    const baseY = feetY - 0.04 - bob - bounce + sitFwd * 0.3;
+    if (custom) {
+      setTex(texAvatar);
+      quadRotW(x, baseY, bw, bh, custom, tilt, 1, 1, 1, 1);
+      setTex(texAtlas);
+    } else {
+      const av = clamp(p.avatar | 0, 0, 7);
+      quadRotW(x, baseY, bw, bh, U('avatar' + av + '_' + dir), tilt, 1, 1, 1, 1);
+    }
+    // wave hand / dance notes / hearts (emote 3)
+    if (waving && !custom) {
+      const hx = x + 0.42 + Math.sin(time * 9) * 0.10, hy = baseY - bh + 0.28;
+      quadW(hx - 0.09, hy - 0.09, 0.18, 0.18, DOT, 0.96, 0.78, 0.62, 1);
+    }
+    if (dancing && quality > 0) {
+      for (let i = 0; i < 3; i++) {
+        const cyc = frac(time * 0.7 + i / 3 + x * 0.13);
+        const nx = x + (i - 1) * 0.34 + Math.sin(time * 3 + i * 2) * 0.08;
+        const ny = baseY - bh - 0.05 - cyc * 0.55;
+        glowW(nx - 0.055, ny - 0.055, 0.11, 0.11, DOT, 0.55, 0.85, 1.0, 0.9 * (1 - cyc));
+        glowW(nx + 0.04, ny - 0.20, 0.035, 0.16, WHITE, 0.55, 0.85, 1.0, 0.9 * (1 - cyc));
+      }
+    }
+    if (emote === 3) {
+      for (let i = 0; i < 3; i++) {
+        const cyc = frac(time * 0.55 + i / 3 + y * 0.17);
+        const hx = x + Math.sin(time * 2.4 + i * 2.1) * 0.30;
+        const hy = baseY - bh - cyc * 0.6;
+        const s = 0.13 + cyc * 0.05;
+        glowW(hx - s / 2, hy - s / 2, s, s, DOT, 0.98, 0.45, 0.62, 0.95 * (1 - cyc));
+      }
+    }
+    // status dot (white rim + colored core), stays readable at night
+    const sc = STATUS_COLOR[clamp(p.status | 0, 0, 2)];
+    const dx = x + 0.27, dy = baseY - bh + 0.06;
+    glowW(dx - 0.145, dy - 0.145, 0.29, 0.29, DOT, 1, 1, 1, 1);
+    glowW(dx - 0.105, dy - 0.105, 0.21, 0.21, DOT, sc[0], sc[1], sc[2], 1);
+  }
+
+  // ---- ambient particles (deterministic, stateless) ----
+  function drawParticles(time, qMul, viewL, viewT, viewW, viewH) {
+    // sun / moon + stars + dusk birds live in screen space, drawn earlier.
+    // dust motes drifting in light
+    if (pal.dustA > 0.03) {
+      const n = Math.round(64 * qMul);
+      for (let i = 0; i < n; i++) {
+        const h1 = hash1(i), h2 = hash1(i + 500), h3 = hash1(i + 1000);
+        const px = viewL + frac(h1 + time * 0.006 * (0.5 + h3)) * viewW;
+        const py = viewT + frac(h2 + Math.sin(time * 0.24 + i) * 0.012) * viewH;
+        const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * (0.7 + h3) + i * 1.7));
+        const s = 0.025 + h3 * 0.045;
+        glowW(px - s / 2, py - s / 2, s, s, DOT, 1.0, 0.88, 0.66, 0.34 * pal.dustA * tw);
+      }
+    }
+    // terrace leaves
+    const terrVisible = viewL < TERRACE.x + TERRACE.w && viewL + viewW > TERRACE.x &&
+      viewT < TERRACE.y + TERRACE.h && viewT + viewH > TERRACE.y;
+    if (terrVisible) {
+      const n = Math.round(26 * qMul);
+      for (let i = 0; i < n; i++) {
+        const h1 = hash1(i + 2000), h2 = hash1(i + 2500), h3 = hash1(i + 3000);
+        const cyc = frac(time / (6 + h3 * 4) + h1);
+        const lx = TERRACE.x + 1 + h2 * (TERRACE.w - 3) + cyc * 2.2 + Math.sin(time * 1.6 + i * 2.3) * 0.35;
+        const ly = TERRACE.y + 1 + h3 * (TERRACE.h - 4) + cyc * 1.6;
+        const a = Math.sin(cyc * Math.PI) * 0.85;
+        const amber = h1 > 0.62;
+        quadRotC(lx, ly, 0.16, 0.10, DISC,
+          time * (1.2 + h3) + i, amber ? 0.90 : 0.38, amber ? 0.58 : 0.66, amber ? 0.24 : 0.30, a);
+      }
+      // fireflies at dusk/night
+      if (pal.fireflyA > 0.03) {
+        const nf = Math.round(22 * qMul);
+        for (let i = 0; i < nf; i++) {
+          const h1 = hash1(i + 4000), h2 = hash1(i + 4500);
+          const fx = TERRACE.x + 1 + h1 * (TERRACE.w - 2) + Math.sin(time * 0.5 + i * 1.9) * 0.7;
+          const fy = TERRACE.y + 1 + h2 * (TERRACE.h - 2) + Math.cos(time * 0.42 + i * 2.6) * 0.5;
+          const blink = Math.pow(Math.max(0, Math.sin(time * (1.1 + h1) + i * 2.4)), 3);
+          glowW(fx - 0.16, fy - 0.16, 0.32, 0.32, DISC, 0.85, 1.0, 0.45, 0.5 * pal.fireflyA * blink);
+          glowW(fx - 0.035, fy - 0.035, 0.07, 0.07, DOT, 0.95, 1.0, 0.65, 0.95 * pal.fireflyA * blink);
+        }
+      }
+    }
+    // coffee steam
+    for (let ci = 0; ci < Math.min(coffees.length, 5); ci++) {
+      const o = coffees[ci], cx = o.x + o.w / 2, topY = o.y - 0.35;
+      const n = Math.round(6 * qMul) + 2;
+      for (let i = 0; i < n; i++) {
+        const cyc = frac(time / 2.4 + i / n + hash1(ci * 31 + i));
+        const sx = cx + Math.sin(cyc * 5.2 + i * 1.8) * 0.09;
+        const sy = topY - cyc * 0.95;
+        const s = 0.13 + cyc * 0.34;
+        glowW(sx - s / 2, sy - s / 2, s, s, DISC, 0.96, 0.94, 0.92,
+          0.20 * Math.sin(cyc * Math.PI));
+      }
+    }
+    // pond ripples + sparkle
+    for (const o of ponds) {
+      const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+      for (let i = 0; i < 3; i++) {
+        const cyc = frac(time / 3.2 + i / 3 + hash2(Math.round(o.x), Math.round(o.y)));
+        const rw = o.w * (0.18 + cyc * 0.72), rh = o.h * (0.18 + cyc * 0.72);
+        glowW(cx - rw / 2, cy - rh / 2, rw, rh, RING, 0.75, 0.92, 1.0, 0.38 * (1 - cyc));
+      }
+      if (quality > 0) {
+        const n = Math.round(10 * qMul);
+        for (let i = 0; i < n; i++) {
+          const sx = o.x + hash2(i * 3, Math.round(o.x * 4)) * o.w;
+          const sy = o.y + hash2(Math.round(o.y * 4), i * 5) * o.h;
+          const tw = Math.pow(Math.max(0, Math.sin(time * 2.2 + i * 2.7)), 4);
+          glowW(sx - 0.05, sy - 0.03, 0.10, 0.06, DISC, 0.9, 0.98, 1.0, 0.7 * tw);
+        }
+      }
+    }
+    // fountain droplets + base ripple
+    for (const o of fountains) {
+      const cx = o.x + o.w / 2, topY = o.y - 0.42, baseY = o.y + o.h * 0.55;
+      const n = Math.round(20 * qMul) + 4;
+      for (let i = 0; i < n; i++) {
+        const h1 = hash1(i + 6000), h2 = hash1(i + 6500);
+        const cyc = frac(time / 0.95 + h1);
+        const vx = (h2 - 0.5) * o.w * 0.85;
+        const dx = cx + vx * cyc;
+        const dy = topY - (cyc * 1.5 - cyc * cyc * 1.9) * 0.62 + (baseY - topY) * cyc * cyc * 0.55;
+        const s = 0.045 + h2 * 0.03;
+        glowW(dx - s / 2, dy - s / 2, s, s, DOT, 0.72, 0.90, 1.0, 0.85 * (1 - cyc * 0.4));
+      }
+      const cyc = frac(time / 2.6 + hash2(Math.round(o.x), 9));
+      const rw = o.w * (0.3 + cyc * 0.6);
+      glowW(cx - rw / 2, baseY - rw * 0.16, rw, rw * 0.32, RING, 0.75, 0.92, 1.0, 0.35 * (1 - cyc));
+    }
+    // fireplace embers
+    for (const o of fires) {
+      const cx = o.x + o.w / 2, baseY = o.y + o.h;
+      const n = Math.round(8 * qMul) + 2;
+      for (let i = 0; i < n; i++) {
+        const cyc = frac(time / 1.6 + hash1(i + 7000));
+        const ex = cx + (hash1(i + 7500) - 0.5) * o.w * 0.4 + Math.sin(time * 3 + i * 2) * 0.05;
+        const ey = baseY - 0.25 - cyc * 1.05;
+        const s = 0.04 * (1 - cyc * 0.6);
+        glowW(ex - s / 2, ey - s / 2, s, s, DOT, 1.0, 0.62, 0.22, 0.9 * (1 - cyc));
+      }
+    }
+  }
+
+  function draw(view) {
+    const nowTs = performance.now();
+    if (lastDrawTs) {
+      const gap = nowTs - lastDrawTs;
+      if (gap > 27 && gap < 400) {
+        fastFrames = 0;
+        if (++slowFrames >= 12 && autoScale > 0.25) {
+          autoScale = Math.max(0.25, autoScale * 0.8); slowFrames = 0; resize();
+        }
+      } else if (gap <= 13.5) {
+        slowFrames = 0;
+        if (++fastFrames >= 300 && autoScale < (softwareGPU ? 0.62 : 1)) {
+          autoScale = Math.min(softwareGPU ? 0.62 : 1, autoScale * 1.1);
+          fastFrames = 0; resize();
+        }
+      }
+    }
+    lastDrawTs = nowTs;
+    if (destroyed) return;
+    view = view || {};
+    const objects = Array.isArray(view.objects) ? view.objects : [];
+    const zones = Array.isArray(view.zones) ? view.zones : [];
+    const peers = Array.isArray(view.peers) ? view.peers : [];
+    const me = view.me && isFinite(view.me.x) ? view.me : null;
+    const time = isFinite(view.time) ? view.time : 0;
+    frameNo++;
+    const q = view.quality == null ? 2 : clamp(view.quality | 0, 0, 2);
+    if (q !== quality) { quality = q; resize(); }
+    else if (frameNo % 20 === 0) resize(); // layout reads are not free
+    const qMul = quality === 0 ? 0.35 : quality === 1 ? 0.7 : 1.15;
+
+    // ---- day phase (cross-fade) ----
+    phaseTarget = view.dayPhase == null ? phaseTarget : clamp(view.dayPhase | 0, 0, 2);
+    let dt = lastTime >= 0 ? time - lastTime : 0.016;
+    dt = clamp(dt, 0.001, 0.1);
+    if (!phaseInit) { phaseVal = phaseTarget; phaseInit = true; }
+    else phaseVal += clamp(phaseTarget - phaseVal, -dt / 2.2, dt / 2.2);
+    updatePalette();
+    tR = pal.amb[0]; tG = pal.amb[1]; tB = pal.amb[2];
+
+    // ---- zoom + camera ----
+    if (isFinite(view.zoom)) zoomTarget = clamp(view.zoom, 0.45, 2.4);
+    zoomCur += (zoomTarget - zoomCur) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(zoomTarget - zoomCur) < 0.001) zoomCur = zoomTarget;
+    const follow = view.follow && isFinite(view.follow.x) && isFinite(view.follow.y) ? view.follow : null;
+    const ts = targetScale();
+    const tx = follow ? follow.x : me ? me.x : MAP_W / 2;
+    const ty = follow ? follow.y + 0.2 : me ? me.y + 0.2 : MAP_H / 2;
+    if (!camInit || Math.abs(tx - camX) > 16 || Math.abs(ty - camY) > 16) {
+      camX = tx; camY = ty; scale = ts; camInit = true;
+    } else {
+      const k = 1 - Math.exp(-dt * 5.5);
+      camX += (tx - camX) * k;
+      camY += (ty - camY) * k;
+      scale += (ts - scale) * (1 - Math.exp(-dt * 4.5));
+    }
+    lastTime = time;
+    const halfW = cssW / 2 / scale, halfH = cssH / 2 / scale;
+    camX = halfW * 2 >= MAP_W + 4 ? MAP_W / 2 : clamp(camX, halfW - 2, MAP_W - halfW + 2);
+    camY = halfH * 2 >= MAP_H + 5 ? MAP_H / 2 : clamp(camY, halfH - 2.5, MAP_H - halfH + 2.5);
+    const viewL = camX - halfW, viewT = camY - halfH, viewW = halfW * 2, viewH = halfH * 2;
+    const inView = (x, y, w, h, m) =>
+      x + w > viewL - m && x < viewL + viewW + m && y + h > viewT - m && y < viewT + viewH + m;
+
+    quadCount = 0; flushStart = 0; curTex = null;
+    gl.clearColor(pal.backBot[0], pal.backBot[1], pal.backBot[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(prog);
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    setTex(texAtlas);
+
+    // ---- backdrop: sky gradient, stars, sun/moon, dusk birds ----
+    {
+      const sr = tR, sg = tG, sb = tB; tR = 1; tG = 1; tB = 1;
+      quadGradPx(0, 0, cssW, cssH, pal.backTop, pal.backBot);
+      if (pal.starA > 0.03) {
+        const n = Math.round(90 * qMul);
+        for (let i = 0; i < n; i++) {
+          const sx = hash1(i + 8000) * cssW, sy = hash1(i + 8500) * cssH * 0.75;
+          const tw = 0.4 + 0.6 * Math.abs(Math.sin(time * (0.6 + hash1(i + 9000)) + i));
+          const s = 1.2 + hash1(i + 9500) * 1.8;
+          quadPx(sx, sy, s, s, DOT, 0.92, 0.95, 1.0, 0.85 * pal.starA * tw);
+        }
+      }
+      // sun (day) -> low orange (dusk) -> moon (night), top-right
+      const sunX = cssW * 0.84;
+      const sunY = cssH * (phaseVal < 1 ? lerp(0.13, 0.30, phaseVal) : lerp(0.30, 0.12, phaseVal - 1));
+      const sunR = Math.min(cssW, cssH) * 0.055;
+      const nightMix = clamp(phaseVal - 1, 0, 1);
+      const sunCol = [lerp(1.0, 0.88, nightMix), lerp(phaseVal < 1 ? lerp(0.86, 0.55, phaseVal) : 0.55, 0.92, nightMix),
+        lerp(0.55, 1.0, nightMix)];
+      quadPx(sunX - sunR * 3.2, sunY - sunR * 3.2, sunR * 6.4, sunR * 6.4, DISC,
+        sunCol[0], sunCol[1], sunCol[2], 0.20 * pal.sunA);
+      quadPx(sunX - sunR, sunY - sunR, sunR * 2, sunR * 2, DOT,
+        sunCol[0], sunCol[1], sunCol[2], 0.95 * pal.sunA);
+      if (nightMix > 0.4) // moon crescent shadow
+        quadPx(sunX - sunR * 0.35, sunY - sunR * 1.05, sunR * 1.7, sunR * 1.7, DOT,
+          pal.backTop[0], pal.backTop[1], pal.backTop[2], 0.9 * nightMix);
+      const duskW = clamp(1 - Math.abs(phaseVal - 1), 0, 1);
+      if (duskW > 0.15 && quality > 0) {
+        for (let i = 0; i < 5; i++) {
+          const cyc = frac(time * 0.016 + hash1(i + 10000));
+          const bx = cyc * (cssW + 160) - 80;
+          const by = cssH * (0.10 + hash1(i + 10500) * 0.14) + Math.sin(time * 0.9 + i * 2) * 7;
+          const flap = Math.sin(time * 7 + i * 1.8) * 0.55;
+          const bw2 = 13, bh2 = 3.2;
+          // two wing quads (screen-space rotation via corner math)
+          for (let sgn = -1; sgn <= 1; sgn += 2) {
+            const rot = sgn * (0.25 + flap * 0.5);
+            const cos = Math.cos(rot), sin = Math.sin(rot);
+            const ex = bx + sgn * bw2 * cos, ey = by + sgn * bw2 * sin - Math.abs(flap) * 4;
+            vertI = 0;
+            pushVert(bx, by - bh2 / 2, WHITE.u0, WHITE.v0, 0.10, 0.08, 0.12, 0.75 * duskW);
+            pushVert(ex, ey - bh2 / 2, WHITE.u1, WHITE.v0, 0.10, 0.08, 0.12, 0.75 * duskW);
+            pushVert(bx, by + bh2 / 2, WHITE.u0, WHITE.v1, 0.10, 0.08, 0.12, 0.75 * duskW);
+            pushVert(ex, ey - bh2 / 2, WHITE.u1, WHITE.v0, 0.10, 0.08, 0.12, 0.75 * duskW);
+            pushVert(ex, ey + bh2 / 2, WHITE.u1, WHITE.v1, 0.10, 0.08, 0.12, 0.75 * duskW);
+            pushVert(bx, by + bh2 / 2, WHITE.u0, WHITE.v1, 0.10, 0.08, 0.12, 0.75 * duskW);
+            quadCount++;
+          }
+        }
+      }
+      tR = sr; tG = sg; tB = sb;
+    }
+
+    // ---- map base / drop shadow ----
+    quadW(-0.85, -0.35, MAP_W + 1.7, MAP_H + 1.55, ROUNDED, 0, 0, 0, 0.42);
+    quadW(-0.38, -0.42, MAP_W + 0.76, MAP_H + 0.84, ROUNDED, 0.30, 0.21, 0.15, 1);
+    quadW(-0.20, -0.24, MAP_W + 0.40, MAP_H + 0.48, ROUNDED, 0.42, 0.30, 0.20, 1);
+
+    // ---- floors (zone grid cached; smallest overlapping zone wins) ----
+    let checksum = zones.length * 7919;
+    for (const z of zones) checksum += (z.id | 0) * 131 + z.x * 17 + z.y * 31 + z.w * 7 + z.h * 13;
+    if (checksum !== zoneChecksum) {
+      zoneChecksum = checksum;
+      zoneGrid.fill(7);
+      for (let zy = 0; zy < MAP_H; zy++) for (let zx = 0; zx < MAP_W; zx++) {
+        let best = 7, area = Infinity;
+        for (const z of zones) {
+          if (zx + 0.5 >= z.x && zx + 0.5 < z.x + z.w && zy + 0.5 >= z.y && zy + 0.5 < z.y + z.h) {
+            const a = z.w * z.h;
+            if (a <= area) { area = a; best = clamp(z.id | 0, 0, 13); }
+          }
+        }
+        zoneGrid[zy * MAP_W + zx] = best;
+      }
+    }
+    const x0 = Math.max(0, Math.floor(viewL - 1)), x1 = Math.min(MAP_W - 1, Math.ceil(viewL + viewW + 1));
+    const y0 = Math.max(0, Math.floor(viewT - 1)), y1 = Math.min(MAP_H - 1, Math.ceil(viewT + viewH + 1));
+    const uvScratch = draw.uvScratch || (draw.uvScratch = [0, 0, 0, 0]);
+    for (let ty2 = y0; ty2 <= y1; ty2++) for (let tx2 = x0; tx2 <= x1; tx2++) {
+      const zid = zoneGrid[ty2 * MAP_W + tx2];
+      const st = ZONE_STYLE[zid], reg = zoneFloorReg[zid];
+      const t = 0.985 + hash2(tx2, ty2) * 0.03;
+      let tr = t * st.tint[0], tg = t * st.tint[1], tb = t * st.tint[2];
+      if (zid === 9 && ((tx2 + ty2) & 1)) { tr *= 1.10; tg *= 0.94; tb *= 1.12; } // game checker
+      if (zid === 8 && (ty2 & 1)) { tr *= 0.96; tg *= 0.95; }                    // library rows
+      const span = st.span;
+      const du = (reg.u1 - reg.u0) / span, dv = (reg.v1 - reg.v0) / span;
+      const u0 = reg.u0 + (tx2 % span) * du, v0 = reg.v0 + (ty2 % span) * dv;
+      uvScratch[0] = u0; uvScratch[1] = v0; uvScratch[2] = u0 + du; uvScratch[3] = v0 + dv;
+      quadW(tx2, ty2, 1.012, 1.012, reg, tr, tg, tb, 1, false, uvScratch);
+      if (zid === 10 && quality > 0 && hash2(tx2 * 3 + 1, ty2 * 5 + 2) > 0.80)
+        quadW(tx2 + 0.08, ty2 + 0.16, 0.84, 0.68, DISC, 0.30, 0.58, 0.28, 0.20); // grass patch
+    }
+    // zone inlay borders + light pools (brighter/warmer at night)
+    for (const z of zones) {
+      const zid = clamp(z.id | 0, 0, 13);
+      if (zid === 7 || !inView(z.x, z.y, z.w, z.h, 1)) continue;
+      const st = ZONE_STYLE[zid], c = st.inlay;
+      const ix = z.x + 0.14, iy = z.y + 0.14, iw = z.w - 0.28, ih = z.h - 0.28, lw = 0.07;
+      const ia = 0.20 + 0.10 * pal.windowA;
+      glowW(ix, iy, iw, lw, WHITE, c[0], c[1], c[2], ia);
+      glowW(ix, iy + ih - lw, iw, lw, WHITE, c[0], c[1], c[2], ia);
+      glowW(ix, iy, lw, ih, WHITE, c[0], c[1], c[2], ia);
+      glowW(ix + iw - lw, iy, lw, ih, WHITE, c[0], c[1], c[2], ia);
+      glowW(z.x + z.w / 2 - z.w * 0.42, z.y + z.h / 2 - z.h * 0.42, z.w * 0.84, z.h * 0.84,
+        DISC, st.light[0], st.light[1], st.light[2], st.lightA * pal.pool);
+    }
+
+    // ---- classify visible objects ----
+    lamps.length = 0; fires.length = 0; coffees.length = 0;
+    ponds.length = 0; fountains.length = 0; windows.length = 0;
+    let n = 0;
+    const pushEntry = (kind, obj, peer, baseY) => {
+      let e = drawList[n];
+      if (!e) { e = {}; drawList[n] = e; }
+      e.kind = kind; e.obj = obj; e.peer = peer; e.baseY = baseY;
+      n++;
+    };
+    for (const o of objects) {
+      if (!inView(o.x, o.y - 1.6, o.w, o.h + 1.6, 1.5)) continue;
+      if (o.type === 11) lamps.push(o);
+      else if (o.type === 25) fires.push(o);
+      else if (o.type === 8) coffees.push(o);
+      else if (o.type === 18) ponds.push(o);
+      else if (o.type === 23) fountains.push(o);
+      else if (o.type === 24) windows.push(o);
+      if (!FLAT_TYPES[o.type]) pushEntry(0, o, null, o.y + o.h);
+    }
+    // lamp / fire light pools on the floor (under furniture)
+    for (const o of lamps) {
+      const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
+      glowW(o.x + o.w / 2 - 2.1, o.y + o.h - 1.55, 4.2, 3.1, DISC,
+        1.0, 0.78, 0.46, 0.13 * pal.pool * flick);
+    }
+    for (const o of fires) {
+      const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7) * Math.sin(time * 3.7 + o.y);
+      glowW(o.x + o.w / 2 - 2.4, o.y + o.h - 1.8, 4.8, 3.6, DISC,
+        1.0, 0.58, 0.28, 0.16 * pal.pool * flick);
+    }
+    for (const o of windows) {
+      if (pal.windowA > 0.05)
+        glowW(o.x - 0.4, o.y - 0.7, o.w + 0.8, o.h + 1.3, DISC,
+          1.0, 0.80, 0.50, 0.20 * pal.windowA);
+    }
+
+    // ---- flat objects (rugs, door mats, pond, round rug, path) ----
+    for (const o of objects) {
+      if (!FLAT_TYPES[o.type] || !inView(o.x, o.y, o.w, o.h, 1)) continue;
+      if (o.type === 9) {
+        const reg = hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5 ? U('rug2') : U('rug');
+        quadW(o.x - 0.04, o.y + 0.05, o.w + 0.08, o.h, ROUNDED, 0.08, 0.05, 0.04, 0.28);
+        quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.97);
+      } else if (o.type === 16) {
+        quadW(o.x, o.y, o.w, o.h, U('door_mat'), 1, 1, 1, 0.97);
+      } else if (objSpec[o.type]) {
+        quadW(o.x, o.y, o.w, o.h, R[objSpec[o.type].names[0]], 1, 1, 1, 0.98);
+      } else {
+        drawFallbackObject(o, time);
+      }
+    }
+
+    // ---- soft shadows under furniture / walls ----
+    for (const o of objects) {
+      if (FLAT_TYPES[o.type] || !inView(o.x, o.y, o.w, o.h, 1.5)) continue;
+      const dx = pal.shadowDx * 0.5;
+      if (o.type === 0) {
+        quadW(o.x - 0.05 + dx, o.y + o.h - 0.06, o.w + 0.10, 0.34, DISC, 0.10, 0.06, 0.04, pal.shadowA * 0.65);
+      } else if (o.type !== 6 && o.type !== 7 && o.type !== 13 && o.type !== 24 &&
+                 o.type !== 30 && o.type !== 31) {
+        if (quality > 0)
+          quadW(o.x - o.w * 0.14 + dx, o.y + o.h - Math.min(o.h, 1) * 0.50,
+            o.w * 1.28, Math.min(o.h, 1.1) * 0.78, DISC, 0.10, 0.06, 0.04, pal.shadowA * 0.42);
+        quadW(o.x - o.w * 0.06 + dx * 0.6, o.y + o.h - Math.min(o.h, 1) * 0.42,
+          o.w * 1.12, Math.min(o.h, 1.1) * 0.62, DISC, 0.10, 0.06, 0.04, pal.shadowA);
+      }
+    }
+
+    // ---- click-to-go target marker ----
+    const target = view.target && isFinite(view.target.x) ? view.target
+      : view.goTarget && isFinite(view.goTarget.x) ? view.goTarget : null;
+    if (target) {
+      const pulse = 0.7 + 0.3 * Math.sin(time * 6);
+      glowW(target.x - 0.42, target.y - 0.20, 0.84, 0.40, RING, 0.25, 0.90, 0.80, 0.9 * pulse);
+      glowW(target.x - 0.07, target.y - 0.07, 0.14, 0.14, DOT, 0.25, 0.90, 0.80, 0.95);
+      if (me && quality > 0) {
+        for (let i = 1; i <= 7; i++) {
+          const t = i / 8;
+          const px = lerp(me.x, target.x, t), py = lerp(me.y + 0.15, target.y, t);
+          glowW(px - 0.045, py - 0.045, 0.09, 0.09, DOT, 0.25, 0.90, 0.80, 0.35 + 0.3 * Math.sin(time * 6 - i));
+        }
+      }
+    }
+
+    // ---- interact highlight ----
+    const interactId = view.interactId | 0;
+    let interactObj = null;
+    if (interactId) {
+      for (const o of objects) if ((o.interact | 0) === interactId) { interactObj = o; break; }
+      if (interactObj && inView(interactObj.x, interactObj.y, interactObj.w, interactObj.h, 2)) {
+        const o = interactObj, pulse = 0.7 + 0.3 * Math.sin(time * 5);
+        glowW(o.x - 0.22, o.y + o.h - 0.42, o.w + 0.44, 0.72, RING, 1.0, 0.78, 0.30, 0.75 * pulse);
+        glowW(o.x - 0.3, o.y - 0.3, o.w + 0.6, o.h + 0.6, DISC, 1.0, 0.80, 0.42, 0.13 * pulse);
+      } else interactObj = null;
+    }
+
+    // ---- Y-sorted pass: walls, furniture, avatars ----
+    for (const p of peers) {
+      if (p && isFinite(p.x) && isFinite(p.y) && inView(p.x - 0.6, p.y - 1.6, 1.2, 2.0, 0.5))
+        pushEntry(1, null, p, p.y + 0.30);
+    }
+    if (me) pushEntry(2, null, me, me.y + 0.30);
+    drawList.length = n;
+    drawList.sort(sortByBaseY);
+    for (let i = 0; i < n; i++) {
+      const e = drawList[i];
+      if (e.kind !== 0) { drawAvatar(e.peer, e.kind === 2, time); continue; }
+      const o = e.obj;
+      if (o.type === 0) { drawWall(o, objects); continue; }
+      if (objectDrawRect(o, objects)) {
+        const d = scratch;
+        if (o.type === 11) { // lamp halo, brighter at night
+          const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
+          glowW(d.x - d.w * 0.85, d.y - d.h * 0.32, d.w * 2.7, d.h * 1.0, DISC,
+            1.0, 0.78, 0.42, 0.20 * pal.glow * flick);
+        } else if (o.type === 25) {
+          const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7);
+          glowW(d.x - d.w * 0.5, d.y - d.h * 0.2, d.w * 2.0, d.h * 1.1, DISC,
+            1.0, 0.56, 0.26, 0.22 * pal.glow * flick);
+        } else if (o.type === 13 && pal.windowA > 0.1) { // TV glow at night
+          glowW(d.x - d.w * 0.3, d.y - d.h * 0.15, d.w * 1.6, d.h * 1.0, DISC,
+            0.55, 0.75, 1.0, 0.13 * pal.windowA * (0.8 + 0.2 * Math.sin(time * 3.1 + o.x)));
+        } else if (o.type === 20) { // arcade screen glow
+          glowW(d.x - d.w * 0.35, d.y - d.h * 0.1, d.w * 1.7, d.h * 0.95, DISC,
+            0.45, 0.75, 1.0, (0.08 + 0.14 * pal.windowA) * (0.85 + 0.15 * Math.sin(time * 4.3 + o.y)));
+        }
+        const sway = SWAY[o.type];
+        if (sway && quality > 0) {
+          const rot = Math.sin(time * 1.15 + o.x * 1.37 + o.y * 0.9) * sway;
+          quadRotW(d.x + d.w / 2, d.y + d.h, d.w, d.h, d.reg, rot, 1, 1, 1, 1);
+        } else {
+          quadW(d.x, d.y, d.w, d.h, d.reg, 1, 1, 1, 1);
+        }
+        if (o.type === 24 && pal.windowA > 0.05) // lit window at dusk/night
+          glowW(d.x + d.w * 0.08, d.y + d.h * 0.10, d.w * 0.84, d.h * 0.78, WHITE,
+            1.0, 0.80, 0.48, 0.34 * pal.windowA);
+      } else {
+        drawFallbackObject(o, time);
+      }
+    }
+
+    // ---- ambient particles over the scene ----
+    if (quality > 0 || pal.fireflyA > 0.2)
+      drawParticles(time, qMul, viewL, viewT, viewW, viewH);
+
+    // ---- floating interact marker ----
+    if (interactObj) {
+      const o = interactObj;
+      const has = objectDrawRect(o, objects);
+      const topY = has ? scratch.y : o.y - 0.4;
+      const bobY = Math.sin(time * 4.5) * 0.09;
+      const mx = o.x + o.w / 2, my = topY - 0.42 + bobY;
+      glowW(mx - 0.30, my - 0.30, 0.60, 0.60, RING, 1.0, 0.78, 0.30, 0.45);
+      glowW(mx - 0.17, my - 0.17, 0.34, 0.34, DOT, 1, 1, 1, 1);
+      glowW(mx - 0.125, my - 0.125, 0.25, 0.25, DOT, 0.96, 0.55, 0.18, 1);
+      glowW(mx - 0.035, my - 0.10, 0.07, 0.13, WHITE, 1, 1, 1, 1);
+      glowW(mx - 0.035, my + 0.055, 0.07, 0.07, DOT, 1, 1, 1, 1);
+    }
+
+    // ---- vignette (stronger at dusk/night) ----
+    if (VIGNETTE && quality > 0) {
+      const sr = tR, sg = tG, sb = tB; tR = 1; tG = 1; tB = 1;
+      quadPx(0, 0, cssW, cssH, VIGNETTE, 1, 1, 1, clamp(pal.vig, 0, 1));
+      tR = sr; tG = sg; tB = sb;
+    }
+
+    flush();
+  }
+
+  function destroy() {
+    destroyed = true;
+    window.removeEventListener('resize', onResize);
+    avCache.clear();
+    const ext = gl.getExtension('WEBGL_lose_context');
+    if (ext) ext.loseContext();
+  }
+
+  return { resize, draw, project, unproject, setZoom, destroy, getZoom: () => zoomCur };
+}
