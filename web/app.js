@@ -438,7 +438,7 @@ function readScene() {
     S.scene = {
       x: v[0], y: v[1], vx: v[2], vy: v[3], dir: v[4] | 0, walk: v[5], moving: !!v[6],
       zone: v[7] | 0, interact: v[8] | 0, interactDist: v[9], status: v[10] | 0,
-      time: v[11], nearCount: v[12] | 0, speed: v[13], mapW: v[14] || 64, mapH: v[15] || 44,
+      time: v[11], nearCount: v[12] | 0, speed: v[13], mapW: v[14] || 64, mapH: v[15] || 50,
       sitting: !!v[16], targetActive: !!v[17], targetX: v[18], targetY: v[19],
       zonePrivate: !!v[20], peers,
     };
@@ -459,7 +459,7 @@ function readScene() {
     S.scene = {
       x: v[0], y: v[1], vx: v[2], vy: v[3], dir: v[4] | 0, walk: v[5], moving: !!v[6],
       zone: v[7] | 0, interact: v[8] | 0, interactDist: v[9], status: v[10] | 0,
-      time: v[11], nearCount: v[12] | 0, speed: v[13], mapW: v[14] || 64, mapH: v[15] || 44,
+      time: v[11], nearCount: v[12] | 0, speed: v[13], mapW: v[14] || 64, mapH: v[15] || 50,
       sitting: false, targetActive: false, peers,
     };
   }
@@ -546,7 +546,7 @@ function upsertPeer(p) {
   if (!peer) {
     const slot = allocSlot(p.id);
     if (slot < 0) return;
-    peer = { id: p.id, slot, name: "Teammate", avatar: 0, x: 12, y: 38, dir: 1, status: 0, look: null, title: "", sitting: false, emote: 0 };
+    peer = { id: p.id, slot, name: "Teammate", avatar: 0, x: 12, y: 45.2, dir: 1, status: 0, look: null, title: "", sitting: false, emote: 0 };
     S.peers.set(p.id, peer);
     S.slotToId[slot] = p.id;
   }
@@ -974,11 +974,11 @@ function setupCanvasInput() {
       const seat = seatAtPoint(p.x, p.y, 0.15);
       if (seat) {
         const cx = clamp(seat.x + seat.w / 2, 0.5, 63.5);
-        const cy = clamp(seat.y + seat.h / 2, 0.5, 43.5);
+        const cy = clamp(seat.y + seat.h / 2, 0.5, 49.5);
         goTo(cx, cy);
         S.pendingSit = { x: cx, y: cy, seat, at: performance.now() };
       } else {
-        goTo(clamp(p.x, 0.5, 63.5), clamp(p.y, 0.5, 43.5));
+        goTo(clamp(p.x, 0.5, 63.5), clamp(p.y, 0.5, 49.5));
       }
     }
   });
@@ -1417,7 +1417,7 @@ function updatePeoplePanel() {
 function drawMinimap(scene) {
   const c = $("minimap");
   const g = c.getContext("2d");
-  const mapW = scene.mapW || 64, mapH = scene.mapH || 44;
+  const mapW = scene.mapW || 64, mapH = scene.mapH || 50;
   const sx = c.width / mapW, sy = c.height / mapH;
   g.clearRect(0, 0, c.width, c.height);
   for (const z of S.zones) {

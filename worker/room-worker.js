@@ -7,8 +7,8 @@
 // hibernation attachment. Keep in sync with tools/local-server.mjs.
 
 const MAP_W = 64;
-const MAP_H = 44;
-const SPAWN = { x: 12, y: 38, dir: 1 }; // lobby, facing north
+const MAP_H = 50;
+const SPAWN = { x: 12, y: 45.2, dir: 1 }; // lobby, facing north
 const MAX_USERS = 60;
 const MAX_NAME = 24;
 const MAX_TITLE = 32;

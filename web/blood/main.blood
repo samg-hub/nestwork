@@ -8,7 +8,7 @@ namespace hamneshin
 // connect-four win logic. The renderer only draws what office_objects /
 // office_zones / office_scene(2) report.
 //
-// Map: 64x44 tiles, origin top-left, x east, y south. Spawn (12, 38) in
+// Map: 64x50 tiles, origin top-left, x east, y south. Spawn (12, 45.2) in
 // the lobby facing north. Proximity radius 5 tiles; same private zone is
 // always near, crossing a private boundary is never near, and focus
 // status (1) blocks ordinary proximity but not a shared private zone.
@@ -43,7 +43,7 @@ pub struct Peer {
 
 pub struct Office {
     pub x: f64 = 12.0
-    pub y: f64 = 38.0
+    pub y: f64 = 45.2
     pub vx: f64 = 0.0
     pub vy: f64 = 0.0
     pub dir: u32 = 1u32
@@ -81,13 +81,13 @@ priv fn new_office() -> Office {
 }
 
 // ---------------------------------------------------------------- zones
-// 0 lobby (1,29,24,14) | 1 meeting (49,1,14,11,private)
+// 0 lobby (1,29,24,20) | 1 meeting (49,1,14,11,private)
 // 2 cafe (37,13,12,14) | 3 focus A (1,1,6,7,private)
 // 4 focus B (8,1,6,7,private) | 5 open work (30,1,18,11)
 // 6 cafe private corner (41,21,8,6,private) | 7 corridor (rest)
 // 8 library (15,1,14,11) | 9 game room (1,13,14,15)
-// 10 terrace (26,29,22,14) | 11 studio (49,13,14,14,private)
-// 12 focus C (49,29,14,14,private) | 13 lounge (16,13,20,14)
+// 10 terrace (26,29,22,20) | 11 studio (49,13,14,14,private)
+// 12 focus C (49,29,14,20,private) | 13 lounge (16,13,20,14)
 priv fn in_rect(x: f64, y: f64, rx: f64, ry: f64, rw: f64, rh: f64) -> bool {
     x >= rx && x < rx + rw && y >= ry && y < ry + rh
 }
@@ -110,15 +110,15 @@ priv fn zone_at(x: f64, y: f64) -> u32 {
         2u32
     } else if in_rect(x, y, 49.0, 13.0, 14.0, 14.0) {
         11u32
-    } else if in_rect(x, y, 49.0, 29.0, 14.0, 14.0) {
+    } else if in_rect(x, y, 49.0, 29.0, 14.0, 20.0) {
         12u32
     } else if in_rect(x, y, 1.0, 13.0, 14.0, 15.0) {
         9u32
     } else if in_rect(x, y, 16.0, 13.0, 20.0, 14.0) {
         13u32
-    } else if in_rect(x, y, 1.0, 29.0, 24.0, 14.0) {
+    } else if in_rect(x, y, 1.0, 29.0, 24.0, 20.0) {
         0u32
-    } else if in_rect(x, y, 26.0, 29.0, 22.0, 14.0) {
+    } else if in_rect(x, y, 26.0, 29.0, 22.0, 20.0) {
         10u32
     } else {
         7u32
@@ -149,7 +149,9 @@ priv fn add(mut v: Vec<Obj>, t: f64, x: f64, y: f64, w: f64, h: f64, solid: f64,
 priv fn objects() -> Vec<Obj> {
     let v = Vec.new<Obj>()
     // Flat floor dressing first so a painter can draw in list order.
-    add(mut v, 9.0, 3.5, 32.5, 9.0, 6.5, 0.0, 0.0)
+    add(mut v, 9.0, 7.5, 34.0, 9.0, 6.5, 0.0, 0.0)
+    add(mut v, 33.0, 1.9, 40.2, 4.0, 4.0, 0.0, 0.0)
+    add(mut v, 33.0, 18.1, 40.2, 4.0, 4.0, 0.0, 0.0)
     add(mut v, 9.0, 52.0, 3.2, 8.0, 5.2, 0.0, 0.0)
     add(mut v, 9.0, 41.8, 21.8, 6.4, 4.4, 0.0, 0.0)
     add(mut v, 9.0, 38.0, 15.0, 8.5, 4.5, 0.0, 0.0)
@@ -160,15 +162,15 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 9.0, 2.5, 15.5, 11.0, 9.0, 0.0, 0.0)
     add(mut v, 9.0, 19.5, 15.5, 13.0, 9.0, 0.0, 0.0)
     add(mut v, 9.0, 51.5, 15.5, 9.0, 9.5, 0.0, 0.0)
-    add(mut v, 9.0, 51.5, 31.5, 9.0, 9.0, 0.0, 0.0)
-    add(mut v, 33.0, 27.5, 30.5, 4.2, 4.2, 0.0, 0.0)
+    add(mut v, 9.0, 51.5, 34.0, 9.0, 12.0, 0.0, 0.0)
+    add(mut v, 33.0, 27.5, 33.5, 4.2, 4.2, 0.0, 0.0)
     add(mut v, 33.0, 28.5, 19.5, 5.0, 5.0, 0.0, 0.0)
     add(mut v, 33.0, 6.0, 19.0, 4.6, 4.6, 0.0, 0.0)
     add(mut v, 33.0, 42.0, 36.5, 4.0, 4.0, 0.0, 0.0)
     // Terrace path stones.
     let px = 0u64
     while px < 10u64 {
-        add(mut v, 34.0, 27.0 + px.to_f64() * 2.0, 38.6, 1.4, 0.9, 0.0, 0.0)
+        add(mut v, 34.0, 27.0 + px.to_f64() * 2.0, 44.6, 1.4, 0.9, 0.0, 0.0)
         px = px + 1u64
     }
     // Door mats mark every doorway (all gaps are >= 2 tiles wide).
@@ -196,20 +198,20 @@ priv fn objects() -> Vec<Obj> {
     let wi = 0u64
     while wi < 7u64 {
         add(mut v, 24.0, 4.0 + wi.to_f64() * 8.5, 0.05, 2.6, 0.5, 0.0, 0.0)
-        add(mut v, 24.0, 4.0 + wi.to_f64() * 8.5, 43.45, 2.6, 0.5, 0.0, 0.0)
+        add(mut v, 24.0, 4.0 + wi.to_f64() * 8.5, 49.45, 2.6, 0.5, 0.0, 0.0)
         wi = wi + 1u64
     }
     let wj = 0u64
-    while wj < 5u64 {
+    while wj < 6u64 {
         add(mut v, 24.0, 0.05, 4.0 + wj.to_f64() * 8.5, 0.5, 2.6, 0.0, 0.0)
         add(mut v, 24.0, 63.45, 4.0 + wj.to_f64() * 8.5, 0.5, 2.6, 0.0, 0.0)
         wj = wj + 1u64
     }
     // Perimeter walls.
     add(mut v, 0.0, 0.0, 0.0, 64.0, 0.6, 1.0, 0.0)
-    add(mut v, 0.0, 0.0, 43.4, 64.0, 0.6, 1.0, 0.0)
-    add(mut v, 0.0, 0.0, 0.0, 0.6, 44.0, 1.0, 0.0)
-    add(mut v, 0.0, 63.4, 0.0, 0.6, 44.0, 1.0, 0.0)
+    add(mut v, 0.0, 0.0, 49.4, 64.0, 0.6, 1.0, 0.0)
+    add(mut v, 0.0, 0.0, 0.0, 0.6, 50.0, 1.0, 0.0)
+    add(mut v, 0.0, 63.4, 0.0, 0.6, 50.0, 1.0, 0.0)
     // Focus A/B: shared wall, B east wall (= library west), south walls
     // with 2-tile doors at x 3..5 and x 10..12.
     add(mut v, 0.0, 6.8, 0.6, 0.4, 7.4, 1.0, 0.0)
@@ -228,7 +230,7 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 0.0, 48.8, 12.2, 0.4, 6.8, 1.0, 0.0)
     add(mut v, 0.0, 48.8, 21.0, 0.4, 6.8, 1.0, 0.0)
     add(mut v, 0.0, 48.8, 28.2, 0.4, 6.8, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 37.0, 0.4, 6.4, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 37.0, 0.4, 12.4, 1.0, 0.0)
     // Game/lounge and lounge/cafe partitions, doors y 19..21.
     add(mut v, 15.0, 14.8, 12.2, 0.4, 6.8, 1.0, 0.0)
     add(mut v, 15.0, 14.8, 21.0, 0.4, 6.8, 1.0, 0.0)
@@ -236,7 +238,7 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 15.0, 36.8, 21.0, 0.4, 6.8, 1.0, 0.0)
     // Lobby/terrace half-partition, door y 35..37.
     add(mut v, 15.0, 25.8, 28.2, 0.4, 6.8, 1.0, 0.0)
-    add(mut v, 15.0, 25.8, 37.0, 0.4, 6.4, 1.0, 0.0)
+    add(mut v, 15.0, 25.8, 37.0, 0.4, 12.4, 1.0, 0.0)
     // Cafe private-corner partitions: north door x 44..46.
     add(mut v, 15.0, 40.8, 20.8, 3.2, 0.3, 1.0, 0.0)
     add(mut v, 15.0, 46.0, 20.8, 2.8, 0.3, 1.0, 0.0)
@@ -404,57 +406,72 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 26.0, 51.0, 25.6, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 32.0, 62.25, 12.35, 1.1, 1.1, 1.0, 0.0)
     add(mut v, 11.0, 49.3, 27.3, 0.4, 0.4, 1.0, 0.0)
-    // Lobby (zone 0): sofas + armchair, notice (2), reception, calendar
-    // (13), fireplace, shelves, bench, beanbag. Spawn (12, 38) is clear.
-    add(mut v, 4.0, 4.0, 33.0, 3.6, 1.1, 1.0, 0.0)
-    add(mut v, 4.0, 4.0, 37.2, 3.6, 1.1, 1.0, 0.0)
-    add(mut v, 4.0, 9.6, 35.35, 1.15, 1.15, 1.0, 0.0)
-    add(mut v, 1.0, 4.8, 35.3, 2.0, 0.9, 1.0, 0.0)
-    add(mut v, 7.0, 0.62, 32.8, 0.35, 2.4, 1.0, 2.0)
-    add(mut v, 12.0, 17.0, 31.0, 4.6, 1.1, 1.0, 0.0)
-    add(mut v, 2.0, 18.95, 29.6, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 14.0, 17.8, 32.5, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 14.0, 19.8, 32.5, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 31.0, 22.0, 28.25, 1.8, 0.35, 1.0, 13.0)
-    add(mut v, 25.0, 19.6, 42.75, 3.0, 0.6, 1.0, 0.0)
-    add(mut v, 10.0, 0.65, 40.0, 0.7, 3.0, 1.0, 11.0)
-    add(mut v, 10.0, 13.6, 42.65, 4.0, 0.7, 1.0, 11.0)
-    add(mut v, 19.0, 15.0, 37.8, 2.2, 0.7, 0.0, 0.0)
-    add(mut v, 26.0, 11.4, 41.0, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 32.0, 24.3, 39.0, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 0.65, 29.0, 0.8, 0.8, 1.0, 0.0)
-    add(mut v, 11.0, 13.4, 32.4, 0.4, 0.4, 1.0, 0.0)
+    // Lobby (zone 0): luxury garden atrium with wide walkways. A central
+    // seating group faces a round table; armchair nooks sit on round rugs
+    // west and east, benches flank the group, and the welcome counter is
+    // south of spawn (12, 45.2), which stays clear facing north.
+    add(mut v, 4.0, 10.2, 34.9, 3.6, 1.1, 1.0, 0.0)
+    add(mut v, 4.0, 10.2, 38.9, 3.6, 1.1, 1.0, 0.0)
+    add(mut v, 4.0, 9.4, 36.9, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 4.0, 13.45, 36.9, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 5.0, 11.25, 36.7, 1.5, 1.5, 1.0, 0.0)
+    add(mut v, 4.0, 2.4, 40.7, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 4.0, 2.4, 42.7, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 4.0, 20.45, 40.7, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 4.0, 20.45, 42.7, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 5.0, 4.25, 41.7, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 5.0, 18.65, 41.7, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 19.0, 2.6, 35.8, 2.2, 0.7, 0.0, 0.0)
+    add(mut v, 19.0, 19.2, 35.8, 2.2, 0.7, 0.0, 0.0)
+    add(mut v, 23.0, 21.2, 29.8, 2.4, 2.4, 1.0, 12.0)
+    add(mut v, 12.0, 9.4, 46.9, 5.2, 1.1, 1.0, 2.0)
+    add(mut v, 11.0, 6.7, 33.2, 0.4, 0.4, 1.0, 0.0)
+    add(mut v, 11.0, 16.9, 33.2, 0.4, 0.4, 1.0, 0.0)
+    add(mut v, 11.0, 6.7, 40.9, 0.4, 0.4, 1.0, 0.0)
+    add(mut v, 11.0, 16.9, 40.9, 0.4, 0.4, 1.0, 0.0)
+    add(mut v, 29.0, 8.6, 29.15, 6.8, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 2.5, 48.55, 4.5, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 17.0, 48.55, 4.5, 0.8, 1.0, 0.0)
+    add(mut v, 24.0, 9.5, 28.8, 2.6, 0.5, 0.0, 0.0)
+    add(mut v, 24.0, 12.5, 28.8, 2.6, 0.5, 0.0, 0.0)
+    add(mut v, 24.0, 15.5, 28.8, 2.6, 0.5, 0.0, 0.0)
+    add(mut v, 32.0, 0.75, 30.3, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 32.0, 0.75, 44.6, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 32.0, 24.15, 34.0, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 32.0, 24.15, 40.0, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 32.0, 24.15, 45.5, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 3.0, 0.65, 33.6, 0.8, 0.8, 1.0, 0.0)
     // Terrace (zone 10): pond (solid), fountain (12), trees, benches,
-    // umbrellas, flowerbeds, big plants.
-    add(mut v, 18.0, 32.0, 33.0, 7.0, 4.0, 1.0, 0.0)
-    add(mut v, 23.0, 43.0, 31.0, 2.4, 2.4, 1.0, 12.0)
-    add(mut v, 17.0, 27.8, 30.4, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 17.0, 27.8, 40.2, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 17.0, 41.0, 39.6, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 17.0, 46.0, 36.0, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 17.0, 35.6, 29.8, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 19.0, 30.0, 38.2, 2.2, 0.7, 0.0, 0.0)
-    add(mut v, 19.0, 40.2, 34.4, 2.2, 0.7, 0.0, 0.0)
-    add(mut v, 19.0, 33.4, 31.2, 2.2, 0.7, 0.0, 0.0)
-    add(mut v, 28.0, 29.2, 34.2, 0.7, 0.7, 1.0, 0.0)
-    add(mut v, 28.0, 44.2, 38.2, 0.7, 0.7, 1.0, 0.0)
-    add(mut v, 29.0, 27.0, 42.55, 5.0, 0.8, 1.0, 0.0)
-    add(mut v, 29.0, 37.0, 42.55, 6.0, 0.8, 1.0, 0.0)
-    add(mut v, 29.0, 47.15, 30.0, 1.6, 3.2, 1.0, 0.0)
-    add(mut v, 3.0, 30.0, 40.6, 0.8, 0.8, 1.0, 0.0)
+    // umbrellas, flowerbeds, big plants, spread through the taller zone.
+    add(mut v, 18.0, 32.0, 36.0, 7.0, 4.0, 1.0, 0.0)
+    add(mut v, 23.0, 43.0, 34.0, 2.4, 2.4, 1.0, 12.0)
+    add(mut v, 17.0, 27.8, 33.4, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 17.0, 27.8, 43.2, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 17.0, 41.0, 42.6, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 17.0, 46.0, 39.0, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 17.0, 35.6, 32.8, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 19.0, 30.0, 41.2, 2.2, 0.7, 0.0, 0.0)
+    add(mut v, 19.0, 40.2, 37.4, 2.2, 0.7, 0.0, 0.0)
+    add(mut v, 19.0, 33.4, 34.2, 2.2, 0.7, 0.0, 0.0)
+    add(mut v, 28.0, 29.2, 37.2, 0.7, 0.7, 1.0, 0.0)
+    add(mut v, 28.0, 44.2, 41.2, 0.7, 0.7, 1.0, 0.0)
+    add(mut v, 29.0, 27.0, 48.55, 5.0, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 37.0, 48.55, 6.0, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 47.15, 29.9, 1.6, 3.2, 1.0, 0.0)
+    add(mut v, 3.0, 30.0, 43.6, 0.8, 0.8, 1.0, 0.0)
     // Focus C (zone 12, private): desk, whiteboard, timer lamp, sofa,
-    // beanbag, shelf, calendar, table, big plant.
-    add(mut v, 1.0, 51.6, 31.0, 3.0, 1.2, 1.0, 0.0)
-    add(mut v, 2.0, 52.75, 32.4, 0.7, 0.7, 0.0, 0.0)
+    // beanbag, shelf, calendar, table, big plant, spread south.
+    add(mut v, 1.0, 51.6, 34.0, 3.0, 1.2, 1.0, 0.0)
+    add(mut v, 2.0, 52.75, 35.4, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 6.0, 56.0, 28.25, 4.0, 0.35, 1.0, 1.0)
-    add(mut v, 11.0, 61.2, 30.8, 0.4, 0.4, 1.0, 10.0)
-    add(mut v, 4.0, 51.6, 37.0, 4.0, 1.1, 1.0, 0.0)
-    add(mut v, 26.0, 57.6, 37.0, 1.1, 1.1, 0.0, 0.0)
+    add(mut v, 11.0, 61.2, 36.8, 0.4, 0.4, 1.0, 10.0)
+    add(mut v, 4.0, 51.6, 42.0, 4.0, 1.1, 1.0, 0.0)
+    add(mut v, 26.0, 57.6, 42.0, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 10.0, 62.65, 34.0, 0.7, 4.0, 1.0, 11.0)
     add(mut v, 31.0, 49.25, 31.6, 0.35, 1.8, 1.0, 13.0)
-    add(mut v, 1.0, 53.2, 39.6, 2.0, 0.9, 1.0, 0.0)
-    add(mut v, 32.0, 49.3, 42.25, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 62.5, 42.5, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 1.0, 53.2, 44.6, 2.0, 0.9, 1.0, 0.0)
+    add(mut v, 32.0, 49.3, 48.25, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 3.0, 62.5, 48.5, 0.8, 0.8, 1.0, 0.0)
     // One corridor plant, flush to the game/lounge partition.
     add(mut v, 3.0, 13.9, 25.8, 0.8, 0.8, 1.0, 0.0)
     v
@@ -625,11 +642,11 @@ priv fn approach(v: f64, target: f64, max_delta: f64) -> f64 {
 }
 
 // ------------------------------------------------------------ pathfinding
-// BFS over the 64x44 tile grid. A tile is blocked when its centre lies
+// BFS over the 64x50 tile grid. A tile is blocked when its centre lies
 // inside a solid rect expanded by 0.34 (just over the player radius), so
 // 2-tile doorways stay passable and walls stay walls.
 priv fn blocked_grid() -> Vec<bool> {
-    let grid = Vec.filled<bool>(2816u64, false)
+    let grid = Vec.filled<bool>(3200u64, false)
     let objs = objects()
     let i = 0u64
     while i < objs.len() {
@@ -643,7 +660,7 @@ priv fn blocked_grid() -> Vec<bool> {
             while ty <= ty1 {
                 let tx = tx0
                 while tx <= tx1 {
-                    if tx >= 0i64 && tx < 64i64 && ty >= 0i64 && ty < 44i64 {
+                    if tx >= 0i64 && tx < 64i64 && ty >= 0i64 && ty < 50i64 {
                         let cx = tx.to_f64() + 0.5
                         let cy = ty.to_f64() + 0.5
                         if cx >= ob.x - 0.34 && cx <= ob.x + ob.w + 0.34
@@ -665,7 +682,7 @@ priv fn blocked_grid() -> Vec<bool> {
 // index, or -1 when nothing free is within 12 tiles.
 priv fn nearest_free(grid: Vec<bool>, px: f64, py: f64) -> i64 {
     let cx = std.f64.clamp(px, 0.0, 63.99).to_i64()
-    let cy = std.f64.clamp(py, 0.0, 43.99).to_i64()
+    let cy = std.f64.clamp(py, 0.0, 49.99).to_i64()
     let r = 0i64
     while r <= 12i64 {
         let best = -1i64
@@ -678,7 +695,7 @@ priv fn nearest_free(grid: Vec<bool>, px: f64, py: f64) -> i64 {
                 if edge {
                     let tx = cx + dx
                     let ty = cy + dy
-                    if tx >= 0i64 && tx < 64i64 && ty >= 0i64 && ty < 44i64
+                    if tx >= 0i64 && tx < 64i64 && ty >= 0i64 && ty < 50i64
                         && !grid[(ty * 64i64 + tx).to_u64()] {
                         let ddx = tx.to_f64() + 0.5 - px
                         let ddy = ty.to_f64() + 0.5 - py
@@ -725,7 +742,7 @@ priv fn clear_target_office(mut o: Office) {
 priv fn set_target_office(mut o: Office, x: f64, y: f64) {
     o.sitting = false
     let gx = std.f64.clamp(x, 0.32, 63.68)
-    let gy = std.f64.clamp(y, 0.32, 43.68)
+    let gy = std.f64.clamp(y, 0.32, 49.68)
     o.target_x = gx
     o.target_y = gy
     let grid = blocked_grid()
@@ -735,8 +752,8 @@ priv fn set_target_office(mut o: Office, x: f64, y: f64) {
         clear_target_office(mut o)
         return
     }
-    let parent = Vec.filled<i64>(2816u64, -1i64)
-    let seen = Vec.filled<bool>(2816u64, false)
+    let parent = Vec.filled<i64>(3200u64, -1i64)
+    let seen = Vec.filled<bool>(3200u64, false)
     let queue = Vec.new<u64>()
     seen[start.to_u64()] = true
     queue.push(start.to_u64())
@@ -754,7 +771,7 @@ priv fn set_target_office(mut o: Office, x: f64, y: f64) {
         while d < 4u64 {
             let nx = cx + dirs[d][0]
             let ny = cy + dirs[d][1]
-            if nx >= 0i64 && nx < 64i64 && ny >= 0i64 && ny < 44i64 {
+            if nx >= 0i64 && nx < 64i64 && ny >= 0i64 && ny < 50i64 {
                 let nidx = ny * 64i64 + nx
                 if !seen[nidx.to_u64()] && !grid[nidx.to_u64()] {
                     seen[nidx.to_u64()] = true
@@ -1081,7 +1098,7 @@ priv fn step_office(mut o: Office, input_bits: u32, dt_ms: u32) {
             o.x = std.f64.clamp(o.x, 0.32, 63.68)
             o.y = o.y + o.vy * sdt
             collide_axis(mut o, false)
-            o.y = std.f64.clamp(o.y, 0.32, 43.68)
+            o.y = std.f64.clamp(o.y, 0.32, 49.68)
             s = s + 1u64
         }
     }
@@ -1150,7 +1167,7 @@ priv fn set_peer2_office(mut o: Office, slot: u32, active: u32, x: f64, y: f64, 
         return
     }
     let cx = std.f64.clamp(x, 0.0, 64.0)
-    let cy = std.f64.clamp(y, 0.0, 44.0)
+    let cy = std.f64.clamp(y, 0.0, 50.0)
     let dx = cx - p.x
     let dy = cy - p.y
     // Snap on first appearance or a teleport-sized jump; smooth the rest.
@@ -1177,7 +1194,7 @@ priv fn set_peer2_office(mut o: Office, slot: u32, active: u32, x: f64, y: f64, 
 
 priv fn teleport_office(mut o: Office, x: f64, y: f64) {
     o.x = std.f64.clamp(x, 0.32, 63.68)
-    o.y = std.f64.clamp(y, 0.32, 43.68)
+    o.y = std.f64.clamp(y, 0.32, 49.68)
     o.vx = 0.0
     o.vy = 0.0
     o.moving = false
@@ -1187,7 +1204,7 @@ priv fn teleport_office(mut o: Office, x: f64, y: f64) {
 
 // ----------------------------------------------------------------- scene
 // v1 header (16): x, y, vx, vy, dir, walk_phase, moving, zone_id,
-// interact_id, interact_dist, status, time_s, near_count, speed, 64, 44.
+// interact_id, interact_dist, status, time_s, near_count, speed, 64, 50.
 // v1 peer slot i at 16 + i*10: active, x, y, dir, walk_phase, moving,
 // avatar, status, near, dist. Total 16 + 32*10 = 336 floats.
 priv fn scene_write(o: Office, mut out: [f32]) -> u32 {
@@ -1219,7 +1236,7 @@ priv fn scene_write(o: Office, mut out: [f32]) -> u32 {
     out[12] = near_count.to_f64().to_f32()
     out[13] = speed.to_f32()
     out[14] = 64.0f32
-    out[15] = 44.0f32
+    out[15] = 50.0f32
     let j = 0u64
     while j < 32u64 {
         let p = o.peers[j]
@@ -1279,7 +1296,7 @@ priv fn scene2_write(o: Office, mut out: [f32]) -> u32 {
     out[12] = near_count.to_f64().to_f32()
     out[13] = speed.to_f32()
     out[14] = 64.0f32
-    out[15] = 44.0f32
+    out[15] = 50.0f32
     out[16] = if o.sitting { 1.0f32 } else { 0.0f32 }
     out[17] = if o.target_active { 1.0f32 } else { 0.0f32 }
     out[18] = o.target_x.to_f32()
@@ -1578,9 +1595,9 @@ pub fn office_zones(mut out: [f32]) -> u32 {
         return 0u32
     }
     let rows = [
-        [7.0f32, 0.0f32, 0.0f32, 64.0f32, 44.0f32, 0.0f32],
-        [0.0f32, 1.0f32, 29.0f32, 24.0f32, 14.0f32, 0.0f32],
-        [10.0f32, 26.0f32, 29.0f32, 22.0f32, 14.0f32, 0.0f32],
+        [7.0f32, 0.0f32, 0.0f32, 64.0f32, 50.0f32, 0.0f32],
+        [0.0f32, 1.0f32, 29.0f32, 24.0f32, 20.0f32, 0.0f32],
+        [10.0f32, 26.0f32, 29.0f32, 22.0f32, 20.0f32, 0.0f32],
         [9.0f32, 1.0f32, 13.0f32, 14.0f32, 15.0f32, 0.0f32],
         [13.0f32, 16.0f32, 13.0f32, 20.0f32, 14.0f32, 0.0f32],
         [2.0f32, 37.0f32, 13.0f32, 12.0f32, 14.0f32, 0.0f32],
@@ -1590,7 +1607,7 @@ pub fn office_zones(mut out: [f32]) -> u32 {
         [4.0f32, 8.0f32, 1.0f32, 6.0f32, 7.0f32, 1.0f32],
         [1.0f32, 49.0f32, 1.0f32, 14.0f32, 11.0f32, 1.0f32],
         [11.0f32, 49.0f32, 13.0f32, 14.0f32, 14.0f32, 1.0f32],
-        [12.0f32, 49.0f32, 29.0f32, 14.0f32, 14.0f32, 1.0f32],
+        [12.0f32, 49.0f32, 29.0f32, 14.0f32, 20.0f32, 1.0f32],
         [6.0f32, 41.0f32, 21.0f32, 8.0f32, 6.0f32, 1.0f32],
     ]
     let i = 0u64
@@ -1619,16 +1636,17 @@ priv fn run_steps(mut o: Office, bits: u32, frames: u64) {
     }
 }
 
-// Sit on the lobby sofa (4, 33, 3.6, 1.1), then walk off it with the
+// Sit on the north lobby sofa (10.2, 34.9, 3.6, 1.1), then walk off
 // given input bits, asserting no frame ever moves the player more
 // than 0.2 tiles (walk speed alone is at most ~0.07 per frame; the
 // old collision threw the player 2.12 tiles east when leaving south).
 priv fn sofa_exit(bits: u32) -> Office {
     let o = new_office()
-    teleport_office(mut o, 5.8, 34.6)
+    teleport_office(mut o, 12.0, 36.4)
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 5.8, 0.001)
-    assert near_eq(o.y, 33.55, 0.001)
+    assert near_eq(o.x, 12.0, 0.001)
+    assert near_eq(o.y, 35.45, 0.001)
+    assert o.dir == 0u32
     let px = o.x
     let py = o.y
     let i = 0u64
@@ -1692,7 +1710,7 @@ priv fn c4_encode(cells: [u32]) -> C4Packed {
 test "spawn in lobby facing north" {
     let o = new_office()
     assert near_eq(o.x, 12.0, 0.001)
-    assert near_eq(o.y, 38.0, 0.001)
+    assert near_eq(o.y, 45.2, 0.001)
     assert o.dir == 1u32
     assert zone_at(o.x, o.y) == 0u32
     assert o.peers.len() == 32u64
@@ -1702,7 +1720,7 @@ test "spawn in lobby facing north" {
 test "movement accelerates north then friction stops" {
     let o = new_office()
     run_steps(mut o, 1u32, 30u64)
-    assert o.y < 37.0
+    assert o.y < 44.2
     assert o.moving
     assert o.walk > 0.0
     assert o.dir == 1u32
@@ -1717,18 +1735,18 @@ test "movement accelerates north then friction stops" {
 
 test "running is faster than walking and diagonal is normalised" {
     let walker = new_office()
-    teleport_office(mut walker, 24.0, 36.0)
+    teleport_office(mut walker, 6.0, 46.0)
     run_steps(mut walker, 1u32, 30u64)
     let runner = new_office()
-    teleport_office(mut runner, 24.0, 36.0)
+    teleport_office(mut runner, 6.0, 46.0)
     run_steps(mut runner, 17u32, 30u64)
     assert runner.y < walker.y - 0.5
     let diag = new_office()
-    teleport_office(mut diag, 24.0, 36.0)
+    teleport_office(mut diag, 6.0, 46.0)
     run_steps(mut diag, 9u32, 60u64)
     let speed = std.f64.sqrt(diag.vx * diag.vx + diag.vy * diag.vy)
     assert speed <= 4.25
-    assert diag.x > 24.0 && diag.y < 36.0
+    assert diag.x > 6.0 && diag.y < 46.0
 }
 
 test "desk collision stops the player at the desk edge" {
@@ -1759,7 +1777,8 @@ test "meeting-room door gap is passable" {
 }
 
 test "all fourteen zones are detected" {
-    assert zone_at(12.0, 38.0) == 0u32
+    assert zone_at(12.0, 45.2) == 0u32
+    assert zone_at(12.0, 48.0) == 0u32
     assert zone_at(56.0, 6.0) == 1u32
     assert zone_at(40.0, 16.0) == 2u32
     assert zone_at(4.0, 4.0) == 3u32
@@ -1829,18 +1848,18 @@ test "focus C is private for proximity" {
 
 test "ordinary proximity uses the five-tile radius" {
     let o = new_office()
-    set_peer2_office(mut o, 0u32, 1u32, 15.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
-    set_peer2_office(mut o, 1u32, 1u32, 12.0, 31.5, 0u32, 2u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 1u32, 15.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 1u32, 1u32, 12.0, 38.7, 0u32, 2u32, 0u32, 0u32, 0u32)
     assert peer_near(o, o.peers[0])
     assert !peer_near(o, o.peers[1])
-    set_peer2_office(mut o, 0u32, 0u32, 15.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 0u32, 15.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
     assert !peer_near(o, o.peers[0])
 }
 
 test "focus status blocks ordinary proximity but not shared private" {
     let o = new_office()
     o.status = 1u32
-    set_peer2_office(mut o, 0u32, 1u32, 14.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 1u32, 14.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
     assert !peer_near(o, o.peers[0])
     teleport_office(mut o, 56.0, 6.0)
     set_peer2_office(mut o, 1u32, 1u32, 61.0, 10.0, 0u32, 2u32, 1u32, 0u32, 0u32)
@@ -1855,7 +1874,8 @@ test "interact finds the v1 objects" {
     let o = new_office()
     teleport_office(mut o, 56.0, 1.8)
     assert interact_of(o).id == 1u32
-    teleport_office(mut o, 1.8, 34.0)
+    // The welcome counter carries the notice board (interact 2).
+    teleport_office(mut o, 12.0, 45.2)
     assert interact_of(o).id == 2u32
     teleport_office(mut o, 40.0, 16.2)
     assert interact_of(o).id == 3u32
@@ -1888,9 +1908,9 @@ test "interact finds timer book fountain and calendar" {
     assert interact_of(o).id == 10u32
     teleport_office(mut o, 17.5, 2.3)
     assert interact_of(o).id == 11u32
-    teleport_office(mut o, 44.2, 34.2)
+    teleport_office(mut o, 44.2, 33.2)
     assert interact_of(o).id == 12u32
-    teleport_office(mut o, 22.9, 29.8)
+    teleport_office(mut o, 50.3, 32.5)
     assert interact_of(o).id == 13u32
 }
 
@@ -1910,13 +1930,13 @@ test "peer smoothing snaps on arrival then eases to target" {
 
 test "scene v1 layout and counts are exact" {
     let o = new_office()
-    set_peer2_office(mut o, 5u32, 1u32, 14.0, 38.0, 2u32, 7u32, 2u32, 0u32, 0u32)
+    set_peer2_office(mut o, 5u32, 1u32, 14.0, 45.2, 2u32, 7u32, 2u32, 0u32, 0u32)
     let out = Vec.filled<f32>(336u64, 0.0f32)
     let n = scene_write(o, mut out.items.slice_mut(0u64, out.len()))
     assert n == 336u32
     assert near_eq(out[0].to_f64(), 12.0, 0.001)
     assert near_eq(out[14].to_f64(), 64.0, 0.001)
-    assert near_eq(out[15].to_f64(), 44.0, 0.001)
+    assert near_eq(out[15].to_f64(), 50.0, 0.001)
     assert near_eq(out[12].to_f64(), 1.0, 0.001)
     let base = 16u64 + 5u64 * 10u64
     assert near_eq(out[base].to_f64(), 1.0, 0.001)
@@ -1928,17 +1948,17 @@ test "scene v1 layout and counts are exact" {
 
 test "scene2 header and peer stride are exact" {
     let o = new_office()
-    set_target_office(mut o, 20.0, 36.0)
-    set_peer2_office(mut o, 3u32, 1u32, 14.0, 38.0, 2u32, 5u32, 0u32, 1u32, 2u32)
+    set_target_office(mut o, 20.0, 45.2)
+    set_peer2_office(mut o, 3u32, 1u32, 14.0, 45.2, 2u32, 5u32, 0u32, 1u32, 2u32)
     let out = Vec.filled<f32>(472u64, 0.0f32)
     let n = scene2_write(o, mut out.items.slice_mut(0u64, out.len()))
     assert n == 472u32
     assert near_eq(out[14].to_f64(), 64.0, 0.001)
-    assert near_eq(out[15].to_f64(), 44.0, 0.001)
+    assert near_eq(out[15].to_f64(), 50.0, 0.001)
     assert near_eq(out[16].to_f64(), 0.0, 0.001)
     assert near_eq(out[17].to_f64(), 1.0, 0.001)
     assert near_eq(out[18].to_f64(), 20.0, 0.001)
-    assert near_eq(out[19].to_f64(), 36.0, 0.001)
+    assert near_eq(out[19].to_f64(), 45.2, 0.001)
     assert near_eq(out[20].to_f64(), 0.0, 0.001)
     assert near_eq(out[21].to_f64(), 0.0, 0.001)
     assert out[22].to_f64() > 0.5
@@ -1984,7 +2004,7 @@ test "objects and zones exports are well formed" {
         seen_interact[inter] = true
         assert objs[i].x >= 0.0 && objs[i].y >= 0.0
         assert objs[i].x + objs[i].w <= 64.01
-        assert objs[i].y + objs[i].h <= 44.01
+        assert objs[i].y + objs[i].h <= 50.01
         i = i + 1u64
     }
     let k = 0u64
@@ -1999,7 +2019,7 @@ test "objects and zones exports are well formed" {
     }
     let m = 1u64
     while m < 14u64 {
-        // Interact 5 (tv) is retired and must stay gone.
+        // Interacts 2 (notice) and 5 (tv) are retired and must stay gone.
         if m == 5u64 {
             assert !seen_interact[m]
         } else {
@@ -2011,7 +2031,7 @@ test "objects and zones exports are well formed" {
     assert office_zones(mut zout.items.slice_mut(0u64, zout.len())) == 14u32
     assert near_eq(zout[0].to_f64(), 7.0, 0.001)
     assert near_eq(zout[3].to_f64(), 64.0, 0.001)
-    assert near_eq(zout[4].to_f64(), 44.0, 0.001)
+    assert near_eq(zout[4].to_f64(), 50.0, 0.001)
     let oout = Vec.filled<f32>(objs.len() * 7u64, 0.0f32)
     assert office_objects(mut oout.items.slice_mut(0u64, oout.len())) == objs.len().to_u32()
     let tiny = Vec.filled<f32>(3u64, 0.0f32)
@@ -2023,7 +2043,7 @@ test "map bounds clamp teleport and movement" {
     let o = new_office()
     teleport_office(mut o, -5.0, 99.0)
     assert near_eq(o.x, 0.32, 0.001)
-    assert near_eq(o.y, 43.68, 0.001)
+    assert near_eq(o.y, 49.68, 0.001)
     teleport_office(mut o, 24.0, 1.2)
     run_steps(mut o, 1u32, 60u64)
     assert o.y >= 0.9
@@ -2031,39 +2051,39 @@ test "map bounds clamp teleport and movement" {
 
 test "pond collision blocks the player" {
     let o = new_office()
-    teleport_office(mut o, 35.5, 38.6)
+    teleport_office(mut o, 35.5, 41.6)
     run_steps(mut o, 1u32, 60u64)
-    // Pond occupies y 33..37, so the circle rests at y = 37 + 0.32.
-    assert near_eq(o.y, 37.32, 0.05)
+    // Pond occupies y 36..40, so the circle rests at y = 40 + 0.32.
+    assert near_eq(o.y, 40.32, 0.05)
 }
 
 test "tree collision blocks the player" {
     let o = new_office()
-    teleport_office(mut o, 46.55, 38.6)
+    teleport_office(mut o, 46.55, 41.6)
     run_steps(mut o, 1u32, 60u64)
-    // Tree occupies y 36..37.1, so the circle rests at y = 37.1 + 0.32.
-    assert near_eq(o.y, 37.42, 0.05)
+    // Tree occupies y 39..40.1, so the circle rests at y = 40.1 + 0.32.
+    assert near_eq(o.y, 40.42, 0.05)
     assert near_eq(o.x, 46.55, 0.001)
 }
 
 test "bfs path goes around the pond and arrives" {
     let o = new_office()
-    teleport_office(mut o, 30.5, 35.0)
-    set_target_office(mut o, 41.0, 35.0)
+    teleport_office(mut o, 30.5, 38.0)
+    set_target_office(mut o, 41.0, 38.0)
     assert o.target_active
     assert o.path.len() > 10u64
     let detoured = false
     let i = 0u64
     while i < 700u64 && o.target_active {
         step_office(mut o, 0u32, 16u32)
-        if o.y < 32.6 || o.y > 37.4 {
+        if o.y < 35.6 || o.y > 40.4 {
             detoured = true
         }
         i = i + 1u64
     }
     assert detoured
     assert !o.target_active
-    assert dist_to(o, 41.0, 35.0) < 0.35
+    assert dist_to(o, 41.0, 38.0) < 0.35
 }
 
 test "bfs path walks through the meeting door" {
@@ -2078,19 +2098,20 @@ test "bfs path walks through the meeting door" {
 }
 
 test "bfs path reaches focus C through its door" {
+    // Through the west door of focus C from the terrace.
     let o = new_office()
     teleport_office(mut o, 46.5, 36.0)
-    set_target_office(mut o, 54.0, 35.0)
+    set_target_office(mut o, 54.0, 37.5)
     assert o.target_active
     run_steps(mut o, 0u32, 700u64)
     assert !o.target_active
-    assert dist_to(o, 54.0, 35.0) < 0.35
+    assert dist_to(o, 54.0, 37.5) < 0.35
     assert zone_at(o.x, o.y) == 12u32
 }
 
 test "clear target stops the walk short" {
     let o = new_office()
-    set_target_office(mut o, 22.0, 38.0)
+    set_target_office(mut o, 22.0, 45.2)
     run_steps(mut o, 0u32, 20u64)
     assert o.target_active
     assert o.x > 12.5
@@ -2103,7 +2124,7 @@ test "clear target stops the walk short" {
 
 test "manual input cancels click to move" {
     let o = new_office()
-    set_target_office(mut o, 22.0, 38.0)
+    set_target_office(mut o, 22.0, 45.2)
     run_steps(mut o, 0u32, 10u64)
     step_office(mut o, 1u32, 16u32)
     assert !o.target_active
@@ -2123,12 +2144,12 @@ test "target inside furniture resolves to a free tile" {
 
 test "teleport clears target and sitting" {
     let o = new_office()
-    set_target_office(mut o, 22.0, 38.0)
+    set_target_office(mut o, 22.0, 45.2)
     teleport_office(mut o, 33.6, 5.6)
     assert !o.target_active
     sit_office(mut o, 1u32)
     assert o.sitting
-    teleport_office(mut o, 12.0, 38.0)
+    teleport_office(mut o, 12.0, 45.2)
     assert !o.sitting
 }
 
@@ -2152,7 +2173,7 @@ test "sit fails far from a seat and sit off stands" {
     teleport_office(mut o, 24.0, 36.0)
     sit_office(mut o, 1u32)
     assert !o.sitting
-    teleport_office(mut o, 31.0, 39.6)
+    teleport_office(mut o, 31.1, 40.5)
     sit_office(mut o, 1u32)
     assert o.sitting
     sit_office(mut o, 0u32)
@@ -2161,13 +2182,13 @@ test "sit fails far from a seat and sit off stands" {
 
 test "sit works on bench beanbag and sofa" {
     let o = new_office()
-    teleport_office(mut o, 31.0, 39.6)
+    teleport_office(mut o, 31.1, 40.5)
     sit_office(mut o, 1u32)
     assert o.sitting
-    teleport_office(mut o, 12.0, 42.4)
+    teleport_office(mut o, 58.15, 43.9)
     sit_office(mut o, 1u32)
     assert o.sitting
-    teleport_office(mut o, 5.8, 36.2)
+    teleport_office(mut o, 12.0, 36.4)
     sit_office(mut o, 1u32)
     assert o.sitting
 }
@@ -2253,89 +2274,97 @@ test "occupied chair is refused and the next free seat is taken" {
 
 test "sofa spot is occupied only near the seated peer" {
     let o = new_office()
-    set_peer2_office(mut o, 0u32, 1u32, 4.6, 33.55, 0u32, 1u32, 0u32, 1u32, 0u32)
-    teleport_office(mut o, 4.6, 34.6)
+    set_peer2_office(mut o, 0u32, 1u32, 12.0, 35.45, 0u32, 1u32, 0u32, 1u32, 0u32)
+    teleport_office(mut o, 12.0, 36.4)
     assert sit_office(mut o, 1u32) == 2u32
     assert !o.sitting
     // The far end of the same sofa is still free.
-    teleport_office(mut o, 7.0, 34.6)
+    teleport_office(mut o, 13.4, 36.4)
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 7.0, 0.001) && near_eq(o.y, 33.55, 0.001)
+    assert near_eq(o.x, 13.4, 0.001) && near_eq(o.y, 35.45, 0.001)
     assert o.dir == 0u32
 }
 
 test "long seat snap clamps the long axis and fallback facings hold" {
     let o = new_office()
-    // Approaching past the west end of the lobby sofa clamps x to the
-    // 0.35 margin; y is the short-axis centre.
-    teleport_office(mut o, 3.6, 34.6)
+    // Approaching past the west end of the north lobby sofa clamps x to
+    // the 0.35 margin; y is the short-axis centre, facing the round
+    // table to the south.
+    teleport_office(mut o, 9.9, 34.4)
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 4.35, 0.001) && near_eq(o.y, 33.55, 0.001)
+    assert near_eq(o.x, 10.55, 0.001) && near_eq(o.y, 35.45, 0.001)
     assert o.dir == 0u32
-    // Lobby armchair (9.6, 35.35, 1.15, 1.15) is a single seat: snap to
-    // its exact centre from any side, facing south like the sprite.
-    teleport_office(mut o, 8.8, 35.9)
+    // South sofa faces north across the same table.
+    teleport_office(mut o, 12.0, 38.55)
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 10.175, 0.001) && near_eq(o.y, 35.925, 0.001)
-    assert o.dir == 0u32
-    teleport_office(mut o, 10.175, 37.4)
+    assert near_eq(o.x, 12.0, 0.001) && near_eq(o.y, 39.45, 0.001)
+    assert o.dir == 1u32
+    // West armchair (9.4, 36.9, 1.15, 1.15) is a single seat: snap to
+    // its exact centre, facing east toward the table.
+    teleport_office(mut o, 8.8, 37.475)
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 10.175, 0.001) && near_eq(o.y, 35.925, 0.001)
-    assert o.dir == 0u32
+    assert near_eq(o.x, 9.975, 0.001) && near_eq(o.y, 37.475, 0.001)
+    assert o.dir == 3u32
+    // East armchair mirrors it, facing west.
+    teleport_office(mut o, 15.2, 37.475)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 14.025, 0.001) && near_eq(o.y, 37.475, 0.001)
+    assert o.dir == 2u32
     // An occupied armchair refuses a second sitter outright.
-    set_peer2_office(mut o, 0u32, 1u32, 10.175, 35.925, 0u32, 1u32, 0u32, 1u32, 0u32)
-    teleport_office(mut o, 10.175, 34.4)
+    set_peer2_office(mut o, 0u32, 1u32, 9.975, 37.475, 3u32, 1u32, 0u32, 1u32, 0u32)
+    teleport_office(mut o, 8.8, 37.475)
     assert sit_office(mut o, 1u32) == 2u32
     assert !o.sitting
-    set_peer2_office(mut o, 0u32, 0u32, 10.175, 35.925, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 0u32, 9.975, 37.475, 3u32, 1u32, 0u32, 0u32, 0u32)
     // Bench faces south; beanbag keeps the current facing.
-    teleport_office(mut o, 31.0, 39.6)
+    teleport_office(mut o, 31.1, 40.5)
     o.dir = 1u32
     assert sit_office(mut o, 1u32) == 1u32
     assert o.dir == 0u32
-    teleport_office(mut o, 12.0, 42.4)
+    teleport_office(mut o, 58.15, 43.9)
     o.dir = 3u32
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 11.95, 0.001) && near_eq(o.y, 41.55, 0.001)
+    assert near_eq(o.x, 58.15, 0.001) && near_eq(o.y, 42.55, 0.001)
     assert o.dir == 3u32
 }
 
 test "leaving a sofa never throws the player" {
     // South: no eastward throw, x stays put (the original bug jumped
-    // to x = 7.92); the coffee table at y 35.3 stops the walk south.
+    // east); the round table at y 36.7 stops the walk south.
     let south = sofa_exit(2u32)
-    assert near_eq(south.x, 5.8, 0.001)
-    assert near_eq(south.y, 34.98, 0.05)
+    assert near_eq(south.x, 12.0, 0.001)
+    assert near_eq(south.y, 36.38, 0.05)
+    // North: the flowerbed at y 29.15..29.95 stops the walk.
     let north = sofa_exit(1u32)
-    assert near_eq(north.x, 5.8, 0.001)
-    assert north.y < 30.0
+    assert near_eq(north.x, 12.0, 0.001)
+    assert near_eq(north.y, 30.27, 0.05)
     let east = sofa_exit(8u32)
-    assert near_eq(east.y, 33.55, 0.001)
-    assert east.x > 8.0
+    assert near_eq(east.y, 35.45, 0.001)
+    assert east.x > 16.0
     let west = sofa_exit(4u32)
-    assert near_eq(west.y, 33.55, 0.001)
-    assert west.x < 2.5
+    assert near_eq(west.y, 35.45, 0.001)
+    assert west.x < 8.0
     // Standing up in place does not pop out of the sofa either.
     let o = new_office()
-    teleport_office(mut o, 5.8, 34.6)
+    teleport_office(mut o, 12.0, 36.4)
     assert sit_office(mut o, 1u32) == 1u32
     assert sit_office(mut o, 0u32) == 0u32
     run_steps(mut o, 0u32, 30u64)
-    assert near_eq(o.x, 5.8, 0.001) && near_eq(o.y, 33.55, 0.001)
+    assert near_eq(o.x, 12.0, 0.001) && near_eq(o.y, 35.45, 0.001)
 }
 
 test "spatial volume keeps a floor at the proximity edge" {
     let o = new_office()
     // Exactly 5 tiles away is still near; volume must not fade to ~0.09.
-    set_peer2_office(mut o, 0u32, 1u32, 17.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 1u32, 17.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
     assert peer_near(o, o.peers[0])
     assert spatial_of(o, o.peers[0]).vol >= 0.25
 }
 
 test "spatial volume falls with distance" {
     let o = new_office()
-    set_peer2_office(mut o, 0u32, 1u32, 13.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
-    set_peer2_office(mut o, 1u32, 1u32, 12.0, 33.5, 0u32, 2u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 1u32, 13.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 1u32, 1u32, 12.0, 40.7, 0u32, 2u32, 0u32, 0u32, 0u32)
     let close = spatial_of(o, o.peers[0])
     let far = spatial_of(o, o.peers[1])
     assert close.vol > 0.7
@@ -2346,9 +2375,9 @@ test "spatial volume falls with distance" {
 test "spatial pan follows left and right" {
     let o = new_office()
     // Facing north at spawn: east peer pans right, west peer pans left.
-    set_peer2_office(mut o, 0u32, 1u32, 14.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
-    set_peer2_office(mut o, 1u32, 1u32, 10.0, 38.0, 0u32, 2u32, 0u32, 0u32, 0u32)
-    set_peer2_office(mut o, 2u32, 1u32, 12.0, 36.0, 0u32, 3u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 1u32, 14.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 1u32, 1u32, 10.0, 45.2, 0u32, 2u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 2u32, 1u32, 12.0, 43.2, 0u32, 3u32, 0u32, 0u32, 0u32)
     assert spatial_of(o, o.peers[0]).pan > 0.5
     assert spatial_of(o, o.peers[1]).pan < -0.5
     assert near_eq(spatial_of(o, o.peers[2]).pan, 0.0, 0.001)
@@ -2357,7 +2386,7 @@ test "spatial pan follows left and right" {
 test "spatial pan flips with facing" {
     let o = new_office()
     o.dir = 0u32
-    set_peer2_office(mut o, 0u32, 1u32, 14.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 0u32, 1u32, 14.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
     // Facing south, an east peer is on the left hand.
     assert spatial_of(o, o.peers[0]).pan < -0.5
 }
@@ -2381,17 +2410,17 @@ test "spatial keeps a floor inside a shared private zone" {
 
 test "set peer2 stores sitting and emote with clamps" {
     let o = new_office()
-    set_peer2_office(mut o, 2u32, 1u32, 14.0, 38.0, 9u32, 99u32, 9u32, 1u32, 9u32)
+    set_peer2_office(mut o, 2u32, 1u32, 14.0, 45.2, 9u32, 99u32, 9u32, 1u32, 9u32)
     assert o.peers[2].sitting
     assert o.peers[2].emote == 3u32
     assert o.peers[2].dir == 0u32
     assert o.peers[2].avatar == 15u32
     assert o.peers[2].status == 2u32
-    set_peer2_office(mut o, 2u32, 0u32, 14.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 2u32, 0u32, 14.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
     assert !o.peers[2].active
     assert !o.peers[2].sitting
     assert o.peers[2].emote == 0u32
-    set_peer2_office(mut o, 40u32, 1u32, 14.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    set_peer2_office(mut o, 40u32, 1u32, 14.0, 45.2, 0u32, 1u32, 0u32, 0u32, 0u32)
     assert !o.peers[2].active
 }
 
@@ -2483,13 +2512,13 @@ test "exports through handles work end to end" {
     let out = Vec.filled<f32>(472u64, 0.0f32)
     assert office_scene2(handle, mut out.items.slice_mut(0u64, out.len())) == 472u32
     assert near_eq(out[0].to_f64(), 12.0, 0.001)
-    office_set_peer2(handle, 0u32, 1u32, 14.0f32, 38.0f32, 2u32, 3u32, 0u32, 0u32, 1u32)
+    office_set_peer2(handle, 0u32, 1u32, 14.0f32, 45.2f32, 2u32, 3u32, 0u32, 0u32, 1u32)
     let sp = Vec.filled<f32>(2u64, 0.0f32)
     assert office_spatial(handle, 0u32, mut sp.items.slice_mut(0u64, sp.len())) == 1u32
     assert sp[0].to_f64() > 0.5
     assert sp[1].to_f64() > 0.5
     assert office_spatial(handle, 9u32, mut sp.items.slice_mut(0u64, sp.len())) == 0u32
-    office_set_target(handle, 20.0f32, 38.0f32)
+    office_set_target(handle, 20.0f32, 45.2f32)
     let i = 0u64
     while i < 400u64 {
         office_step(handle, 0u32, 16u32)

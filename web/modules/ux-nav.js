@@ -9,7 +9,7 @@
 // moving). Preferences persist in localStorage under nestwork-ux-nav-*.
 //
 // Facts this module relies on (verified in web/app.js + web/blood/main.blood):
-// - ctx.S.zones: [{ id, x, y, w, h, private }] on a 64x44 tile map. Zone 7
+// - ctx.S.zones: [{ id, x, y, w, h, private }] on a 64x50 tile map. Zone 7
 //   (Hallway) is the remainder rect spanning the whole map, so its walk
 //   target is a real corridor point instead of the rect center.
 // - goTo(x, y) pathfinds in Blood; a target on furniture resolves to the
@@ -40,25 +40,25 @@ const ZONE_COLORS = [
 const ZONE_ORDER = [0, 5, 1, 8, 2, 6, 13, 9, 10, 11, 3, 4, 12, 7];
 // Fallback rects mirroring Blood office_zones, used only until S.zones loads.
 const FALLBACK_ZONES = [
-  { id: 0, x: 1, y: 29, w: 24, h: 14, private: 0 },
+  { id: 0, x: 1, y: 29, w: 24, h: 20, private: 0 },
   { id: 1, x: 49, y: 1, w: 14, h: 11, private: 1 },
   { id: 2, x: 37, y: 13, w: 12, h: 14, private: 0 },
   { id: 3, x: 1, y: 1, w: 6, h: 7, private: 1 },
   { id: 4, x: 8, y: 1, w: 6, h: 7, private: 1 },
   { id: 5, x: 30, y: 1, w: 18, h: 11, private: 0 },
   { id: 6, x: 41, y: 21, w: 8, h: 6, private: 1 },
-  { id: 7, x: 0, y: 0, w: 64, h: 44, private: 0 },
+  { id: 7, x: 0, y: 0, w: 64, h: 50, private: 0 },
   { id: 8, x: 15, y: 1, w: 14, h: 11, private: 0 },
   { id: 9, x: 1, y: 13, w: 14, h: 15, private: 0 },
-  { id: 10, x: 26, y: 29, w: 22, h: 14, private: 0 },
+  { id: 10, x: 26, y: 29, w: 22, h: 20, private: 0 },
   { id: 11, x: 49, y: 13, w: 14, h: 14, private: 1 },
-  { id: 12, x: 49, y: 29, w: 14, h: 14, private: 1 },
+  { id: 12, x: 49, y: 29, w: 14, h: 20, private: 1 },
   { id: 13, x: 16, y: 13, w: 20, h: 14, private: 0 },
 ];
 const AVATAR_COLORS = ["#ef6461", "#2a9d8f", "#4361ee", "#8338ec",
   "#ff5d8f", "#f4a259", "#43aa8b", "#3d5a80"];
 const STATUS_COLORS = ["#3ecf6e", "#b388ff", "#ff5252"];
-const MAP_W = 64, MAP_H = 44;
+const MAP_W = 64, MAP_H = 50;
 const ZOOM_MIN = 0.45, ZOOM_MAX = 2.4; // mirrors the wheel-zoom clamp in app.js
 const LS = {
   trail: "nestwork-ux-nav-trail",

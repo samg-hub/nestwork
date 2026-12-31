@@ -55,8 +55,8 @@ const MIME = {
 
 // --- protocol constants/helpers: mirror worker/room-worker.js --------------
 const MAP_W = 64;
-const MAP_H = 44;
-const SPAWN = { x: 12, y: 38, dir: 1 };
+const MAP_H = 50;
+const SPAWN = { x: 12, y: 45.2, dir: 1 };
 const MAX_USERS = 60;
 const MAX_NAME = 24;
 const MAX_TITLE = 32;

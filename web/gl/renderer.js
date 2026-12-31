@@ -1,7 +1,7 @@
 // Nestwork — WebGL2 renderer v2. One dynamic quad batch sampling the
 // procedural atlas from atlas.js, plus a second small texture atlas for
 // customizable avatars from avatar.js (loaded dynamically; if absent the
-// 8 built-in models are used). World units are tiles, map 64x44.
+// 8 built-in models are used). World units are tiles, map 64x50.
 // Camera: smooth follow (view.follow or view.me), smooth zoom
 // (setZoom / view.zoom). project()/unproject() map between world tiles
 // and CSS pixels for DOM labels and click-to-go.
@@ -12,10 +12,10 @@
 // hash-based particles — no per-frame allocation beyond tiny scratch.
 import { buildAtlas } from './atlas.js';
 
-const MAP_W = 64, MAP_H = 44;
+const MAP_W = 64, MAP_H = 50;
 const MAX_QUADS = 16384;
 const FLOATS_PER_VERT = 8; // x, y, u, v, r, g, b, a
-const TERRACE = { x: 26, y: 29, w: 22, h: 14 };
+const TERRACE = { x: 26, y: 29, w: 22, h: 20 };
 
 const VS = `#version 300 es
 layout(location=0) in vec2 aPos;
@@ -42,7 +42,7 @@ void main() { outColor = texture(uTex, vUv) * vColor; }`;
 // floors: candidate atlas names, first existing wins; tint multiplies the
 // floor sprite so new zones stay distinct even on the v1 atlas.
 const ZONE_STYLE = [
-  { floors: ['floor_lobby', 'floor_wood'], tint: [1.02, 1.0, 0.96], inlay: [0.72, 0.42, 0.24], light: [1.0, 0.80, 0.52], lightA: 0.07, span: 2 }, // 0 lobby
+  { floors: ['floor_lobby', 'floor_wood'], tint: [1.05, 1.03, 0.99], inlay: [0.90, 0.70, 0.30], light: [1.0, 0.82, 0.55], lightA: 0.09, span: 2 }, // 0 lobby (marble, gold inlay, warm light)
   { floors: ['floor_meeting', 'floor_carpet'], tint: [0.95, 1.02, 1.0], inlay: [0.55, 0.85, 0.78], light: [0.75, 0.95, 0.90], lightA: 0.06, span: 2 }, // 1 meeting
   { floors: ['floor_cafe'], tint: [1.0, 0.99, 0.96], inlay: [0.78, 0.42, 0.26], light: [1.0, 0.74, 0.46], lightA: 0.08, span: 1 }, // 2 cafe
   { floors: ['floor_focus', 'floor_carpet'], tint: [1.0, 0.98, 1.03], inlay: [0.78, 0.72, 0.95], light: [0.82, 0.78, 1.0], lightA: 0.05, span: 2 }, // 3 focus A
@@ -85,6 +85,17 @@ const OBJ_SPRITE = {
   32: [['plant_large', 'plant2', 'plant'], 1.35, 1.20],        // plant_large
   33: [['rug_round'], 0.0, 1.0],                               // rug_round (flat)
   34: [['path_stone', 'stone_path'], 0.0, 1.0],                // path_stone (flat)
+};
+// Zone-aware lobby variants: preferred when the object centre is in
+// zone 0 (lobby) and the atlas has the sprite; otherwise the base
+// OBJ_SPRITE name is used. Type 4 is width-dependent (see
+// lobbySpriteName); types 2 (chair) and 29 (flowerbed) deliberately
+// keep their base sprite in the lobby.
+const LOBBY_SPRITE = {
+  3: 'plant_lobby', 5: 'round_table_lobby', 11: 'lamp_lobby',
+  12: 'counter_lobby', 19: 'bench_lobby', 23: 'fountain_lobby',
+  24: 'window_arch_lobby', 32: 'plant_large_lobby',
+  33: 'rug_round_lobby', // flat; handled in the flat-object pass
 };
 const FLAT_TYPES = { 9: 1, 16: 1, 18: 1, 33: 1, 34: 1 }; // drawn under everything
 const SWAY = { 3: 0.030, 17: 0.020, 28: 0.015, 32: 0.035 }; // type -> sway rad
@@ -282,7 +293,7 @@ export function createRenderer(canvas) {
   let slowFrames = 0, fastFrames = 0, lastDrawTs = 0, frameNo = 0;
   let lastScaleChangeTs = 0, pendingScale = 0, pendingScaleSince = 0;
   let pendingCssH = 0, pendingCssSince = 0;
-  let camX = 12, camY = 38, scale = 48, camInit = false, lastTime = -1;
+  let camX = 12, camY = 45.2, scale = 48, camInit = false, lastTime = -1;
   let zoomTarget = 1, zoomCur = 1;
   let phaseTarget = 0, phaseVal = 0, phaseInit = false;
   let quadCount = 0, flushStart = 0, curTex = null;
@@ -508,15 +519,30 @@ export function createRenderer(canvas) {
     }
   }
 
+  // Lobby variant name for an object whose centre is in zone 0, else
+  // null. zoneGrid is (re)built in draw() before any object is drawn,
+  // and objectDrawRect is only called from draw() (object pass and
+  // interact marker), so the grid is current here.
+  function lobbySpriteName(o) {
+    const cx = clamp(Math.floor(o.x + o.w / 2), 0, MAP_W - 1);
+    const cy = clamp(Math.floor(o.y + o.h / 2), 0, MAP_H - 1);
+    if (zoneGrid[cy * MAP_W + cx] !== 0) return null;
+    if (o.type === 4) return o.w >= 1.9 ? 'sofa_lobby' : 'armchair_lobby';
+    return LOBBY_SPRITE[o.type] || null;
+  }
+
   // fills scratch with draw rect; returns false if no sprite (fallback)
   function objectDrawRect(o, objects) {
     const spec = objSpec[o.type];
-    if (!spec) return false;
-    let name = spec.names.length > 1 &&
-      hash2(Math.round(o.x * 8 + o.y * 3), Math.round(o.y * 8 - o.x)) > 0.5
-      ? spec.names[1] : spec.names[0];
-    if (o.type === 5 && o.w < 2.3 && R.round_table) name = 'round_table';
-    if (o.type === 4 && o.w < 1.9 && R.armchair) name = 'armchair';
+    const lobbyName = lobbySpriteName(o);
+    const useLobby = !!(lobbyName && R[lobbyName]);
+    if (!spec && !useLobby) return false;
+    let name = useLobby ? lobbyName
+      : spec.names.length > 1 &&
+        hash2(Math.round(o.x * 8 + o.y * 3), Math.round(o.y * 8 - o.x)) > 0.5
+        ? spec.names[1] : spec.names[0];
+    if (!useLobby && o.type === 5 && o.w < 2.3 && R.round_table) name = 'round_table';
+    if (!useLobby && o.type === 4 && o.w < 1.9 && R.armchair) name = 'armchair';
     if (o.type === 2 && objects && R.chair_front) {
       for (const t of objects) {
         if ((t.type === 5 || t.type === 21 || t.type === 27) &&
@@ -525,9 +551,13 @@ export function createRenderer(canvas) {
       }
     }
     const reg = R[name];
-    const dw = Math.max(o.w, 0.3) * spec.wScale;
+    // Lobby sprite with no base spec: fall back to the raw type sizing.
+    const raw = OBJ_SPRITE[o.type];
+    const wScale = spec ? spec.wScale : raw ? raw[2] : 1;
+    const extraH = spec ? spec.extraH : raw ? raw[1] : 0;
+    const dw = Math.max(o.w, 0.3) * wScale;
     let dh = dw * reg.aspect;
-    dh = clamp(dh, Math.max(o.h * 0.80, 0.3), o.h + spec.extraH);
+    dh = clamp(dh, Math.max(o.h * 0.80, 0.3), o.h + extraH);
     scratch.reg = reg;
     scratch.x = o.x + o.w / 2 - dw / 2;
     scratch.y = o.y + o.h - dh;
@@ -1121,10 +1151,14 @@ export function createRenderer(canvas) {
         quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.97);
       } else if (o.type === 16) {
         quadW(o.x, o.y, o.w, o.h, U('door_mat'), 1, 1, 1, 0.97);
-      } else if (objSpec[o.type]) {
-        quadW(o.x, o.y, o.w, o.h, R[objSpec[o.type].names[0]], 1, 1, 1, 0.98);
       } else {
-        drawFallbackObject(o, time);
+        // Flat lobby variant (type 33 rug_round -> rug_round_lobby),
+        // falling back to the base sprite if the atlas lacks it.
+        const lobbyName = o.type === 33 ? lobbySpriteName(o) : null;
+        const reg = (lobbyName && R[lobbyName]) ||
+          (objSpec[o.type] && R[objSpec[o.type].names[0]]);
+        if (reg) quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.98);
+        else drawFallbackObject(o, time);
       }
     }
 
