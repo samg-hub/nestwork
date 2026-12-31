@@ -67,6 +67,8 @@ const S = {
 const net = new NetClient();
 const rtc = new RtcManager({
   sendSignal: (to, data) => net.signal(to, data),
+  getTurnToken: () => net.getTurnToken(),
+  requestTurnToken: () => net.requestTurnToken(),
   onStream: (id, stream) => {
     if (stream) S.remoteStreams.set(id, stream); else S.remoteStreams.delete(id);
     renderVideoBar(true);
@@ -646,6 +648,7 @@ net.on("welcome", (msg) => {
   S.joined = true;
   S.lastWelcome = msg;
   if (msg.room) S.room = msg.room;
+  rtc.setRoom(S.room); // /api/turn token is scoped to this room's DO
   rtc.setMyId(msg.id);
   for (const id of [...S.peers.keys()]) removePeer(id);
   for (const p of msg.peers || []) upsertPeer(p);

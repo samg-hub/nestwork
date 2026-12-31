@@ -38,7 +38,7 @@ collaboration studio.
 ## Architecture (Blood brain, GPU painter)
 
 - `main.blood` -> WebAssembly: movement, collision, zones, proximity, BFS
-  pathfinding, sitting, spatial audio math, game win logic; 50 Blood tests.
+  pathfinding, sitting, spatial audio math, game win logic; 57 Blood tests.
 - `web/gl/` WebGL2 renderer with a procedural atlas (111 sprites), Y sorting,
   soft shadows, day-cycle lighting and ambient particles.
 - `web/app.js` + `web/modules/` + `net.js` + `rtc.js`: English UI, WebSocket
@@ -46,10 +46,17 @@ collaboration studio.
 - `worker/room-worker.js`: Durable Object room on Cloudflare; Pages
   `_worker.js` routes `/ws?room=CODE` to it. No permanent personal data stored.
 
-Honest limitation: without a TURN server, some hard NAT networks may fail to
-connect voice/video (chat and movement still work). Users can supply their own
-TURN config in `localStorage["hamneshin-turn"]`. The mesh targets small nearby
-groups (up to 8 connections).
+Voice/video uses Cloudflare Realtime TURN when the operator sets
+`TURN_KEY_ID` + `TURN_KEY_API_TOKEN` as secrets on the room Worker (first
+1,000 GB/month free, then $0.05/GB). Short-lived (2h) TURN credentials are
+issued by `GET /api/turn` only to joined room members presenting the
+join token from their welcome message; anonymous and cross-site requests
+are rejected and issuance is rate-limited. Without those secrets the
+endpoint answers `{configured:false}`, clients stay STUN-only, and some
+hard NAT networks may fail to connect voice/video (chat and movement
+still work). Users can also supply their own TURN config in
+`localStorage["hamneshin-turn"]`. The mesh targets small nearby groups
+(up to 8 connections).
 
 ## Build and test
 

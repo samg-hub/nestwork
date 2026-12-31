@@ -3,8 +3,10 @@
 // the hamneshin-room Worker, bound as ROOM in deployment_configs); each
 // code gets its own DO via idFromName(code). No room param = "main".
 // /api/turn?room=CODE goes to the same DO, which issues short-lived
-// Cloudflare TURN credentials only if TURN_KEY_ID/TURN_KEY_API_TOKEN are
-// set as secrets on the room worker; otherwise {configured:false}.
+// Cloudflare TURN credentials only to joined room members presenting
+// their join token (Authorization: Bearer), and only if
+// TURN_KEY_ID/TURN_KEY_API_TOKEN are set as secrets on the room worker;
+// anonymous callers get 401, unconfigured TURN answers {configured:false}.
 // Everything else is served from the static assets in dist.
 const ROOM_RE = /^[a-z0-9-]{3,24}$/;
 

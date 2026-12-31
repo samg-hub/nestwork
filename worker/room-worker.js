@@ -32,9 +32,13 @@ const STATUS_INTERVAL_MS = 200;
 const VOICE_INTERVAL_MS = 3000; // 1 voice note / 3s
 const MOVE_PER_SECOND = 20;
 const SIGNAL_PER_10S = 600; // ICE candidates come in bursts (8 peers renegotiating); still capped
-const TURN_TTL_SECONDS = 86400; // Cloudflare TURN credential lifetime requested
-const TURN_CACHE_MS = 60 * 60 * 1000; // DO-side cache of the issued iceServers
+const TURN_TTL_SECONDS = 7200; // Cloudflare TURN credential lifetime requested (2h)
+const TURN_CACHE_MS = 30 * 60 * 1000; // DO-side cache of the issued iceServers
 const TURN_NEGATIVE_CACHE_MS = 60 * 1000; // upstream failure: do not hammer Cloudflare
+const TURN_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // join token that unlocks /api/turn
+const TURN_PER_10MIN = 20; // credential fetches per joined user
+const TURN_GLOBAL_PER_MIN = 600; // credential fetches per room, all users
+const TURN_TOKEN_INTERVAL_MS = 10000; // min gap between token rotations
 const BOARD_PER_SECOND = 45;
 const SYNC_PER_SECOND = 4;
 const PING_PER_SECOND = 20;
@@ -49,6 +53,27 @@ const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4
 const LOOK_FIELDS = Object.keys(LOOK_RANGES);
 const encoder = new TextEncoder();
 const byteLen = (s) => encoder.encode(s).length;
+
+// TURN join tokens: 32 random bytes, base64url. Only the SHA-256 hash is
+// kept in the socket attachment, so a state dump never reveals a token.
+function newTurnToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -142,15 +167,69 @@ export class OfficeRoom {
     this.note = ""; // notice-board text, memory only
     this.sync = {}; // channel -> last data, memory only
     this.turnCache = null; // {expiresAt, payload} | {expiresAt, error:true}
+    this.turnGlobalWin = 0;
+    this.turnGlobalCount = 0;
   }
 
-  // GET /api/turn — short-lived Cloudflare TURN credentials, only when the
-  // operator has set TURN_KEY_ID + TURN_KEY_API_TOKEN as worker secrets.
-  // Without them this is a clean {configured:false} and clients stay
-  // STUN-only; no paid service is enabled by this code and no secret is in it.
+  // Issue (or rotate) the short-lived token that unlocks GET /api/turn.
+  // The raw token is returned once, to this socket only; the attachment
+  // keeps just its hash and expiry. The token dies with the socket: the
+  // endpoint only honours tokens of sockets still joined to this room.
+  async issueTurnToken(state, now) {
+    const token = newTurnToken();
+    state.turnTokenHash = await sha256Hex(token);
+    state.turnTokenExp = now + TURN_TOKEN_TTL_MS;
+    state.lastTurnToken = now;
+    return { turnToken: token, turnTokenExpiresAt: state.turnTokenExp };
+  }
+
+  // GET /api/turn — short-lived Cloudflare TURN credentials for joined
+  // room members only: the caller must present the join token issued in
+  // its welcome (Authorization: Bearer <token>). Anonymous visitors and
+  // cross-site requests are rejected before any credential is minted.
+  // Without TURN_KEY_ID + TURN_KEY_API_TOKEN secrets this is a clean
+  // {configured:false} and clients stay STUN-only.
   async turnCredentials(request) {
     if (request.headers.get("sec-fetch-site") === "cross-site") {
       return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+    }
+    const now = Date.now();
+    const auth = request.headers.get("authorization") || "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+      return Response.json(
+        { ok: false, error: "join the room first" },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const hash = await sha256Hex(token);
+    const member = this.joinedSockets().find(
+      (e) => e.state.turnTokenExp > now && timingSafeEqual(e.state.turnTokenHash || "", hash),
+    );
+    if (!member) {
+      return Response.json(
+        { ok: false, error: "join the room first" },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (!this.rateOk(member.state, "turnWin", "turnCount", TURN_PER_10MIN, 10 * 60 * 1000, now)) {
+      this.save(member.ws, member.state);
+      return Response.json(
+        { ok: false, error: "turn rate limited" },
+        { status: 429, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    this.save(member.ws, member.state);
+    if (now - this.turnGlobalWin >= 60 * 1000) {
+      this.turnGlobalWin = now;
+      this.turnGlobalCount = 0;
+    }
+    this.turnGlobalCount += 1;
+    if (this.turnGlobalCount > TURN_GLOBAL_PER_MIN) {
+      return Response.json(
+        { ok: false, error: "turn rate limited" },
+        { status: 429, headers: { "Cache-Control": "no-store" } },
+      );
     }
     const keyId = this.env?.TURN_KEY_ID;
     const apiToken = this.env?.TURN_KEY_API_TOKEN;
@@ -160,7 +239,6 @@ export class OfficeRoom {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
-    const now = Date.now();
     if (this.turnCache && this.turnCache.expiresAt > now) {
       if (this.turnCache.error) {
         return Response.json(
@@ -257,6 +335,8 @@ export class OfficeRoom {
       syncWin: 0, syncCount: 0,
       pingWin: 0, pingCount: 0,
       globalWin: 0, globalCount: 0,
+      turnTokenHash: "", turnTokenExp: 0, lastTurnToken: 0,
+      turnWin: 0, turnCount: 0,
     });
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -420,7 +500,7 @@ export class OfficeRoom {
     }
 
     if (msg.t === "join") {
-      this.handleJoin(ws, state, msg, now);
+      await this.handleJoin(ws, state, msg, now);
       return;
     }
 
@@ -744,12 +824,21 @@ export class OfficeRoom {
         return;
       }
 
+      case "turn-token": {
+        // Rotate the /api/turn join token (e.g. it expired mid-session).
+        if (now - (state.lastTurnToken || 0) < TURN_TOKEN_INTERVAL_MS) return;
+        const issued = await this.issueTurnToken(state, now);
+        this.save(ws, state);
+        this.send(ws, { t: "turn-token", ...issued });
+        return;
+      }
+
       default:
         this.noteBad(ws, state, now, "unknown message type");
     }
   }
 
-  handleJoin(ws, state, msg, now) {
+  async handleJoin(ws, state, msg, now) {
     if (state.joined) {
       this.noteBad(ws, state, now, "already joined");
       return;
@@ -783,9 +872,11 @@ export class OfficeRoom {
     state.statusText = "";
     state.sitting = false;
     state.emote = 0;
+    const issued = await this.issueTurnToken(state, now);
     this.save(ws, state);
     this.send(ws, {
       t: "welcome",
+      ...issued,
       id: state.id,
       room: state.room || "main",
       me: peerOf(state),

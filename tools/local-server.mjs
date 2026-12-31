@@ -80,9 +80,13 @@ const STATUS_INTERVAL_MS = 200;
 const VOICE_INTERVAL_MS = 3000;
 const MOVE_PER_SECOND = 20;
 const SIGNAL_PER_10S = 600;
-const TURN_TTL_SECONDS = 86400;
-const TURN_CACHE_MS = 60 * 60 * 1000;
+const TURN_TTL_SECONDS = 7200;
+const TURN_CACHE_MS = 30 * 60 * 1000;
 const TURN_NEGATIVE_CACHE_MS = 60 * 1000;
+const TURN_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const TURN_PER_10MIN = 20;
+const TURN_GLOBAL_PER_MIN = 600;
+const TURN_TOKEN_INTERVAL_MS = 10000;
 const BOARD_PER_SECOND = 45;
 const SYNC_PER_SECOND = 4;
 const PING_PER_SECOND = 20;
@@ -150,6 +154,17 @@ function cleanLook(raw, avatar) {
 
 const cleanMid = (raw) =>
   typeof raw === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : null;
+
+// Mirror of the worker TURN join tokens: only the SHA-256 hash is kept.
+const newTurnToken = () => crypto.randomBytes(32).toString("base64url");
+const sha256Hex = (text) => crypto.createHash("sha256").update(text).digest("hex");
+function issueTurnToken(state, now) {
+  const token = newTurnToken();
+  state.turnTokenHash = sha256Hex(token);
+  state.turnTokenExp = now + TURN_TOKEN_TTL_MS;
+  state.lastTurnToken = now;
+  return { turnToken: token, turnTokenExpiresAt: state.turnTokenExp };
+}
 
 const peerOf = (s) => ({
   id: s.id, name: s.name, avatar: s.avatar, look: s.look, title: s.title,
@@ -269,8 +284,10 @@ function handleJoin(client, msg, now) {
     sitting: false, emote: 0,
   });
   state.look = cleanLook(msg.look, state.avatar);
+  const issued = issueTurnToken(state, now);
   send(client, {
     t: "welcome",
+    ...issued,
     id: state.id,
     room: room.code,
     me: peerOf(state),
@@ -525,6 +542,11 @@ function handleMessage(client, raw, isBinary) {
       broadcast(room, { t: "note", text, from: state.id, name: state.name }, client);
       return;
     }
+    case "turn-token": {
+      if (now - (state.lastTurnToken || 0) < TURN_TOKEN_INTERVAL_MS) return;
+      send(client, { t: "turn-token", ...issueTurnToken(state, now) });
+      return;
+    }
     default:
       noteBad(client, now, "unknown message type");
   }
@@ -540,10 +562,13 @@ function cleanup(client) {
 }
 
 // --- TURN credentials (mirror of worker GET /api/turn) -----------------------
-// Only when TURN_KEY_ID + TURN_KEY_API_TOKEN are set in this process's env;
+// Joined room members only (join token in Authorization: Bearer), and only
+// when TURN_KEY_ID + TURN_KEY_API_TOKEN are set in this process's env;
 // otherwise {configured:false} and clients stay STUN-only. No secret in code.
 let turnCache = null; // {expiresAt, payload} | {expiresAt, error:true}
-async function handleTurn(req, res) {
+let turnGlobalWin = 0;
+let turnGlobalCount = 0;
+async function handleTurn(req, res, roomCode) {
   const json = (status, obj) => {
     res.writeHead(status, {
       "Content-Type": "application/json",
@@ -554,10 +579,36 @@ async function handleTurn(req, res) {
   if (req.headers["sec-fetch-site"] === "cross-site") {
     return json(403, { ok: false, error: "cross-site" });
   }
+  const now = Date.now();
+  const auth = req.headers.authorization || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+    return json(401, { ok: false, error: "join the room first" });
+  }
+  const hash = Buffer.from(sha256Hex(token));
+  const room = rooms.get(roomCode || "main");
+  const member = room
+    ? joinedClients(room).find((c) => {
+        const stored = Buffer.from(c.state.turnTokenHash || "");
+        return c.state.turnTokenExp > now && stored.length === hash.length &&
+          crypto.timingSafeEqual(stored, hash);
+      })
+    : null;
+  if (!member) return json(401, { ok: false, error: "join the room first" });
+  if (!rateOk(member.state, "turnWin", "turnCount", TURN_PER_10MIN, 10 * 60 * 1000, now)) {
+    return json(429, { ok: false, error: "turn rate limited" });
+  }
+  if (now - turnGlobalWin >= 60 * 1000) {
+    turnGlobalWin = now;
+    turnGlobalCount = 0;
+  }
+  turnGlobalCount += 1;
+  if (turnGlobalCount > TURN_GLOBAL_PER_MIN) {
+    return json(429, { ok: false, error: "turn rate limited" });
+  }
   const keyId = process.env.TURN_KEY_ID;
   const apiToken = process.env.TURN_KEY_API_TOKEN;
   if (!keyId || !apiToken) return json(200, { configured: false });
-  const now = Date.now();
   if (turnCache && turnCache.expiresAt > now) {
     return turnCache.error
       ? json(502, { configured: true, error: "turn unavailable" })
@@ -611,7 +662,8 @@ const server = http.createServer((req, res) => {
       res.writeHead(405, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: false, error: "method not allowed" }));
     }
-    handleTurn(req, res).catch(() => {
+    const roomParam = new URL(req.url, "http://localhost").searchParams.get("room");
+    handleTurn(req, res, roomParam && ROOM_RE.test(roomParam) ? roomParam : "main").catch(() => {
       if (!res.headersSent) {
         res.writeHead(502, { "Content-Type": "application/json" });
       }
@@ -688,6 +740,8 @@ server.on("upgrade", (req, socket, head) => {
         moveWin: 0, moveCount: 0, sigWin: 0, sigCount: 0,
         boardWin: 0, boardCount: 0, syncWin: 0, syncCount: 0,
         pingWin: 0, pingCount: 0, globalWin: 0, globalCount: 0,
+        turnTokenHash: "", turnTokenExp: 0, lastTurnToken: 0,
+        turnWin: 0, turnCount: 0,
       },
     };
     room.clients.add(client);

@@ -63,6 +63,9 @@ export class NetClient {
     this.ws = null;
     this.state = "idle"; // idle | connecting | open | closed
     this.myId = null;
+    this.turnToken = null; // short-lived /api/turn join token from welcome
+    this.turnTokenExpiresAt = 0;
+    this._turnTokenWaiters = [];
     this.joinPayload = null; // {name, avatar, look?, title?}
     this.handlers = new Map();
     this.queue = []; // messages waiting for a connection (except move/voice/ping)
@@ -185,12 +188,21 @@ export class NetClient {
       if (msg.t === "pong") { this.onPong(msg); return; }
       if (msg.t === "welcome") {
         this.myId = msg.id;
+        if (typeof msg.turnToken === "string") {
+          this.turnToken = msg.turnToken;
+          this.turnTokenExpiresAt = Number(msg.turnTokenExpiresAt) || 0;
+        }
         if (msg.room) this.room = msg.room;
         this.peerIds = new Set((msg.peers || []).map((p) => p.id).filter((id) => id && id !== msg.id));
         // Joined (possibly with a fresh id after reconnect): now the queued
         // description/bye signals can go out; before welcome the server
         // would reject them as "not joined".
         this.flushSignalQueue();
+      } else if (msg.t === "turn-token" && typeof msg.turnToken === "string") {
+        this.turnToken = msg.turnToken;
+        this.turnTokenExpiresAt = Number(msg.turnTokenExpiresAt) || 0;
+        const waiters = this._turnTokenWaiters.splice(0);
+        for (const resolve of waiters) resolve(this.turnToken);
       } else if (msg.t === "join" && msg.peer?.id) this.peerIds.add(msg.peer.id);
       else if (msg.t === "leave" && msg.id) this.peerIds.delete(msg.id);
       this.emit(msg.t, msg);
@@ -230,7 +242,35 @@ export class NetClient {
     if (this.ws) { try { this.ws.close(); } catch (_) {} this.ws = null; }
     this.state = "idle";
     this.myId = null;
+    this.turnToken = null;
+    this.turnTokenExpiresAt = 0;
     this.peerIds.clear();
+  }
+
+  // Current /api/turn join token, or null before welcome / after expiry.
+  getTurnToken() {
+    if (!this.turnToken) return null;
+    if (this.turnTokenExpiresAt && Date.now() > this.turnTokenExpiresAt) return null;
+    return this.turnToken;
+  }
+
+  // Ask the room to rotate the join token; resolves with the fresh token
+  // or null (not connected / timeout). Used when /api/turn answers 401.
+  requestTurnToken() {
+    if (!this.connected) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this._turnTokenWaiters = this._turnTokenWaiters.filter((w) => w !== done);
+        resolve(null);
+      }, 3000);
+      const done = (token) => { clearTimeout(timer); resolve(token); };
+      this._turnTokenWaiters.push(done);
+      if (!this.rawSend({ t: "turn-token" })) {
+        clearTimeout(timer);
+        this._turnTokenWaiters = this._turnTokenWaiters.filter((w) => w !== done);
+        resolve(null);
+      }
+    });
   }
 
   // --- Real ping: RTT from the server pong (echoed ts if present, else our send time) ---

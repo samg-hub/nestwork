@@ -8,8 +8,10 @@
 // audio-only mode, quality badge from getStats, resilient ICE restart with PC recreation,
 // pin/spotlight (bandwidth priority; does not bypass proximity/privacy rules),
 // screen sharing with system/tab audio, server-issued TURN credentials from
-// GET /api/turn (only when the worker has TURN_KEY_ID/TURN_KEY_API_TOKEN set;
-// otherwise it answers {configured:false} and we stay STUN-only), merged with
+// GET /api/turn (joined room members only, via the short-lived join token
+// from the welcome message; only when the worker has TURN_KEY_ID/
+// TURN_KEY_API_TOKEN set, otherwise {configured:false} and we stay
+// STUN-only), merged with
 // the user's own optional TURN from localStorage (hamneshin-turn).
 // Mic/camera/screen are optional; denied permission or a missing device does not break the app.
 // No paid TURN service is enabled or signed up for here and no secret lives in this file.
@@ -30,7 +32,7 @@ const LOCAL_OFFER_STUCK_MS = 4000; // have-local-offer with no answer this long 
 const MAX_WATCHDOG_ATTEMPTS = 4; // then a longer cooldown instead of a recreate loop
 const WATCHDOG_COOLDOWN_MS = 15000;
 const TURN_FETCH_TIMEOUT_MS = 2500;
-const TURN_CACHE_MS = 50 * 60 * 1000; // server credentials live 24h; refresh well before that
+const TURN_CACHE_MS = 50 * 60 * 1000; // server credentials live 2h; refresh well before that
 const TURN_RETRY_MS = 5 * 60 * 1000; // after a failed/unconfigured fetch, do not hammer the endpoint
 
 // Video quality tiers: bitrate/frame caps and resolution scale applied to the sender.
@@ -52,8 +54,10 @@ export class RtcManager {
    * @param {(devices:object)=>void} [opts.onDevices] device list change (devicechange)
    * @param {string} [opts.turnUrl] TURN credential endpoint (default "/api/turn")
    * @param {string} [opts.room] room code, sent to the TURN endpoint so its DO caches per room
+   * @param {()=>string|null} [opts.getTurnToken] current /api/turn join token
+   * @param {()=>Promise<string|null>} [opts.requestTurnToken] rotate the join token
    */
-  constructor({ sendSignal, onStream, onState, onLocal, onQuality, onDevices, turnUrl, room } = {}) {
+  constructor({ sendSignal, onStream, onState, onLocal, onQuality, onDevices, turnUrl, room, getTurnToken, requestTurnToken } = {}) {
     this.sendSignal = sendSignal || (() => {});
     this.onStream = onStream || (() => {});
     this.onState = onState || (() => {});
@@ -79,6 +83,8 @@ export class RtcManager {
     // Server-issued TURN (GET /api/turn); empty until fetched, STUN-only fallback meanwhile.
     this.turnUrl = turnUrl || "/api/turn";
     this.room = room || null;
+    this.getTurnToken = getTurnToken || (() => null);
+    this.requestTurnToken = requestTurnToken || (() => Promise.resolve(null));
     this.serverIceServers = [];
     this.turnConfigured = null; // null = not fetched yet, true/false from the endpoint
     this._turnPromise = null;
@@ -107,7 +113,16 @@ export class RtcManager {
     // peer connection already has relay candidates available.
     if (id) this.ensureTurnServers();
   }
-  setRoom(room) { this.room = room || null; }
+  setRoom(room) {
+    const next = room || null;
+    if (next === this.room) return;
+    this.room = next;
+    // Join tokens and TURN credentials are room-scoped; refetch on switch.
+    this.serverIceServers = [];
+    this.turnConfigured = null;
+    this._turnAttempted = false;
+    this._turnFetchedAt = 0;
+  }
   setOnQuality(cb) { this.onQuality = cb || (() => {}); }
 
   get micOn() { return !!this.micTrack && this.micTrack.enabled && this.micTrack.readyState === "live"; }
@@ -194,11 +209,34 @@ export class RtcManager {
     const url = this.room
       ? `${this.turnUrl}${this.turnUrl.includes("?") ? "&" : "?"}room=${encodeURIComponent(this.room)}`
       : this.turnUrl;
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, TURN_FETCH_TIMEOUT_MS) : null;
     this._turnPromise = (async () => {
       try {
-        const res = await fetch(url, { signal: ctrl?.signal, credentials: "same-origin" });
+        // Joined members only: present the join token; on 401 (expired or
+        // rotated) ask the room for a fresh one and retry exactly once.
+        let token = null;
+        try { token = this.getTurnToken(); } catch (_) {}
+        if (!token) {
+          try { token = await this.requestTurnToken(); } catch (_) {}
+        }
+        const fetchTurn = async (tok) => {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, TURN_FETCH_TIMEOUT_MS) : null;
+          try {
+            return await fetch(url, {
+              signal: ctrl?.signal,
+              credentials: "same-origin",
+              headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+            });
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        };
+        let res = await fetchTurn(token);
+        if (res.status === 401) {
+          let fresh = null;
+          try { fresh = await this.requestTurnToken(); } catch (_) {}
+          if (fresh && fresh !== token) res = await fetchTurn(fresh);
+        }
         const data = res.ok ? await res.json().catch(() => null) : null;
         if (data && data.configured && Array.isArray(data.iceServers)) {
           this.serverIceServers = sanitizeIceServers(data.iceServers, 8);
@@ -212,7 +250,6 @@ export class RtcManager {
         this.serverIceServers = [];
         this.turnConfigured = false;
       } finally {
-        if (timer) clearTimeout(timer);
         this._turnAttempted = true;
         this._turnFetchedAt = Date.now();
         this._turnPromise = null;
