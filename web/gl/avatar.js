@@ -186,10 +186,27 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   };
   if (sit) {
     if (side) {
+      // Profile: thighs reach forward (facing side), shins drop in front
+      // of the seat, both shoes point the way the sitter faces.
       leg(cx - flip * 4, cx + flip * 26, hipY + 16, cx + flip * 27, ground - 8, true);
+      shoe(cx + flip * 27, ground - 5, flip);
       leg(cx + flip * 2, cx + flip * 32, hipY + 18, cx + flip * 33, ground - 6, false);
       shoe(cx + flip * 33, ground - 3, flip);
+    } else if (back) {
+      // Facing away (north, e.g. at a desk): the thighs reach forward,
+      // up-screen under the desk, and the shins/feet are hidden behind
+      // the chair back. Only the forward knees peek out beside the
+      // torso; drawing shins hanging below the hips put the legs
+      // behind the chair, on the wrong side of the backrest.
+      const thigh = (s) => {
+        capsule(c, cx + s * 11, hipY + 4, cx + s * 33, hipY - 9, 17, outfit.pants);
+        circ(c, cx + s * 34, hipY - 10, 9.5); // knee, forward of the seat
+        c.fillStyle = shade(outfit.pants, 1.08); c.fill();
+      };
+      thigh(-1); thigh(1);
     } else {
+      // Facing the camera (south): thighs forward toward the viewer,
+      // shins drop in front of the seat.
       leg(cx - 12, cx - 19, hipY + 17, cx - 19, ground - 7, false);
       leg(cx + 12, cx + 19, hipY + 17, cx + 19, ground - 7, false);
       shoe(cx - 19, ground - 3, -0.4); shoe(cx + 19, ground - 3, 0.4);

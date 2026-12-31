@@ -674,8 +674,19 @@ export function createRenderer(canvas) {
     const liftA = moving ? Math.max(0, step) * 0.09 : 0;
     const liftB = moving ? Math.max(0, -step) * 0.09 : 0;
     const fwdA = (dir === 2 || dir === 3) ? step * 0.16 * (dir === 3 ? 1 : -1) : 0;
-    quadW(x + sitDx - spread - 0.13 + fwdA, feetY - 0.10 - liftA - bounce, 0.27, 0.17, DISC, 0.16, 0.13, 0.16, 0.95);
-    quadW(x + sitDx + spread - 0.13 - fwdA, feetY - 0.10 - liftB - bounce, 0.27, 0.17, DISC, 0.22, 0.18, 0.22, 0.95);
+    if (sitting && dir === 1) {
+      // Facing away: feet are forward, under the desk and behind the
+      // chair back, so no foot discs south of the seat.
+    } else if (sitting && (dir === 2 || dir === 3)) {
+      // Profile seat: both feet land in front of the seat, on the
+      // facing side, not one on each side of the chair.
+      const fx = dir === 3 ? 1 : -1;
+      quadW(x + fx * 0.20 - 0.12, feetY - 0.14, 0.25, 0.15, DISC, 0.16, 0.13, 0.16, 0.95);
+      quadW(x + fx * 0.26 - 0.12, feetY - 0.05, 0.25, 0.15, DISC, 0.22, 0.18, 0.22, 0.95);
+    } else {
+      quadW(x + sitDx - spread - 0.13 + fwdA, feetY - 0.10 - liftA - bounce, 0.27, 0.17, DISC, 0.16, 0.13, 0.16, 0.95);
+      quadW(x + sitDx + spread - 0.13 - fwdA, feetY - 0.10 - liftB - bounce, 0.27, 0.17, DISC, 0.22, 0.18, 0.22, 0.95);
+    }
     // body: custom avatar if available, else built-in model
     const frame = moving ? (((phase / (Math.PI / 2)) | 0) & 3)
       : dancing ? (((time * 6) | 0) & 3)
