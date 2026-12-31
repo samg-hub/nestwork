@@ -8,18 +8,6 @@ collaboration studio.
 
 **Live:** https://hamneshin-office.pages.dev
 
-![Nestwork lobby](https://hamneshin-office.pages.dev/screenshots/lobby.jpg)
-
-## Gallery
-
-| Terrace and pond | Avatar customizer |
-| --- | --- |
-| ![Terrace and pond](https://hamneshin-office.pages.dev/screenshots/terrace.jpg) | ![Avatar customizer](https://hamneshin-office.pages.dev/screenshots/avatar-customizer.jpg) |
-| **Library** | **Game room** |
-| ![Library](https://hamneshin-office.pages.dev/screenshots/library.jpg) | ![Game room](https://hamneshin-office.pages.dev/screenshots/game-room.jpg) |
-| **Cafe** | **Meeting room** |
-| ![Cafe](https://hamneshin-office.pages.dev/screenshots/cafe.jpg) | ![Meeting room](https://hamneshin-office.pages.dev/screenshots/meeting-room.jpg) |
-
 ## Highlights
 
 - Name-only login, optional job title, private offices with invite links
@@ -46,8 +34,9 @@ collaboration studio.
 - `worker/room-worker.js`: Durable Object room on Cloudflare; Pages
   `_worker.js` routes `/ws?room=CODE` to it. No permanent personal data stored.
 
-Voice/video uses Cloudflare Realtime TURN when the operator sets
-`TURN_KEY_ID` + `TURN_KEY_API_TOKEN` as secrets on the room Worker (first
+Voice/video uses Cloudflare Realtime TURN. TURN is active on the live
+deployment (key `nestwork`, secrets on the room Worker); self-hosters set
+`TURN_KEY_ID` + `TURN_KEY_API_TOKEN` as secrets on their room Worker (first
 1,000 GB/month free, then $0.05/GB). Short-lived (2h) TURN credentials are
 issued by `GET /api/turn` only to joined room members presenting the
 join token from their welcome message; anonymous and cross-site requests
@@ -58,7 +47,7 @@ still work). Users can also supply their own TURN config in
 `localStorage["hamneshin-turn"]`. The mesh targets small nearby groups
 (up to 8 connections).
 
-## Build and test
+## Build, test, deploy
 
 ```sh
 ~/.blood/bin/blood test && ~/.blood/bin/blood check && ~/.blood/bin/blood lint
@@ -68,16 +57,10 @@ node tools/qa2.mjs             # automated two-user QA + screenshots in work/qa2
 node tools/load-test.mjs       # 30 simulated clients against the local server
 node tools/abuse-test.mjs      # anti-abuse protocol tests (local only)
 node tools/visual-qa.mjs       # before/after screenshots
+python3 tools/deploy.py        # Worker + Pages on Cloudflare
 ```
 
 See `IMPROVEMENTS-150.md` for the 150 verified improvements over v1 and
 `UX-50.md` for the 50 UX improvements (entry, navigation, chat, voice/video,
 collaboration, mobile, accessibility, feedback, settings, presence),
-`RESEARCH.md` for the original research notes.
-
-## Deploy
-
-The live site runs on Cloudflare Pages with `worker/room-worker.js` as a
-Durable Object room backend and `web/_worker.js` routing `/ws?room=CODE` to
-it. Build with `./build-web.sh`, then publish `web/dist/` to Pages and deploy
-the room worker with your own Cloudflare account.
+`CONTRACT-V2.md` for the shared build contract and `RESEARCH.md` for research.
