@@ -32,6 +32,8 @@ collaboration studio.
 - Day / dusk / night lighting, ambient particles, click-to-move pathfinding
 - English-only LTR interface, search (Ctrl+K), keyboard shortcuts, guided tour
 - Mobile touch joystick, adaptive quality, `?perf=1` performance overlay
+- 50 UX improvements: one-tap rejoin, quick travel, typing indicator, mic test,
+  push-to-talk, swipe gestures, toast queue, session recap (see `UX-50.md`)
 
 ## Architecture (Blood brain, GPU painter)
 
@@ -61,7 +63,9 @@ node tools/abuse-test.mjs      # anti-abuse protocol tests (local only)
 node tools/visual-qa.mjs       # before/after screenshots
 ```
 
-See `IMPROVEMENTS-150.md` for the 150 verified improvements over v1,
+See `IMPROVEMENTS-150.md` for the 150 verified improvements over v1 and
+`UX-50.md` for the 50 UX improvements (entry, navigation, chat, voice/video,
+collaboration, mobile, accessibility, feedback, settings, presence),
 `RESEARCH.md` for the original research notes.
 
 ## Deploy

@@ -1,12 +1,18 @@
 // Nestwork — WebRTC mesh with nearby coworkers only (near from Blood) — v2
-// Perfect negotiation (polite = smaller id), cap of 8 connections, PC closed when moving away.
+// Single initiator: only the impolite side (larger id) makes the initial offer; the polite
+// side (smaller id) waits for it, so the two never glare on first connect (a polite rollback
+// in Chrome produced zero ICE candidates and ICE stayed "new" forever). Perfect negotiation
+// still resolves later collisions, and either side may renegotiate once a remote description
+// exists. Cap of 8 connections, PC closed (after a leave grace) when moving away.
 // v2: spatial audio via StereoPanner+Gain, device/speaker selection, adaptive video quality and
 // audio-only mode, quality badge from getStats, resilient ICE restart with PC recreation,
 // pin/spotlight (bandwidth priority; does not bypass proximity/privacy rules),
-// screen sharing with system/tab audio, and the user's own optional TURN from localStorage.
+// screen sharing with system/tab audio, server-issued TURN credentials from
+// GET /api/turn (only when the worker has TURN_KEY_ID/TURN_KEY_API_TOKEN set;
+// otherwise it answers {configured:false} and we stay STUN-only), merged with
+// the user's own optional TURN from localStorage (hamneshin-turn).
 // Mic/camera/screen are optional; denied permission or a missing device does not break the app.
-// No paid TURN service is enabled or signed up for here; only a configuration the user
-// themselves placed in hamneshin-turn is read.
+// No paid TURN service is enabled or signed up for here and no secret lives in this file.
 
 const DEFAULT_ICE_SERVERS = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -17,6 +23,15 @@ const STATS_INTERVAL_MS = 2000;
 const DISCONNECTED_GRACE_MS = 5000; // tolerate a brief network drop, then restart
 const MAX_ICE_RESTARTS = 3;
 const RECREATE_COOLDOWN_MS = 4000;
+const LEAVE_GRACE_MS = 3000; // hysteresis: a peer leaving the near set is closed only after this
+const WATCHDOG_TICK_MS = 1000;
+const ICE_STUCK_MS = 6000; // ice new/checking this long after PC creation/restart = stuck
+const LOCAL_OFFER_STUCK_MS = 4000; // have-local-offer with no answer this long = stuck
+const MAX_WATCHDOG_ATTEMPTS = 4; // then a longer cooldown instead of a recreate loop
+const WATCHDOG_COOLDOWN_MS = 15000;
+const TURN_FETCH_TIMEOUT_MS = 2500;
+const TURN_CACHE_MS = 50 * 60 * 1000; // server credentials live 24h; refresh well before that
+const TURN_RETRY_MS = 5 * 60 * 1000; // after a failed/unconfigured fetch, do not hammer the endpoint
 
 // Video quality tiers: bitrate/frame caps and resolution scale applied to the sender.
 export const VIDEO_TIERS = {
@@ -35,8 +50,10 @@ export class RtcManager {
    * @param {(local:object)=>void} [opts.onLocal] change in my own mic/camera/screen state
    * @param {(id:any, quality:object)=>void} [opts.onQuality] per-peer connection quality from getStats
    * @param {(devices:object)=>void} [opts.onDevices] device list change (devicechange)
+   * @param {string} [opts.turnUrl] TURN credential endpoint (default "/api/turn")
+   * @param {string} [opts.room] room code, sent to the TURN endpoint so its DO caches per room
    */
-  constructor({ sendSignal, onStream, onState, onLocal, onQuality, onDevices } = {}) {
+  constructor({ sendSignal, onStream, onState, onLocal, onQuality, onDevices, turnUrl, room } = {}) {
     this.sendSignal = sendSignal || (() => {});
     this.onStream = onStream || (() => {});
     this.onState = onState || (() => {});
@@ -55,6 +72,18 @@ export class RtcManager {
     this.micDenied = false;
     this.camDenied = false;
     this.supported = typeof RTCPeerConnection !== "undefined";
+    this._micPending = null; // in-flight getUserMedia promise; a second click must not flip the toggle
+    this._camPending = null;
+    this._screenPending = null;
+    this._lastNearList = null;
+    // Server-issued TURN (GET /api/turn); empty until fetched, STUN-only fallback meanwhile.
+    this.turnUrl = turnUrl || "/api/turn";
+    this.room = room || null;
+    this.serverIceServers = [];
+    this.turnConfigured = null; // null = not fetched yet, true/false from the endpoint
+    this._turnPromise = null;
+    this._turnFetchedAt = 0;
+    this._turnAttempted = false;
 
     // v2 state
     this.spotlightId = null;
@@ -72,25 +101,35 @@ export class RtcManager {
     try { navigator.mediaDevices?.addEventListener?.("devicechange", this._deviceChangeHandler); } catch (_) {}
   }
 
-  setMyId(id) { this.myId = id; }
+  setMyId(id) {
+    this.myId = id;
+    // Prefetch TURN credentials as soon as we are in the room, so the first
+    // peer connection already has relay candidates available.
+    if (id) this.ensureTurnServers();
+  }
+  setRoom(room) { this.room = room || null; }
   setOnQuality(cb) { this.onQuality = cb || (() => {}); }
 
   get micOn() { return !!this.micTrack && this.micTrack.enabled && this.micTrack.readyState === "live"; }
   get camOn() { return !!this.camTrack && this.camTrack.enabled && this.camTrack.readyState === "live"; }
   get screenOn() { return !!this.screenTrack && this.screenTrack.readyState === "live"; }
   get screenAudioOn() { return !!this.screenAudioTrack && this.screenAudioTrack.readyState === "live"; }
-  get hasTurn() { return readTurnServers().length > 0; }
+  get hasTurn() {
+    return hasTurnUrl(this.serverIceServers) || hasTurnUrl(readTurnServers());
+  }
 
   localState() {
     return {
       micOn: this.micOn, camOn: this.camOn, screenOn: this.screenOn,
       screenAudioOn: this.screenAudioOn,
       micDenied: this.micDenied, camDenied: this.camDenied,
+      micPending: !!this._micPending, camPending: !!this._camPending,
+      screenPending: !!this._screenPending,
       supported: this.supported, stream: this.previewStream(),
       // v2 (additive; older consumers ignore these)
       audioOnly: this.audioOnly, videoQuality: this.videoQuality,
       spotlightId: this.spotlightId, spatialEnabled: this.spatialEnabled,
-      hasTurn: this.hasTurn,
+      hasTurn: this.hasTurn, turnConfigured: this.turnConfigured,
       devices: { ...this.selectedDevices }, sinkId: this.sinkId,
       sinkSupported: sinkSupported(),
     };
@@ -112,10 +151,84 @@ export class RtcManager {
   //   {iceServers:[…]}  or  a single object {urls,username,credential}
   // An invalid value is silently ignored and the default STUN remains.
   iceServers() {
-    return [...DEFAULT_ICE_SERVERS, ...readTurnServers()];
+    // Default STUN + server-issued TURN (if configured) + the user's manual
+    // hamneshin-turn entry, de-duplicated. Credentials never leave this list.
+    const out = [];
+    const seen = new Set();
+    for (const s of [...DEFAULT_ICE_SERVERS, ...this.serverIceServers, ...readTurnServers()]) {
+      const key = `${JSON.stringify(s.urls)}|${s.username || ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(s);
+    }
+    return out;
   }
   // For the UI, only show whether TURN exists; the credential is never exposed.
-  iceInfo() { return { hasTurn: this.hasTurn, stun: DEFAULT_ICE_SERVERS.length }; }
+  iceInfo() {
+    return {
+      hasTurn: this.hasTurn, turnConfigured: this.turnConfigured,
+      stun: DEFAULT_ICE_SERVERS.length,
+    };
+  }
+
+  /**
+   * Fetch short-lived TURN credentials from the room worker (GET /api/turn).
+   * Async, cached, short timeout; any failure (endpoint missing, TURN not
+   * configured on the server, network error) resolves quietly and the
+   * connection proceeds STUN-only. Never rejects.
+   * Resolves to {configured:boolean, hasTurn:boolean}.
+   */
+  ensureTurnServers() {
+    const now = Date.now();
+    const freshFor = this.turnConfigured ? TURN_CACHE_MS : TURN_RETRY_MS;
+    if (this._turnAttempted && now - this._turnFetchedAt < freshFor) {
+      return Promise.resolve({ configured: !!this.turnConfigured, hasTurn: this.hasTurn });
+    }
+    if (this._turnPromise) return this._turnPromise;
+    if (typeof fetch === "undefined") {
+      this._turnAttempted = true;
+      this._turnFetchedAt = now;
+      this.turnConfigured = false;
+      return Promise.resolve({ configured: false, hasTurn: this.hasTurn });
+    }
+    const url = this.room
+      ? `${this.turnUrl}${this.turnUrl.includes("?") ? "&" : "?"}room=${encodeURIComponent(this.room)}`
+      : this.turnUrl;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, TURN_FETCH_TIMEOUT_MS) : null;
+    this._turnPromise = (async () => {
+      try {
+        const res = await fetch(url, { signal: ctrl?.signal, credentials: "same-origin" });
+        const data = res.ok ? await res.json().catch(() => null) : null;
+        if (data && data.configured && Array.isArray(data.iceServers)) {
+          this.serverIceServers = sanitizeIceServers(data.iceServers, 8);
+          this.turnConfigured = true;
+        } else {
+          // {configured:false}, 404 from an older deployment, or junk: STUN-only.
+          this.serverIceServers = [];
+          this.turnConfigured = false;
+        }
+      } catch (_) {
+        this.serverIceServers = [];
+        this.turnConfigured = false;
+      } finally {
+        if (timer) clearTimeout(timer);
+        this._turnAttempted = true;
+        this._turnFetchedAt = Date.now();
+        this._turnPromise = null;
+        // Peers created before the answer arrived get the new servers for
+        // their next ICE restart/gathering; the watchdog restart then uses TURN.
+        if (this.serverIceServers.length) {
+          for (const entry of this.peers.values()) {
+            try { entry.pc.setConfiguration?.({ iceServers: this.iceServers() }); } catch (_) {}
+          }
+        }
+        this.emitLocal();
+      }
+      return { configured: !!this.turnConfigured, hasTurn: this.hasTurn };
+    })();
+    return this._turnPromise;
+  }
 
   // ───── My media ─────
   micConstraints() {
@@ -149,16 +262,24 @@ export class RtcManager {
       this.emitLocal();
       return this.micOn;
     }
-    try {
-      const s = await navigator.mediaDevices.getUserMedia(this.micConstraints());
-      this.adoptMicTrack(s.getAudioTracks()[0]);
-      this.emitLocal();
-      return true;
-    } catch (_) {
-      this.micDenied = true;
-      this.emitLocal();
-      return false;
-    }
+    // Pending lock: while getUserMedia is in flight a second click joins the
+    // same request instead of starting another one that would flip the meaning.
+    if (this._micPending) return this._micPending;
+    this._micPending = (async () => {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia(this.micConstraints());
+        this.adoptMicTrack(s.getAudioTracks()[0]);
+        return true;
+      } catch (_) {
+        this.micDenied = true;
+        return false;
+      } finally {
+        this._micPending = null;
+        this.emitLocal();
+      }
+    })();
+    this.emitLocal(); // micPending=true so the button can show a busy state
+    return this._micPending;
   }
 
   adoptMicTrack(track) {
@@ -184,16 +305,23 @@ export class RtcManager {
       this.emitLocal();
       return this.camOn;
     }
-    try {
-      const s = await navigator.mediaDevices.getUserMedia(this.camConstraints());
-      this.adoptCamTrack(s.getVideoTracks()[0]);
-      this.emitLocal();
-      return true;
-    } catch (_) {
-      this.camDenied = true;
-      this.emitLocal();
-      return false;
-    }
+    // Pending lock, same as toggleMic.
+    if (this._camPending) return this._camPending;
+    this._camPending = (async () => {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia(this.camConstraints());
+        this.adoptCamTrack(s.getVideoTracks()[0]);
+        return true;
+      } catch (_) {
+        this.camDenied = true;
+        return false;
+      } finally {
+        this._camPending = null;
+        this.emitLocal();
+      }
+    })();
+    this.emitLocal(); // camPending=true so the button can show a busy state
+    return this._camPending;
   }
 
   adoptCamTrack(track) {
@@ -223,7 +351,17 @@ export class RtcManager {
   async toggleScreen() {
     if (this.screenOn) { this.stopScreen(); return false; }
     if (!navigator.mediaDevices?.getDisplayMedia) return false;
+    if (this._screenPending) return this._screenPending;
     this.resumeAudio();
+    this._screenPending = this.startScreen().finally(() => {
+      this._screenPending = null;
+      this.emitLocal();
+    });
+    this.emitLocal();
+    return this._screenPending;
+  }
+
+  async startScreen() {
     try {
       const s = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 30, max: 30 } },
@@ -284,9 +422,22 @@ export class RtcManager {
   // Screen audio is a second audio track (separate from the mic) so both arrive at once.
   attachScreenAudioToPeers(track) {
     for (const entry of this.peers.values()) {
-      const sender = entry.pc.getSenders().find((s) => s._kind === "screen-audio");
-      if (sender) sender.replaceTrack(track).catch(() => {});
-      else addTrackTagged(entry.pc, track, this.localStream, "screen-audio");
+      const transceiver = entry.pc.getTransceivers()
+        .find((t) => t.sender?._kind === "screen-audio" && !t.stopped);
+      const sender = transceiver?.sender
+        || entry.pc.getSenders().find((s) => s._kind === "screen-audio");
+      if (!sender) {
+        addTrackTagged(entry.pc, track, this.localStream, "screen-audio");
+        continue;
+      }
+      // Second share: detach used removeTrack, which left the m-line inactive.
+      // replaceTrack alone neither revives the direction nor renegotiates, so
+      // the audio silently never left. Revive direction + renegotiate.
+      sender.replaceTrack(track).catch(() => {});
+      if (transceiver && transceiver.direction !== "sendrecv") {
+        try { transceiver.direction = "sendrecv"; } catch (_) {}
+        this.requestNegotiation(entry);
+      }
     }
   }
   detachScreenAudioFromPeers() {
@@ -583,6 +734,7 @@ export class RtcManager {
    */
   setNearPeers(list) {
     if (!this.supported) return;
+    this._lastNearList = list;
     const wanted = [...list]
       .sort((a, b) => {
         const sa = this.spotlightId != null && String(a.id) === String(this.spotlightId) ? 1 : 0;
@@ -593,16 +745,33 @@ export class RtcManager {
     const wantedIds = new Set(wanted.map((w) => w.id));
     this.nearIds = wantedIds;
 
+    // Hysteresis: a peer that drops out of the near set (5-tile boundary,
+    // private-room door, position smoothing) is not closed at once. It gets a
+    // 3s grace; coming back inside the grace cancels the close, so the
+    // bye/recreate loop on the boundary cannot churn ICE every sync tick.
     for (const id of [...this.peers.keys()]) {
-      if (!wantedIds.has(id)) this.closePeer(id, true);
+      if (!wantedIds.has(id)) this.scheduleLeave(id);
     }
+    // First peer creation waits (briefly) for the TURN credential fetch so the
+    // PC is born with relay servers; the fetch has a short timeout and any
+    // failure falls back to STUN. Later creations never wait.
+    const needsCreate = wanted.some((w) => !this.peers.has(w.id));
+    if (needsCreate) {
+      const firstFetch = !this._turnAttempted;
+      this.ensureTurnServers().then(() => {
+        if (firstFetch && this._lastNearList) this.setNearPeers(this._lastNearList);
+      });
+    }
+    const turnPending = needsCreate && !this._turnAttempted;
     const now = performance.now();
     for (const w of wanted) {
       let entry = this.peers.get(w.id);
       if (!entry) {
+        if (turnPending) continue; // re-run above creates it once TURN settles
         if (this.deadUntil.get(w.id) > now) continue;
         entry = this.createPeer(w.id);
       }
+      this.cancelLeave(entry);
       entry.volume = clamp01(w.volume ?? w.vol ?? entry.volume ?? 1);
       if (w.pan != null) entry.pan = clampPan(w.pan);
       this.applySpatial(entry);
@@ -611,15 +780,46 @@ export class RtcManager {
     this.syncStatsTimer();
   }
 
+  // Start the leave grace for a peer no longer near; close+bye only if it is
+  // still away when the grace expires. Re-entering near cancels it.
+  scheduleLeave(id) {
+    const entry = this.peers.get(id);
+    if (!entry || entry.leaveTimer) return;
+    entry.leaving = true;
+    entry.leaveTimer = setTimeout(() => {
+      entry.leaveTimer = null;
+      if (this.peers.get(id) === entry && !this.nearIds.has(id)) {
+        this.closePeer(id, true);
+      } else {
+        entry.leaving = false;
+      }
+    }, LEAVE_GRACE_MS);
+  }
+
+  cancelLeave(entry) {
+    if (entry.leaveTimer) { clearTimeout(entry.leaveTimer); entry.leaveTimer = null; }
+    entry.leaving = false;
+  }
+
   createPeer(id) {
     const pc = new RTCPeerConnection({ iceServers: this.iceServers(), iceTransportPolicy: "all" });
     const pending = this.pendingSpatial?.get(id);
+    const polite = String(this.myId) < String(id);
     const entry = {
       id, pc,
-      polite: String(this.myId) < String(id),
+      polite,
+      initiator: !polite, // only the impolite (larger id) side offers first
       makingOffer: false,
       ignoreOffer: false,
       isSettingRemoteAnswerPending: false,
+      pendingNegotiation: false, // a local change happened while offering was not allowed
+      fallbackOffered: false, // polite side already used its watchdog fallback offer
+      everConnected: false,
+      leaving: false, leaveTimer: null,
+      watchdogTimer: null, watchdogAttempts: 0, lastWatchdogAt: 0,
+      iceStuckSince: Date.now(), localOfferSince: 0,
+      candidateType: null, lastIceError: null, iceErrorCount: 0,
+      hasTurnAtCreate: this.hasTurn,
       remoteStream: typeof MediaStream !== "undefined" ? new MediaStream() : null,
       audioEl: null, audioGraph: null,
       volume: pending?.volume ?? 1,
@@ -642,19 +842,37 @@ export class RtcManager {
     if (!this.micTrack) pc.addTransceiver("audio", { direction: "sendrecv" }).sender._kind = "audio";
     if (!vTrack) pc.addTransceiver("video", { direction: "sendrecv" }).sender._kind = "video";
 
-    pc.onnegotiationneeded = async () => {
-      try {
-        entry.makingOffer = true;
-        await pc.setLocalDescription();
-        if (pc.localDescription) {
-          this.sendSignal(id, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
-        }
-      } catch (_) { /* offer collisions are resolved by perfect negotiation */ }
-      finally { entry.makingOffer = false; }
+    pc.onnegotiationneeded = () => {
+      // Single initiator: the polite side must not offer before it has a
+      // remote description — simultaneous first offers glare, and after the
+      // polite rollback Chrome generated zero ICE candidates (ice="new"
+      // forever). The impolite side's offer is already on its way; the
+      // answer covers these transceivers. Later track changes (after a
+      // remote description exists) renegotiate normally from either side.
+      if (entry.polite && !pc.remoteDescription) {
+        entry.pendingNegotiation = true;
+        return;
+      }
+      this.makeOffer(entry);
     };
 
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) this.sendSignal(id, { candidate: candidate.toJSON ? candidate.toJSON() : candidate });
+    };
+
+    // Record ICE errors (e.g. 701 STUN lookup failed, TURN unreachable) for
+    // states()/diagnostics; never spam the UI with them.
+    pc.onicecandidateerror = (ev) => {
+      entry.iceErrorCount += 1;
+      entry.lastIceError = {
+        errorCode: ev?.errorCode ?? null,
+        errorText: typeof ev?.errorText === "string" ? ev.errorText.slice(0, 200) : null,
+        url: typeof ev?.url === "string" ? ev.url.slice(0, 200) : null,
+        at: Date.now(),
+      };
+      if (entry.iceErrorCount === 1) {
+        try { console.debug("[rtc] icecandidateerror", id, entry.lastIceError); } catch (_) {}
+      }
     };
 
     pc.ontrack = (ev) => {
@@ -686,7 +904,130 @@ export class RtcManager {
 
     this.applySenderParams(entry);
     this.syncStatsTimer();
+    this.startWatchdog(entry);
     return entry;
+  }
+
+  // Create and send an offer (perfect-negotiation style). Guarded against
+  // re-entry and against offering from a non-stable signaling state; in the
+  // latter case the need is remembered and honoured once stable again.
+  async makeOffer(entry, { force = false } = {}) {
+    const pc = entry.pc;
+    if (entry.makingOffer || pc.signalingState === "closed") return false;
+    if (!force && entry.polite && !pc.remoteDescription) {
+      entry.pendingNegotiation = true;
+      return false;
+    }
+    // have-local-offer is allowed: a re-offer there is exactly how an ICE
+    // restart / watchdog recovery replaces a lost offer.
+    if (pc.signalingState !== "stable" && pc.signalingState !== "have-local-offer") {
+      entry.pendingNegotiation = true;
+      return false;
+    }
+    try {
+      entry.makingOffer = true;
+      entry.pendingNegotiation = false;
+      await pc.setLocalDescription();
+      if (pc.localDescription?.type === "offer") {
+        entry.localOfferSince = Date.now();
+        this.sendSignal(entry.id, {
+          description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+        });
+        return true;
+      }
+    } catch (_) { /* offer collisions are resolved by perfect negotiation */ }
+    finally { entry.makingOffer = false; }
+    return false;
+  }
+
+  // Ask for renegotiation now if allowed, else remember it for when the
+  // signaling state is stable / a remote description exists.
+  requestNegotiation(entry) {
+    if (entry.pc.signalingState === "stable"
+        && !(entry.polite && !entry.pc.remoteDescription)) {
+      this.makeOffer(entry);
+    } else {
+      entry.pendingNegotiation = true;
+    }
+  }
+
+  // After reaching stable, honour a remembered negotiation need only if some
+  // transceiver is actually not covered by the current descriptions (new
+  // m-line, or direction not yet reflected) — avoids redundant offers.
+  maybeRenegotiate(entry) {
+    if (!entry.pendingNegotiation) return;
+    const pc = entry.pc;
+    if (pc.signalingState !== "stable" || !pc.remoteDescription) return;
+    const needed = pc.getTransceivers().some((t) => !t.stopped && (
+      t.mid == null
+      || (t.currentDirection && t.direction !== t.currentDirection)
+    ));
+    entry.pendingNegotiation = false;
+    if (needed) this.makeOffer(entry);
+  }
+
+  // ───── Watchdog: no peer may sit in ice=new/checking or have-local-offer forever ─────
+  startWatchdog(entry) {
+    if (entry.watchdogTimer || typeof setInterval === "undefined") return;
+    entry.watchdogTimer = setInterval(() => this.watchdogTick(entry), WATCHDOG_TICK_MS);
+  }
+
+  watchdogTick(entry) {
+    const id = entry.id;
+    if (this.peers.get(id) !== entry || entry.leaving) return;
+    const pc = entry.pc;
+    const now = Date.now();
+    if (pc.signalingState === "have-local-offer") {
+      if (!entry.localOfferSince) entry.localOfferSince = now;
+    } else {
+      entry.localOfferSince = 0;
+    }
+    const ice = pc.iceConnectionState;
+    if (ice === "connected" || ice === "completed") {
+      entry.iceStuckSince = 0;
+      return;
+    }
+    if (ice === "new" || ice === "checking") {
+      if (!entry.iceStuckSince) entry.iceStuckSince = now;
+    } else {
+      entry.iceStuckSince = 0; // disconnected/failed have their own restart path
+    }
+    const iceStuck = entry.iceStuckSince && now - entry.iceStuckSince > ICE_STUCK_MS;
+    const offerStuck = entry.localOfferSince && now - entry.localOfferSince > LOCAL_OFFER_STUCK_MS;
+    if (!iceStuck && !offerStuck) return;
+    if (now - entry.lastWatchdogAt < RECREATE_COOLDOWN_MS) return; // cooldown between attempts
+    this.watchdogRecover(entry, offerStuck ? "have-local-offer" : `ice-${ice}`);
+  }
+
+  watchdogRecover(entry, reason) {
+    const id = entry.id;
+    entry.lastWatchdogAt = Date.now();
+    entry.watchdogAttempts += 1;
+    entry.iceStuckSince = Date.now(); // give this attempt a fresh window
+    entry.localOfferSince = 0;
+    try { console.debug("[rtc] watchdog", id, reason, "attempt", entry.watchdogAttempts); } catch (_) {}
+    if (entry.watchdogAttempts > MAX_WATCHDOG_ATTEMPTS) {
+      // Cap reached: park the peer for a longer cooldown instead of looping.
+      // setNearPeers recreates it afterwards if it is still nearby.
+      this.deadUntil.set(id, performance.now() + WATCHDOG_COOLDOWN_MS);
+      this.closePeer(id, false, { silent: true });
+      return;
+    }
+    // Polite side still waiting for the initiator's first offer (initiator in
+    // a background tab, asymmetric near, lost offer): offer once ourselves.
+    // This is after the stuck window, not a simultaneous first offer, and
+    // perfect negotiation still covers a late collision.
+    if (entry.polite && !entry.pc.remoteDescription && !entry.fallbackOffered) {
+      entry.fallbackOffered = true;
+      if (entry.pc.signalingState === "stable") { this.makeOffer(entry, { force: true }); return; }
+    }
+    // Otherwise ICE-restart, and after MAX_ICE_RESTARTS recreate the PC
+    // (restartPeer carries the attempt count over and enforces cooldown).
+    if (!this.restartPeer(id)) {
+      // Not in nearIds (e.g. created by an incoming signal, then left):
+      // recreate directly only if we still believe they are near.
+      if (this.nearIds.has(id)) this.restartPeer(id);
+    }
   }
 
   ensureAudioEl(id, entry) {
@@ -728,6 +1069,10 @@ export class RtcManager {
 
   markConnected(entry) {
     entry.iceRestarts = 0;
+    entry.watchdogAttempts = 0;
+    entry.iceStuckSince = 0;
+    entry.localOfferSince = 0;
+    entry.everConnected = true;
     if (entry.graceTimer) { clearTimeout(entry.graceTimer); entry.graceTimer = null; }
     if (entry.restartTimer) { clearTimeout(entry.restartTimer); entry.restartTimer = null; }
     this.applySenderParams(entry);
@@ -757,12 +1102,13 @@ export class RtcManager {
     }
     // Recreation: spatial/volume state is preserved; we do not send the peer a bye,
     // so our fresh offer forces them to build a fresh PC.
-    const { volume, pan } = entry;
+    const { volume, pan, watchdogAttempts } = entry;
     this.closePeer(id, false, { silent: true });
     if (this.deadUntil.get(id) > performance.now()) return "cooldown";
     this.deadUntil.set(id, performance.now() + RECREATE_COOLDOWN_MS);
     const fresh = this.createPeer(id);
     fresh.volume = volume; fresh.pan = pan;
+    fresh.watchdogAttempts = watchdogAttempts || 0; // the attempt cap survives recreation
     fresh.iceRestarts = MAX_ICE_RESTARTS; // next failure = a real cooldown in setNearPeers
     this.applySpatial(fresh);
     return "recreate";
@@ -780,10 +1126,13 @@ export class RtcManager {
     this.peers.delete(id);
     if (entry.graceTimer) clearTimeout(entry.graceTimer);
     if (entry.restartTimer) clearTimeout(entry.restartTimer);
+    if (entry.leaveTimer) clearTimeout(entry.leaveTimer);
+    if (entry.watchdogTimer) clearInterval(entry.watchdogTimer);
     if (notify) { try { this.sendSignal(id, { bye: 1 }); } catch (_) {} }
     try {
       entry.pc.onnegotiationneeded = null; entry.pc.onicecandidate = null; entry.pc.ontrack = null;
       entry.pc.oniceconnectionstatechange = null; entry.pc.onconnectionstatechange = null;
+      entry.pc.onicecandidateerror = null;
     } catch (_) {}
     try { entry.pc.close(); } catch (_) {}
     if (entry.audioGraph) {
@@ -804,12 +1153,32 @@ export class RtcManager {
   // ───── Incoming signaling (perfect negotiation) ─────
   async handleSignal(from, data) {
     if (!this.supported || !data || from === this.myId) return;
-    if (data.bye) { this.closePeer(from, false); return; }
+    if (data.bye) {
+      const existing = this.peers.get(from);
+      // If we still see them as near, their bye is probably boundary churn:
+      // take the same leave grace instead of closing instantly, so a quick
+      // return does not restart the whole negotiation. A second bye, or the
+      // grace expiring while still away, closes for real.
+      if (existing && this.nearIds.has(from) && !existing.leaving) {
+        this.scheduleLeave(from);
+        return;
+      }
+      this.closePeer(from, false);
+      return;
+    }
     let entry = this.peers.get(from);
     if (!entry) {
       if (this.peers.size >= MAX_PEERS && !(this.spotlightId != null && String(from) === String(this.spotlightId))) return;
-      entry = this.createPeer(from);
-      this.nearIds.add(from);
+      // Born with TURN servers if the endpoint has them (short timeout,
+      // STUN fallback); an offer must not wait longer than that.
+      if (!this._turnAttempted) await this.ensureTurnServers();
+      entry = this.peers.get(from); // setNearPeers may have created it meanwhile
+      if (!entry) {
+        entry = this.createPeer(from);
+        this.nearIds.add(from);
+      }
+    } else {
+      this.cancelLeave(entry); // they are signaling us: they are back
     }
     const pc = entry.pc;
     try {
@@ -832,6 +1201,11 @@ export class RtcManager {
             this.sendSignal(from, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
           }
         }
+        if (desc.type === "answer") entry.localOfferSince = 0;
+        // A local change made while the polite side could not offer (new
+        // track/m-line, revived screen-audio direction) renegotiates now
+        // that a remote description exists and signaling is stable.
+        this.maybeRenegotiate(entry);
       } else if (data.candidate) {
         if (!pc.remoteDescription) { entry.pendingCandidates.push(data.candidate); return; }
         try { await pc.addIceCandidate(data.candidate); }
@@ -881,10 +1255,16 @@ export class RtcManager {
     const byId = new Map();
     stats.forEach((s) => byId.set(s.id, s));
     stats.forEach((s) => {
-      if (s.type === "candidate-pair" && (s.nominated || s.selected) && s.state === "succeeded") {
-        if (s.currentRoundTripTime != null) rtt = s.currentRoundTripTime * 1000;
+      if (s.type === "candidate-pair" && (s.nominated || s.selected)) {
+        if (s.state === "succeeded" && s.currentRoundTripTime != null) {
+          rtt = s.currentRoundTripTime * 1000;
+        }
         const local = byId.get(s.localCandidateId);
-        if (local?.candidateType) candidateType = local.candidateType;
+        // Prefer the succeeded pair's type; fall back to any nominated pair
+        // so states() can show host/srflx/relay while still connecting.
+        if (local?.candidateType && (s.state === "succeeded" || !candidateType)) {
+          candidateType = local.candidateType;
+        }
       } else if (s.type === "remote-inbound-rtp") {
         if (s.roundTripTime != null && rtt == null) rtt = s.roundTripTime * 1000;
         if (s.jitter != null) jitter = s.jitter * 1000;
@@ -929,6 +1309,7 @@ export class RtcManager {
     score = Math.max(0, Math.min(100, Math.round(score)));
     const level = !connected && score === 0 ? "offline"
       : score >= 85 ? "excellent" : score >= 65 ? "good" : score >= 40 ? "fair" : "poor";
+    if (candidateType) entry.candidateType = candidateType;
     return {
       id, level, score,
       rttMs: rtt == null ? null : Math.round(rtt),
@@ -971,6 +1352,15 @@ export class RtcManager {
     return out;
   }
 
+  /**
+   * Per-peer state for the UI/diagnostics. Additive fields (v2+):
+   * initiator (this side offers first), leaving (in the 3s leave grace),
+   * candidateType ("host"|"srflx"|"relay"|null, from the nominated pair),
+   * hasTurn (TURN servers are configured for new PCs), turnConfigured
+   * (server endpoint state: null=unknown), lastIceError
+   * ({errorCode,errorText,url,at}|null), iceErrorCount, watchdogAttempts,
+   * everConnected.
+   */
   states() {
     const out = {};
     for (const [id, e] of this.peers) {
@@ -979,6 +1369,15 @@ export class RtcManager {
         ice: e.pc.iceConnectionState,
         signaling: e.pc.signalingState,
         polite: e.polite,
+        initiator: e.initiator,
+        leaving: !!e.leaving,
+        everConnected: !!e.everConnected,
+        candidateType: e.candidateType || e.quality?.candidateType || null,
+        hasTurn: this.hasTurn,
+        turnConfigured: this.turnConfigured,
+        lastIceError: e.lastIceError,
+        iceErrorCount: e.iceErrorCount,
+        watchdogAttempts: e.watchdogAttempts,
         volume: +(+e.volume || 0).toFixed(2),
         pan: +(+e.pan || 0).toFixed(2),
         spotlight: this.spotlightId != null && String(id) === String(this.spotlightId),
@@ -1053,20 +1452,16 @@ function saveJson(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
 }
 
-// Only servers the user themselves placed in hamneshin-turn; strict shape validation
-// so a corrupt/tampered value cannot break the connection. The credential is never logged.
-function readTurnServers() {
-  const raw = loadJson("hamneshin-turn", null);
-  if (!raw) return [];
-  const list = Array.isArray(raw) ? raw
-    : Array.isArray(raw.iceServers) ? raw.iceServers
-    : [raw];
+// Strict shape validation for ICE server lists (server-issued TURN and the
+// user's manual hamneshin-turn alike) so a corrupt/tampered value cannot
+// break the connection. Credentials are never logged or exposed to the UI.
+function sanitizeIceServers(list, maxEntries = 4) {
   const out = [];
-  for (const item of list.slice(0, 4)) {
+  for (const item of (Array.isArray(list) ? list : []).slice(0, maxEntries)) {
     if (!item || typeof item !== "object") continue;
     const urls = (Array.isArray(item.urls) ? item.urls : [item.urls])
       .filter((u) => typeof u === "string" && u.length <= 256 && /^(turns?|stun):[^\s]+$/i.test(u))
-      .slice(0, 4);
+      .slice(0, 8);
     if (!urls.length) continue;
     const server = { urls: urls.length === 1 ? urls[0] : urls };
     if (typeof item.username === "string" && item.username.length <= 256) server.username = item.username;
@@ -1074,6 +1469,22 @@ function readTurnServers() {
     out.push(server);
   }
   return out;
+}
+
+function hasTurnUrl(servers) {
+  return (servers || []).some((s) =>
+    (Array.isArray(s.urls) ? s.urls : [s.urls])
+      .some((u) => typeof u === "string" && /^turns?:/i.test(u)));
+}
+
+// Only servers the user themselves placed in hamneshin-turn.
+function readTurnServers() {
+  const raw = loadJson("hamneshin-turn", null);
+  if (!raw) return [];
+  const list = Array.isArray(raw) ? raw
+    : Array.isArray(raw.iceServers) ? raw.iceServers
+    : [raw];
+  return sanitizeIceServers(list, 4);
 }
 
 export default RtcManager;

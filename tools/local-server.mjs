@@ -79,7 +79,10 @@ const LOOK_INTERVAL_MS = 250;
 const STATUS_INTERVAL_MS = 200;
 const VOICE_INTERVAL_MS = 3000;
 const MOVE_PER_SECOND = 20;
-const SIGNAL_PER_10S = 120;
+const SIGNAL_PER_10S = 600;
+const TURN_TTL_SECONDS = 86400;
+const TURN_CACHE_MS = 60 * 60 * 1000;
+const TURN_NEGATIVE_CACHE_MS = 60 * 1000;
 const BOARD_PER_SECOND = 45;
 const SYNC_PER_SECOND = 4;
 const PING_PER_SECOND = 20;
@@ -87,7 +90,7 @@ const GLOBAL_PER_SECOND = 240;
 const ABUSE_LIMIT = 50;
 const ROOM_RE = /^[a-z0-9-]{3,24}$/;
 const SYNC_CHANNELS = new Set([
-  "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks",
+  "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks", "ux-ping", "ux-focus", "ux-typing", "ux-wave", "ux-beacon",
 ]);
 const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4 };
 const LOOK_FIELDS = Object.keys(LOOK_RANGES);
@@ -470,7 +473,13 @@ function handleMessage(client, raw, isBinary) {
       return;
     }
     case "signal": {
-      if (!rateOk(state, "sigWin", "sigCount", SIGNAL_PER_10S, 10000, now)) return;
+      if (!rateOk(state, "sigWin", "sigCount", SIGNAL_PER_10S, 10000, now)) {
+        // Mirror worker: description/bye drops are reported, candidates silent.
+        if (msg.data && (msg.data.description || msg.data.bye)) {
+          return error(client, "signal rate limited");
+        }
+        return;
+      }
       const target = findById(room, msg.to);
       if (!target) return;
       let size = 0;
@@ -530,6 +539,60 @@ function cleanup(client) {
   broadcast(room, { t: "leave", id: state.id }, client);
 }
 
+// --- TURN credentials (mirror of worker GET /api/turn) -----------------------
+// Only when TURN_KEY_ID + TURN_KEY_API_TOKEN are set in this process's env;
+// otherwise {configured:false} and clients stay STUN-only. No secret in code.
+let turnCache = null; // {expiresAt, payload} | {expiresAt, error:true}
+async function handleTurn(req, res) {
+  const json = (status, obj) => {
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.headers["sec-fetch-site"] === "cross-site") {
+    return json(403, { ok: false, error: "cross-site" });
+  }
+  const keyId = process.env.TURN_KEY_ID;
+  const apiToken = process.env.TURN_KEY_API_TOKEN;
+  if (!keyId || !apiToken) return json(200, { configured: false });
+  const now = Date.now();
+  if (turnCache && turnCache.expiresAt > now) {
+    return turnCache.error
+      ? json(502, { configured: true, error: "turn unavailable" })
+      : json(200, turnCache.payload);
+  }
+  try {
+    const upstream = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
+      },
+    );
+    const data = upstream.ok ? await upstream.json().catch(() => null) : null;
+    if (!data || !Array.isArray(data.iceServers) || !data.iceServers.length) {
+      throw new Error("turn upstream");
+    }
+    const payload = {
+      configured: true,
+      iceServers: data.iceServers,
+      ttl: TURN_TTL_SECONDS,
+      expiresAt: now + TURN_TTL_SECONDS * 1000,
+    };
+    turnCache = { expiresAt: now + TURN_CACHE_MS, payload };
+    return json(200, payload);
+  } catch {
+    turnCache = { expiresAt: now + TURN_NEGATIVE_CACHE_MS, error: true };
+    return json(502, { configured: true, error: "turn unavailable" });
+  }
+}
+
 // --- http static + ws upgrade ------------------------------------------------
 const server = http.createServer((req, res) => {
   let urlPath;
@@ -542,6 +605,19 @@ const server = http.createServer((req, res) => {
   if (urlPath === "/ws") {
     res.writeHead(426, { "Content-Type": "text/plain; charset=utf-8" });
     return res.end("websocket upgrade required");
+  }
+  if (urlPath === "/api/turn") {
+    if (req.method !== "GET") {
+      res.writeHead(405, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ ok: false, error: "method not allowed" }));
+    }
+    handleTurn(req, res).catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(502, { "Content-Type": "application/json" });
+      }
+      res.end(JSON.stringify({ configured: true, error: "turn unavailable" }));
+    });
+    return;
   }
   if (urlPath === "/health") {
     const roomCounts = {};

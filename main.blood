@@ -552,7 +552,9 @@ priv fn spatial_of(o: Office, p: Peer) -> Spatial {
     let vol = if same_private(o, p) {
         std.f64.clamp(1.05 - dist * 0.04, 0.45, 1.0)
     } else {
-        std.f64.clamp(1.0 - dist / 5.5, 0.0, 1.0)
+        // Floor of 0.25 while near: at the 5-tile proximity edge the raw
+        // falloff is only ~0.09, effectively silent while still "near".
+        std.f64.clamp(1.0 - dist / 5.5, 0.25, 1.0)
     }
     let dx = p.x - o.x
     let dy = p.y - o.y
@@ -569,7 +571,15 @@ priv fn spatial_of(o: Office, p: Peer) -> Spatial {
 
 // -------------------------------------------------------------- movement
 // Circle (r = 0.32) vs solid rects, resolved on one axis at a time so the
-// player slides along walls instead of sticking to them.
+// player slides along walls instead of sticking to them. Resolution is
+// by the side the centre is actually on (the nearest edge of that axis),
+// never by velocity sign alone: a centre inside a rect (sitting on a
+// solid sofa puts it there) is not teleported to an edge. The axis with
+// no velocity is skipped while inside, and the moving axis walks out
+// through the edge it is heading for; once outside, turning back in is
+// resolved against that nearest edge, while moving away is left alone.
+// Teleporting an inside centre straight to edge + r would itself throw
+// the player 0.87 tiles south (or 2.12 east along a 3.6-wide sofa).
 priv fn collide_axis(mut o: Office, axis_x: bool) {
     let r = 0.32
     let objs = objects()
@@ -582,28 +592,37 @@ priv fn collide_axis(mut o: Office, axis_x: bool) {
             let dx = o.x - cx
             let dy = o.y - cy
             if dx * dx + dy * dy < r * r {
-                if axis_x {
-                    if o.vx > 0.0 {
-                        o.x = ob.x - r
-                    } else if o.vx < 0.0 {
-                        o.x = ob.x + ob.w + r
-                    } else if o.x < ob.x + ob.w * 0.5 {
-                        o.x = ob.x - r
-                    } else {
-                        o.x = ob.x + ob.w + r
+                let inside = o.x > ob.x && o.x < ob.x + ob.w
+                    && o.y > ob.y && o.y < ob.y + ob.h
+                if axis_x && !inside {
+                    if o.x < ob.x {
+                        // West side: block entry, allow leaving westward.
+                        if o.vx >= 0.0 {
+                            o.x = ob.x - r
+                            o.vx = 0.0
+                        }
+                    } else if o.x > ob.x + ob.w {
+                        // East side: block entry, allow leaving eastward.
+                        if o.vx <= 0.0 {
+                            o.x = ob.x + ob.w + r
+                            o.vx = 0.0
+                        }
                     }
-                    o.vx = 0.0
-                } else {
-                    if o.vy > 0.0 {
-                        o.y = ob.y - r
-                    } else if o.vy < 0.0 {
-                        o.y = ob.y + ob.h + r
-                    } else if o.y < ob.y + ob.h * 0.5 {
-                        o.y = ob.y - r
-                    } else {
-                        o.y = ob.y + ob.h + r
+                    // Centre x inside the rect span: the y axis owns
+                    // this penetration (north/south face or corner).
+                } else if !axis_x && !inside {
+                    if o.y < ob.y {
+                        if o.vy >= 0.0 {
+                            o.y = ob.y - r
+                            o.vy = 0.0
+                        }
+                    } else if o.y > ob.y + ob.h {
+                        if o.vy <= 0.0 {
+                            o.y = ob.y + ob.h + r
+                            o.vy = 0.0
+                        }
                     }
-                    o.vy = 0.0
+                    // Centre y inside the rect span: the x axis owns it.
                 }
             }
         }
@@ -809,48 +828,166 @@ priv fn is_seat(t: f64) -> bool {
     t == 2.0 || t == 4.0 || t == 14.0 || t == 19.0 || t == 26.0
 }
 
-priv fn sit_office(mut o: Office, on: u32) {
+// Elongated seats (sofa, bench) take several sitters along their long
+// axis; single seats (chair, stool, beanbag) snap to the exact centre.
+priv fn is_long_seat(seat: Obj) -> bool {
+    seat.w > 1.4 || seat.h > 1.4
+}
+
+priv fn seat_snap_x(o: Office, seat: Obj) -> f64 {
+    if is_long_seat(seat) && seat.w >= seat.h {
+        std.f64.clamp(o.x, seat.x + 0.35, seat.x + seat.w - 0.35)
+    } else {
+        seat.x + seat.w * 0.5
+    }
+}
+
+priv fn seat_snap_y(o: Office, seat: Obj) -> f64 {
+    if is_long_seat(seat) && seat.h > seat.w {
+        std.f64.clamp(o.y, seat.y + 0.35, seat.y + seat.h - 0.35)
+    } else {
+        seat.y + seat.h * 0.5
+    }
+}
+
+// Gap between two rectangles (0 when they overlap or touch).
+priv fn rect_gap(a: Obj, b: Obj) -> f64 {
+    let dx1 = b.x - (a.x + a.w)
+    let dx2 = a.x - (b.x + b.w)
+    let gx = if dx1 > dx2 { dx1 } else { dx2 }
+    if gx < 0.0 {
+        gx = 0.0
+    }
+    let dy1 = b.y - (a.y + a.h)
+    let dy2 = a.y - (b.y + b.h)
+    let gy = if dy1 > dy2 { dy1 } else { dy2 }
+    if gy < 0.0 {
+        gy = 0.0
+    }
+    std.f64.sqrt(gx * gx + gy * gy)
+}
+
+// Tables/counters a seat can face: desk (1), meeting/cafe table (5),
+// counter (12), game table (21), pingpong (27).
+priv fn is_table_type(t: f64) -> bool {
+    t == 1.0 || t == 5.0 || t == 12.0 || t == 21.0 || t == 27.0
+}
+
+// Facing for a seat: toward the nearest adjacent table/counter (rect
+// gap <= 0.8; real chair-table gaps are 0.15..0.7), dominant axis of
+// seat-centre -> table-centre (0 south, 1 north, 2 west, 3 east).
+// Fallback with no table: horizontal sofa/bench faces south (matching
+// the sprite), vertical sofa faces west (all four sit on a room's east
+// side); chair/stool/beanbag keep the current facing.
+priv fn seat_dir(objs: Vec<Obj>, seat: Obj, cur_dir: u32) -> u32 {
+    let best = 1000000.0
+    let dir = cur_dir
+    let found = false
+    let i = 0u64
+    while i < objs.len() {
+        let ob = objs[i]
+        if ob.solid > 0.5 && is_table_type(ob.t) {
+            let gap = rect_gap(seat, ob)
+            if gap <= 0.8 && gap < best {
+                best = gap
+                found = true
+                let dx = (ob.x + ob.w * 0.5) - (seat.x + seat.w * 0.5)
+                let dy = (ob.y + ob.h * 0.5) - (seat.y + seat.h * 0.5)
+                if std.f64.abs(dx) > std.f64.abs(dy) {
+                    dir = if dx < 0.0 { 2u32 } else { 3u32 }
+                } else if dy < 0.0 {
+                    dir = 1u32
+                } else {
+                    dir = 0u32
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    if found {
+        return dir
+    }
+    if seat.t == 4.0 || seat.t == 19.0 {
+        if seat.w >= seat.h { 0u32 } else { 2u32 }
+    } else {
+        cur_dir
+    }
+}
+
+// Occupied when an active seated peer is on this seat: inside the rect
+// (+0.1 margin) for a single seat; for an elongated seat, within 0.55
+// of the snap point, so the far end of a sofa stays usable.
+priv fn seat_occupied(o: Office, seat: Obj, snap_x: f64, snap_y: f64) -> bool {
+    let i = 0u64
+    while i < o.peers.len() {
+        let p = o.peers[i]
+        if p.active && p.sitting {
+            if is_long_seat(seat) {
+                let dx = p.x - snap_x
+                let dy = p.y - snap_y
+                if std.f64.sqrt(dx * dx + dy * dy) < 0.55 {
+                    return true
+                }
+            } else if p.x >= seat.x - 0.1 && p.x <= seat.x + seat.w + 0.1
+                && p.y >= seat.y - 0.1 && p.y <= seat.y + seat.h + 0.1 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+// Sit on the nearest free seat within 1.3 tiles, snapping to its centre
+// (long axis clamped with a 0.35 margin) and facing its table.
+// Returns 1 when seated, 2 when every seat in reach is occupied, and
+// 0 when no seat is in reach (also returned for standing up, on == 0).
+priv fn sit_office(mut o: Office, on: u32) -> u32 {
     if on == 0u32 {
         o.sitting = false
-        return
+        return 0u32
     }
     let objs = objects()
     let best = 1000000.0
     let seat = Obj {}
     let found = false
+    let occupied_near = false
+    let snap_x = o.x
+    let snap_y = o.y
     let i = 0u64
     while i < objs.len() {
         let ob = objs[i]
         if is_seat(ob.t) {
             let d = rect_dist(o.x, o.y, ob)
-            if d < best {
-                best = d
-                seat = ob
-                found = true
+            if d <= 1.3 {
+                let sx = seat_snap_x(o, ob)
+                let sy = seat_snap_y(o, ob)
+                if seat_occupied(o, ob, sx, sy) {
+                    occupied_near = true
+                } else if d < best {
+                    best = d
+                    seat = ob
+                    found = true
+                    snap_x = sx
+                    snap_y = sy
+                }
             }
         }
         i = i + 1u64
     }
-    if !found || best > 1.3 {
+    if !found {
         o.sitting = false
-        return
+        return if occupied_near { 2u32 } else { 0u32 }
     }
     clear_target_office(mut o)
-    // Snap onto the seat, keeping the spot nearest to where we stood.
-    o.x = if seat.w > 0.6 {
-        std.f64.clamp(o.x, seat.x + 0.3, seat.x + seat.w - 0.3)
-    } else {
-        seat.x + seat.w * 0.5
-    }
-    o.y = if seat.h > 0.6 {
-        std.f64.clamp(o.y, seat.y + 0.3, seat.y + seat.h - 0.3)
-    } else {
-        seat.y + seat.h * 0.5
-    }
+    o.x = snap_x
+    o.y = snap_y
+    o.dir = seat_dir(objs, seat, o.dir)
     o.vx = 0.0
     o.vy = 0.0
     o.moving = false
     o.sitting = true
+    1u32
 }
 
 priv fn step_office(mut o: Office, input_bits: u32, dt_ms: u32) {
@@ -1369,11 +1506,16 @@ pub fn office_clear_target(handle: u64) {
     std.hot.box_put<Office>(handle, move o)
 }
 
+// Returns 1 when seated, 2 when every seat in reach is occupied, and
+// 0 when no seat is in reach or when standing up (on == 0). Callers
+// that ignore the result (the previous void ABI) keep working: a wasm
+// export gaining an i32 result is safe for JS callers that drop it.
 @export("office_sit")
-pub fn office_sit(handle: u64, on: u32) {
+pub fn office_sit(handle: u64, on: u32) -> u32 {
     let o = std.hot.box_take<Office>(handle)
-    sit_office(mut o, on)
+    let result = sit_office(mut o, on)
     std.hot.box_put<Office>(handle, move o)
+    result
 }
 
 // Writes out[0] = volume 0..1, out[1] = pan -1..1 for the peer slot;
@@ -1491,6 +1633,32 @@ priv fn run_steps(mut o: Office, bits: u32, frames: u64) {
         step_office(mut o, bits, 16u32)
         i = i + 1u64
     }
+}
+
+// Sit on the lobby sofa (4, 33, 3.6, 1.1), then walk off it with the
+// given input bits, asserting no frame ever moves the player more
+// than 0.2 tiles (walk speed alone is at most ~0.07 per frame; the
+// old collision threw the player 2.12 tiles east when leaving south).
+priv fn sofa_exit(bits: u32) -> Office {
+    let o = new_office()
+    teleport_office(mut o, 5.8, 34.6)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 5.8, 0.001)
+    assert near_eq(o.y, 33.55, 0.001)
+    let px = o.x
+    let py = o.y
+    let i = 0u64
+    while i < 90u64 {
+        step_office(mut o, bits, 16u32)
+        let dx = o.x - px
+        let dy = o.y - py
+        assert std.f64.sqrt(dx * dx + dy * dy) < 0.2
+        px = o.x
+        py = o.y
+        i = i + 1u64
+    }
+    assert !o.sitting
+    o
 }
 
 priv fn near_eq(a: f64, b: f64, eps: f64) -> bool {
@@ -2018,6 +2186,146 @@ test "set target stands the player up" {
     assert o.target_active
 }
 
+test "desk chair snaps to centre facing north from every side" {
+    // Open-work desk chair (33.25, 4.4, 0.7, 0.7), centre (33.6, 4.75),
+    // desk to its north: every approach ends centred with dir == 1,
+    // whatever facing the player arrived with.
+    let o = new_office()
+    teleport_office(mut o, 33.6, 5.6)
+    o.dir = 3u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 33.6, 0.001) && near_eq(o.y, 4.75, 0.001)
+    assert o.dir == 1u32
+    teleport_office(mut o, 33.6, 4.0)
+    o.dir = 0u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 33.6, 0.001) && near_eq(o.y, 4.75, 0.001)
+    assert o.dir == 1u32
+    teleport_office(mut o, 32.6, 4.75)
+    o.dir = 2u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 33.6, 0.001) && near_eq(o.y, 4.75, 0.001)
+    assert o.dir == 1u32
+    teleport_office(mut o, 34.6, 4.75)
+    o.dir = 3u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 33.6, 0.001) && near_eq(o.y, 4.75, 0.001)
+    assert o.dir == 1u32
+}
+
+test "meeting chairs face the table from all four sides" {
+    // Meeting table (53, 4.2, 6, 2.6); middle chairs on each side.
+    let o = new_office()
+    teleport_office(mut o, 56.0, 2.8)
+    o.dir = 1u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 56.0, 0.001) && near_eq(o.y, 3.7, 0.001)
+    assert o.dir == 0u32
+    teleport_office(mut o, 56.0, 8.2)
+    o.dir = 0u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 56.0, 0.001) && near_eq(o.y, 7.35, 0.001)
+    assert o.dir == 1u32
+    teleport_office(mut o, 51.6, 5.5)
+    o.dir = 2u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 52.45, 0.001) && near_eq(o.y, 5.5, 0.001)
+    assert o.dir == 3u32
+    teleport_office(mut o, 60.4, 5.5)
+    o.dir = 3u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 59.55, 0.001) && near_eq(o.y, 5.5, 0.001)
+    assert o.dir == 2u32
+}
+
+test "occupied chair is refused and the next free seat is taken" {
+    let o = new_office()
+    // Peer seated on the desk chair centre: no other seat is in reach.
+    set_peer2_office(mut o, 0u32, 1u32, 33.6, 4.75, 1u32, 1u32, 0u32, 1u32, 0u32)
+    teleport_office(mut o, 33.6, 5.6)
+    assert sit_office(mut o, 1u32) == 2u32
+    assert !o.sitting
+    // Peer on the west cafe-counter stool; standing between the first
+    // two stools takes the free second stool, facing the counter.
+    set_peer2_office(mut o, 0u32, 1u32, 38.875, 15.975, 1u32, 1u32, 0u32, 1u32, 0u32)
+    teleport_office(mut o, 39.7, 16.6)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert o.sitting
+    assert near_eq(o.x, 40.575, 0.001) && near_eq(o.y, 15.975, 0.001)
+    assert o.dir == 1u32
+}
+
+test "sofa spot is occupied only near the seated peer" {
+    let o = new_office()
+    set_peer2_office(mut o, 0u32, 1u32, 4.6, 33.55, 0u32, 1u32, 0u32, 1u32, 0u32)
+    teleport_office(mut o, 4.6, 34.6)
+    assert sit_office(mut o, 1u32) == 2u32
+    assert !o.sitting
+    // The far end of the same sofa is still free.
+    teleport_office(mut o, 7.0, 34.6)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 7.0, 0.001) && near_eq(o.y, 33.55, 0.001)
+    assert o.dir == 0u32
+}
+
+test "long seat snap clamps the long axis and fallback facings hold" {
+    let o = new_office()
+    // Approaching past the west end of the lobby sofa clamps x to the
+    // 0.35 margin; y is the short-axis centre.
+    teleport_office(mut o, 3.6, 34.6)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 4.35, 0.001) && near_eq(o.y, 33.55, 0.001)
+    assert o.dir == 0u32
+    // Vertical lobby sofa (9.6, 34.4, 1.1, 3.6) faces west; x is the
+    // short-axis centre, y clamps along the long axis.
+    teleport_office(mut o, 8.8, 36.2)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 10.15, 0.001) && near_eq(o.y, 36.2, 0.001)
+    assert o.dir == 2u32
+    // Bench faces south; beanbag keeps the current facing.
+    teleport_office(mut o, 31.0, 39.6)
+    o.dir = 1u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert o.dir == 0u32
+    teleport_office(mut o, 12.0, 42.4)
+    o.dir = 3u32
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 11.95, 0.001) && near_eq(o.y, 41.55, 0.001)
+    assert o.dir == 3u32
+}
+
+test "leaving a sofa never throws the player" {
+    // South: no eastward throw, x stays put (the original bug jumped
+    // to x = 7.92); the coffee table at y 35.3 stops the walk south.
+    let south = sofa_exit(2u32)
+    assert near_eq(south.x, 5.8, 0.001)
+    assert near_eq(south.y, 34.98, 0.05)
+    let north = sofa_exit(1u32)
+    assert near_eq(north.x, 5.8, 0.001)
+    assert north.y < 30.0
+    let east = sofa_exit(8u32)
+    assert near_eq(east.y, 33.55, 0.001)
+    assert east.x > 8.0
+    let west = sofa_exit(4u32)
+    assert near_eq(west.y, 33.55, 0.001)
+    assert west.x < 2.5
+    // Standing up in place does not pop out of the sofa either.
+    let o = new_office()
+    teleport_office(mut o, 5.8, 34.6)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert sit_office(mut o, 0u32) == 0u32
+    run_steps(mut o, 0u32, 30u64)
+    assert near_eq(o.x, 5.8, 0.001) && near_eq(o.y, 33.55, 0.001)
+}
+
+test "spatial volume keeps a floor at the proximity edge" {
+    let o = new_office()
+    // Exactly 5 tiles away is still near; volume must not fade to ~0.09.
+    set_peer2_office(mut o, 0u32, 1u32, 17.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
+    assert peer_near(o, o.peers[0])
+    assert spatial_of(o, o.peers[0]).vol >= 0.25
+}
+
 test "spatial volume falls with distance" {
     let o = new_office()
     set_peer2_office(mut o, 0u32, 1u32, 13.0, 38.0, 0u32, 1u32, 0u32, 0u32, 0u32)
@@ -2185,7 +2493,7 @@ test "exports through handles work end to end" {
     assert near_eq(out[0].to_f64(), 20.0, 0.35)
     assert near_eq(out[17].to_f64(), 0.0, 0.001)
     office_clear_target(handle)
-    office_sit(handle, 0u32)
+    assert office_sit(handle, 0u32) == 0u32
     assert office_ttt_winner(21u32) == 1u32
     assert office_c4_winner(0u32, 0u32, 0u32) == 0u32
     office_destroy(handle)

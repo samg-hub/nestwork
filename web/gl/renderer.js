@@ -627,15 +627,18 @@ export function createRenderer(canvas) {
     } else if ((p.status | 0) === 1) {
       glowW(x - 0.50, y - 0.03, 1.0, 0.46, RING, 0.63, 0.42, 1.0, 0.4);
     }
-    // feet
-    const feetY = y + (sitting ? 0.40 : 0.30);
+    // feet: when sitting they shift 0.14 toward the facing direction
+    // (dir 0 south, 1 north, 2 west, 3 east), not always south. South
+    // keeps the old anchor (feetY = y + 0.40); other facings mirror it.
+    const sitDx = sitting ? (dir === 2 ? -0.14 : dir === 3 ? 0.14 : 0) : 0;
+    const sitDy = sitting ? (dir === 0 ? 0.14 : dir === 1 ? -0.14 : 0) : 0;
+    const feetY = y + (sitting ? 0.26 + sitDy : 0.30);
     const spread = dir === 2 || dir === 3 ? 0.10 : 0.17;
     const liftA = moving ? Math.max(0, step) * 0.09 : 0;
     const liftB = moving ? Math.max(0, -step) * 0.09 : 0;
     const fwdA = (dir === 2 || dir === 3) ? step * 0.16 * (dir === 3 ? 1 : -1) : 0;
-    const sitFwd = sitting ? 0.14 : 0;
-    quadW(x - spread - 0.13 + fwdA, feetY - 0.10 - liftA - bounce, 0.27, 0.17, DISC, 0.16, 0.13, 0.16, 0.95);
-    quadW(x + spread - 0.13 - fwdA, feetY - 0.10 - liftB - bounce, 0.27, 0.17, DISC, 0.22, 0.18, 0.22, 0.95);
+    quadW(x + sitDx - spread - 0.13 + fwdA, feetY - 0.10 - liftA - bounce, 0.27, 0.17, DISC, 0.16, 0.13, 0.16, 0.95);
+    quadW(x + sitDx + spread - 0.13 - fwdA, feetY - 0.10 - liftB - bounce, 0.27, 0.17, DISC, 0.22, 0.18, 0.22, 0.95);
     // body: custom avatar if available, else built-in model
     const frame = moving ? (((phase / (Math.PI / 2)) | 0) & 3)
       : dancing ? (((time * 6) | 0) & 3)
@@ -643,18 +646,22 @@ export function createRenderer(canvas) {
     const custom = avatarRegion(p, dir, frame, sitting, emote);
     let bw = 0.94, bh = 1.30;
     if (custom) { bw = 0.98; bh = clamp(bw * custom.aspect, 1.02, 1.48); }
-    if (sitting) bh *= 0.86;
+    // Seated body is narrower and drawn 0.16 higher so the chair back
+    // stays visible on both sides and above the shoulders instead of
+    // being swallowed by (or swallowing) the avatar.
+    if (sitting) { bw *= 0.88; bh *= 0.86; }
     const tilt = dancing ? Math.sin(time * 7 + x) * 0.11
       : waving ? Math.sin(time * 6 + x) * 0.05
       : moving ? step * 0.045 : Math.sin(time * 1.6 + x) * 0.008;
-    const baseY = feetY - 0.04 - bob - bounce + sitFwd * 0.3;
+    const bodyX = x + sitDx * 0.3;
+    const baseY = (sitting ? y + 0.20 + sitDy * 0.3 : y + 0.26) - bob - bounce;
     if (custom) {
       setTex(texAvatar);
-      quadRotW(x, baseY, bw, bh, custom, tilt, 1, 1, 1, 1);
+      quadRotW(bodyX, baseY, bw, bh, custom, tilt, 1, 1, 1, 1);
       setTex(texAtlas);
     } else {
       const av = clamp(p.avatar | 0, 0, 7);
-      quadRotW(x, baseY, bw, bh, U('avatar' + av + '_' + dir), tilt, 1, 1, 1, 1);
+      quadRotW(bodyX, baseY, bw, bh, U('avatar' + av + '_' + dir), tilt, 1, 1, 1, 1);
     }
     // wave hand / dance notes / hearts (emote 3)
     if (waving && !custom) {
@@ -681,7 +688,7 @@ export function createRenderer(canvas) {
     }
     // status dot (white rim + colored core), stays readable at night
     const sc = STATUS_COLOR[clamp(p.status | 0, 0, 2)];
-    const dx = x + 0.27, dy = baseY - bh + 0.06;
+    const dx = bodyX + 0.27, dy = baseY - bh + 0.06;
     glowW(dx - 0.145, dy - 0.145, 0.29, 0.29, DOT, 1, 1, 1, 1);
     glowW(dx - 0.105, dy - 0.105, 0.21, 0.21, DOT, sc[0], sc[1], sc[2], 1);
   }
@@ -1071,11 +1078,30 @@ export function createRenderer(canvas) {
     }
 
     // ---- Y-sorted pass: walls, furniture, avatars ----
+    // A seated avatar sorts by the seat under it (seat.y + seat.h +
+    // 0.01), so it always draws in front of its own chair/sofa/bench
+    // yet still behind a table to its north and in front of one to
+    // its south. With p.y + 0.30 the chair (base seat.y + 0.7) won or
+    // tied depending on the approach direction, swallowing the avatar
+    // or vanishing behind it. Fallback when no seat is under the
+    // point (margin 0.15): p.y + 0.42.
+    const avatarBaseY = (p) => {
+      if (!p.sitting) return p.y + 0.30;
+      let seat = null;
+      for (const o of objects) {
+        if ((o.type === 2 || o.type === 4 || o.type === 14 ||
+             o.type === 19 || o.type === 26) &&
+            p.x >= o.x - 0.15 && p.x <= o.x + o.w + 0.15 &&
+            p.y >= o.y - 0.15 && p.y <= o.y + o.h + 0.15 &&
+            (!seat || o.w * o.h < seat.w * seat.h)) seat = o;
+      }
+      return seat ? seat.y + seat.h + 0.01 : p.y + 0.42;
+    };
     for (const p of peers) {
       if (p && isFinite(p.x) && isFinite(p.y) && inView(p.x - 0.6, p.y - 1.6, 1.2, 2.0, 0.5))
-        pushEntry(1, null, p, p.y + 0.30);
+        pushEntry(1, null, p, avatarBaseY(p));
     }
-    if (me) pushEntry(2, null, me, me.y + 0.30);
+    if (me) pushEntry(2, null, me, avatarBaseY(me));
     drawList.length = n;
     drawList.sort(sortByBaseY);
     for (let i = 0; i < n; i++) {

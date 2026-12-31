@@ -31,7 +31,10 @@ const LOOK_INTERVAL_MS = 250;
 const STATUS_INTERVAL_MS = 200;
 const VOICE_INTERVAL_MS = 3000; // 1 voice note / 3s
 const MOVE_PER_SECOND = 20;
-const SIGNAL_PER_10S = 120; // ICE candidates come in bursts; still capped
+const SIGNAL_PER_10S = 600; // ICE candidates come in bursts (8 peers renegotiating); still capped
+const TURN_TTL_SECONDS = 86400; // Cloudflare TURN credential lifetime requested
+const TURN_CACHE_MS = 60 * 60 * 1000; // DO-side cache of the issued iceServers
+const TURN_NEGATIVE_CACHE_MS = 60 * 1000; // upstream failure: do not hammer Cloudflare
 const BOARD_PER_SECOND = 45;
 const SYNC_PER_SECOND = 4;
 const PING_PER_SECOND = 20;
@@ -39,7 +42,7 @@ const GLOBAL_PER_SECOND = 240; // hard flood ceiling; excess counts as abuse
 const ABUSE_LIMIT = 50; // disconnect after this many bad messages
 const ROOM_RE = /^[a-z0-9-]{3,24}$/;
 const SYNC_CHANNELS = new Set([
-  "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks",
+  "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks", "ux-ping", "ux-focus", "ux-typing", "ux-wave", "ux-beacon",
 ]);
 // look field ranges (avatar-customizer contract)
 const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4 };
@@ -138,9 +141,78 @@ export class OfficeRoom {
     this.board = []; // strokes, memory only, capped at MAX_BOARD_STROKES
     this.note = ""; // notice-board text, memory only
     this.sync = {}; // channel -> last data, memory only
+    this.turnCache = null; // {expiresAt, payload} | {expiresAt, error:true}
+  }
+
+  // GET /api/turn — short-lived Cloudflare TURN credentials, only when the
+  // operator has set TURN_KEY_ID + TURN_KEY_API_TOKEN as worker secrets.
+  // Without them this is a clean {configured:false} and clients stay
+  // STUN-only; no paid service is enabled by this code and no secret is in it.
+  async turnCredentials(request) {
+    if (request.headers.get("sec-fetch-site") === "cross-site") {
+      return Response.json({ ok: false, error: "cross-site" }, { status: 403 });
+    }
+    const keyId = this.env?.TURN_KEY_ID;
+    const apiToken = this.env?.TURN_KEY_API_TOKEN;
+    if (!keyId || !apiToken) {
+      return Response.json(
+        { configured: false },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const now = Date.now();
+    if (this.turnCache && this.turnCache.expiresAt > now) {
+      if (this.turnCache.error) {
+        return Response.json(
+          { configured: true, error: "turn unavailable" },
+          { status: 502, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return Response.json(this.turnCache.payload, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    try {
+      const res = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
+        },
+      );
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (!data || !Array.isArray(data.iceServers) || !data.iceServers.length) {
+        throw new Error("turn upstream");
+      }
+      const payload = {
+        configured: true,
+        iceServers: data.iceServers,
+        ttl: TURN_TTL_SECONDS,
+        expiresAt: now + TURN_TTL_SECONDS * 1000,
+      };
+      this.turnCache = { expiresAt: now + TURN_CACHE_MS, payload };
+      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    } catch {
+      this.turnCache = { expiresAt: now + TURN_NEGATIVE_CACHE_MS, error: true };
+      return Response.json(
+        { configured: true, error: "turn unavailable" },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
+      );
+    }
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/turn") {
+      if (request.method !== "GET") {
+        return Response.json({ ok: false, error: "method not allowed" }, { status: 405 });
+      }
+      return this.turnCredentials(request);
+    }
     const room = roomCodeOf(request);
     if (room === null) {
       return Response.json({ ok: false, error: "invalid room" }, { status: 400 });
@@ -602,6 +674,11 @@ export class OfficeRoom {
       case "signal": {
         if (!this.rateOk(state, "sigWin", "sigCount", SIGNAL_PER_10S, 10000, now)) {
           this.save(ws, state);
+          // Candidates may drop silently, but a lost offer/answer/bye kills
+          // the peer with no trace: tell the sender so it can retry/recover.
+          if (msg.data && (msg.data.description || msg.data.bye)) {
+            this.error(ws, "signal rate limited");
+          }
           return;
         }
         this.save(ws, state);
@@ -751,7 +828,7 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return Response.json({ ok: true, service: "hamneshin-room" });
     }
-    if (url.pathname === "/ws") {
+    if (url.pathname === "/ws" || url.pathname === "/api/turn") {
       const room = roomCodeOf(request);
       if (room === null) {
         return Response.json({ ok: false, error: "invalid room" }, { status: 400 });

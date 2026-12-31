@@ -58,7 +58,8 @@ const S = {
   syncState: {}, locks: {}, followId: null,
   dayPhase: 0, quality: 1, settings: {}, zoom: 1,
   emote: 0, emoteUntil: 0, sitting: false,
-  spotlightId: null, qualityByPeer: new Map(),
+  spotlightId: null, qualityByPeer: new Map(), rtcStateByPeer: new Map(),
+  pendingSit: null,
   fps: 0, frameMs: 0, readyFlag: false, modules: {}, modulesReady: false,
   prevZone: 7, prevPos: null,
 };
@@ -70,7 +71,11 @@ const rtc = new RtcManager({
     if (stream) S.remoteStreams.set(id, stream); else S.remoteStreams.delete(id);
     renderVideoBar(true);
   },
-  onState: () => renderVideoBar(false),
+  onState: (id, state) => {
+    if (state === "closed") S.rtcStateByPeer.delete(id);
+    else if (id != null && state) S.rtcStateByPeer.set(id, state);
+    renderVideoBar(false);
+  },
   onLocal: (local) => updateMediaButtons(local),
   onQuality: (id, q) => {
     if (q) S.qualityByPeer.set(id, q); else S.qualityByPeer.delete(id);
@@ -155,6 +160,16 @@ async function loadModules() {
     ["games", "./modules/games.js", "init"],
     ["a11y", "./modules/a11y.js", "init"],
     ["perf", "./modules/perf.js", "init"],
+    ["uxEntry", "./modules/ux-entry.js", "init"],
+    ["uxNav", "./modules/ux-nav.js", "init"],
+    ["uxChat", "./modules/ux-chat.js", "init"],
+    ["uxAv", "./modules/ux-av.js", "init"],
+    ["uxCollab", "./modules/ux-collab.js", "init"],
+    ["uxMobile", "./modules/ux-mobile.js", "init"],
+    ["uxA11y", "./modules/ux-a11y.js", "init"],
+    ["uxFeedback", "./modules/ux-feedback.js", "init"],
+    ["uxSettings", "./modules/ux-settings.js", "init"],
+    ["uxSocial", "./modules/ux-social.js", "init"],
   ];
   for (const [name, path, fn] of defs) {
     try {
@@ -472,6 +487,73 @@ function readScene() {
   return S.scene;
 }
 
+// ---------- seats / sitting ----------
+const SEAT_TYPES = new Set([2, 4, 14, 19, 26]);
+const isCoarsePointer = () => {
+  try { return window.matchMedia("(pointer: coarse)").matches; } catch (_) { return false; }
+};
+function seatAtPoint(x, y, margin = 0.15) {
+  let best = null, bestScore = Infinity;
+  for (const o of S.objects) {
+    if (!SEAT_TYPES.has(o.type)) continue;
+    if (x < o.x - margin || x > o.x + o.w + margin || y < o.y - margin || y > o.y + o.h + margin) continue;
+    const score = Math.hypot(x - (o.x + o.w / 2), y - (o.y + o.h / 2));
+    if (score < bestScore) { bestScore = score; best = o; }
+  }
+  return best;
+}
+function rectDistance(x, y, o) {
+  const dx = Math.max(o.x - x, 0, x - (o.x + o.w));
+  const dy = Math.max(o.y - y, 0, y - (o.y + o.h));
+  return Math.hypot(dx, dy);
+}
+function seatOccupied(seat, meX, meY) {
+  for (const peer of S.peers.values()) {
+    if (!peer.sitting) continue;
+    if (peer.x < seat.x - 0.1 || peer.x > seat.x + seat.w + 0.1
+      || peer.y < seat.y - 0.1 || peer.y > seat.y + seat.h + 0.1) continue;
+    // A long sofa/bench is only taken where someone actually sits; a single
+    // chair/stool/beanbag is taken as a whole.
+    if (seat.w <= 1.2 && seat.h <= 1.2) return true;
+    if (Math.hypot(peer.x - meX, peer.y - meY) < 0.85) return true;
+  }
+  return false;
+}
+function nearestFreeSeat(x, y, maxDist = 1.3) {
+  let best = null, bestDist = Infinity;
+  for (const o of S.objects) {
+    if (!SEAT_TYPES.has(o.type)) continue;
+    const d = rectDistance(x, y, o);
+    if (d > maxDist || d >= bestDist) continue;
+    if (seatOccupied(o, x, y)) continue;
+    best = o; bestDist = d;
+  }
+  return best;
+}
+let lastSittingSynced = false;
+let lastSitButtonState = null;
+function updateSitButton() {
+  if (!!S.sitting === lastSitButtonState) return;
+  const btn = $("sit-btn");
+  if (!btn) return;
+  lastSitButtonState = !!S.sitting;
+  btn.classList.toggle("on", !!S.sitting);
+  const label = btn.querySelector(".ctl-label");
+  if (label) label.textContent = S.sitting ? "Stand" : "Sit";
+  btn.title = S.sitting ? "Stand up (X)" : "Sit down (X)";
+  btn.setAttribute("aria-label", S.sitting ? "Stand up" : "Sit down");
+  btn.setAttribute("aria-pressed", S.sitting ? "true" : "false");
+}
+// Any sitting change, whatever caused it (toggle, walking away, click-to-move,
+// teleport), is announced to the room exactly once and reflected on the button.
+function syncSittingFromScene() {
+  if (!!S.sitting !== lastSittingSynced) {
+    lastSittingSynced = !!S.sitting;
+    try { net.sit?.(!!S.sitting); } catch (_) {}
+  }
+  updateSitButton();
+}
+
 // ---------- peers ----------
 function allocSlot(id) {
   const existing = S.peers.get(id);
@@ -525,6 +607,7 @@ function scenePeersWithIds() {
 }
 function nearIds() { return scenePeersWithIds().filter((p) => p.near).map((p) => p.id); }
 function goTo(x, y) {
+  S.pendingSit = null;
   if (!S.wasm) return false;
   if (typeof S.wasm.office_set_target === "function") {
     S.wasm.office_set_target(S.handle, x, y);
@@ -598,6 +681,7 @@ net.on("move", (msg) => {
   const peer = S.peers.get(msg.id);
   if (!peer) return;
   peer.x = msg.x; peer.y = msg.y; peer.dir = msg.dir;
+  if (msg.moving && peer.sitting) peer.sitting = false;
   pushPeerToBlood(peer);
 });
 net.on("status", (msg) => {
@@ -855,6 +939,7 @@ window.addEventListener("keydown", (e) => {
     $("chat-input").focus();
     return;
   }
+  if (k && k !== "shift") S.pendingSit = null;
   if (k) keysDown.add(k);
   if (e.shiftKey) keysDown.add("shift");
 });
@@ -875,6 +960,7 @@ function setupJoystick() {
     const len = Math.hypot(dx, dy);
     if (len > 1) { dx /= len; dy /= len; }
     joyVector = { x: dx, y: dy, active: len > 0.18 };
+    if (joyVector.active) S.pendingSit = null;
     knob.style.transform = `translate(calc(-50% + ${dx * r.width * 0.32}px), calc(-50% + ${dy * r.height * 0.32}px))`;
   };
   base.addEventListener("pointerdown", (e) => {
@@ -904,7 +990,15 @@ function setupCanvasInput() {
     const p = S.renderer?.unproject?.(e.clientX, e.clientY);
     if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
       S.followId = null;
-      goTo(clamp(p.x, 0.5, 63.5), clamp(p.y, 0.5, 43.5));
+      const seat = seatAtPoint(p.x, p.y, 0.15);
+      if (seat) {
+        const cx = clamp(seat.x + seat.w / 2, 0.5, 63.5);
+        const cy = clamp(seat.y + seat.h / 2, 0.5, 43.5);
+        goTo(cx, cy);
+        S.pendingSit = { x: cx, y: cy, seat, at: performance.now() };
+      } else {
+        goTo(clamp(p.x, 0.5, 63.5), clamp(p.y, 0.5, 43.5));
+      }
     }
   });
   canvas.addEventListener("wheel", (e) => {
@@ -918,6 +1012,7 @@ function setupCanvasInput() {
 let rafId = null, lastTs = 0, accMs = 0, stepCount = 0;
 let lastMinimapAt = 0, lastRtcSyncAt = 0, lastPeopleAt = 0, lastNearKey = "", lastTickAt = 0, lastFollowAt = 0;
 let fpsFrames = 0, fpsWindowStart = 0;
+let prevTargetActive = false, lastFrameAt = 0;
 function startLoop() {
   if (rafId) return;
   lastTs = 0; accMs = 0;
@@ -925,6 +1020,7 @@ function startLoop() {
 }
 function frame(ts) {
   rafId = requestAnimationFrame(frame);
+  lastFrameAt = performance.now();
   if (!S.wasm || !S.renderer) return;
   const frameStart = performance.now();
   if (!lastTs) { lastTs = ts; fpsWindowStart = ts; }
@@ -935,6 +1031,7 @@ function frame(ts) {
   const stepMs = 1000 / 60;
   let steps = 0;
   const bits = inputBits();
+  if (bits & 0x0f) S.pendingSit = null;
   while (accMs >= stepMs && steps < 5) {
     const dtInt = Math.round(((stepCount + 1) * 1000) / 60) - Math.round((stepCount * 1000) / 60);
     S.wasm.office_step(S.handle, bits, dtInt);
@@ -943,7 +1040,27 @@ function frame(ts) {
     steps++;
   }
   if (steps === 5) accMs = 0;
-  const scene = readScene();
+  let scene = readScene();
+  syncSittingFromScene();
+  if (S.pendingSit) {
+    const pending = S.pendingSit;
+    // Solid sofas stop the avatar short of their centre, so arrival also
+    // counts when within sitting range of the seat rectangle itself.
+    const inSitRange = Math.hypot(scene.x - pending.x, scene.y - pending.y) < 0.6
+      || (pending.seat && rectDistance(scene.x, scene.y, pending.seat) <= 1.3);
+    const arrived = (prevTargetActive && !scene.targetActive)
+      || (!scene.targetActive && inSitRange
+        && Math.hypot(scene.x - pending.x, scene.y - pending.y) < 0.6);
+    if (arrived || (!scene.targetActive && !prevTargetActive)
+      || performance.now() - pending.at > 20000) {
+      S.pendingSit = null;
+      if (arrived && !S.sitting && inSitRange) {
+        toggleSit();
+        scene = S.scene;
+      }
+    }
+  }
+  prevTargetActive = !!scene.targetActive;
 
   // locked private rooms: bounce back out if locked by someone else
   const lock = S.locks?.[scene.zone] || S.locks?.[String(scene.zone)];
@@ -1006,21 +1123,38 @@ function frame(ts) {
   updateZoneAndInteract(scene);
   if (S.joined) net.move(scene.x, scene.y, scene.dir, scene.moving);
 
-  const near = scenePeersWithIds().filter((p) => p.near);
-  const nearKey = near.map((p) => p.id).sort().join(",");
-  const nearChanged = nearKey !== lastNearKey;
-  if (nearChanged || ts - lastRtcSyncAt > 250) {
-    lastNearKey = nearKey;
-    lastRtcSyncAt = ts;
-    rtc.setNearPeers(near.map((p) => ({ id: p.id, volume: p.vol ?? 1, pan: p.pan ?? 0 })));
-    for (const p of near) { try { rtc.setSpatial?.(p.id, p.vol ?? 1, p.pan ?? 0); } catch (_) {} }
-    renderVideoBar(false);
-    if (nearChanged) updatePeoplePanel();
-  }
+  syncNearPeers();
   if (ts - lastMinimapAt > 140) { lastMinimapAt = ts; drawMinimap(scene); }
   if (ts - lastPeopleAt > 4000) { lastPeopleAt = ts; updatePeoplePanel(); }
   if (ts - lastTickAt > 250) { lastTickAt = ts; busEmit("tick", scene); }
 }
+// Proximity -> RTC peer set. Runs from frame() while visible and from a
+// 500ms interval when rAF is paused (background/occluded tab), so peers are
+// still created/closed there. The near-key + 250ms throttle keep the two
+// drivers from duplicating work.
+function syncNearPeers(force = false) {
+  if (!S.scene || !S.inOffice) return;
+  const near = scenePeersWithIds().filter((p) => p.near);
+  const nearKey = near.map((p) => p.id).sort().join(",");
+  const nearChanged = nearKey !== lastNearKey;
+  const now = performance.now();
+  if (!force && !nearChanged && now - lastRtcSyncAt <= 250) return;
+  lastNearKey = nearKey;
+  lastRtcSyncAt = now;
+  rtc.setNearPeers(near.map((p) => ({ id: p.id, volume: p.vol ?? 1, pan: p.pan ?? 0 })));
+  for (const p of near) { try { rtc.setSpatial?.(p.id, p.vol ?? 1, p.pan ?? 0); } catch (_) {} }
+  renderVideoBar(false);
+  if (nearChanged) updatePeoplePanel();
+}
+setInterval(() => {
+  if (!S.inOffice || !S.wasm) return;
+  if (!document.hidden && performance.now() - lastFrameAt <= 700) return;
+  readScene();
+  syncSittingFromScene();
+  syncNearPeers();
+}, 500);
+
+let seatPromptActive = false;
 function updateZoneAndInteract(scene) {
   const badge = $("zone-badge");
   const zoneName = ZONE_NAMES[scene.zone] || "Office";
@@ -1030,8 +1164,21 @@ function updateZoneAndInteract(scene) {
   }
   const prompt = $("interact-prompt");
   const btn = $("interact-btn");
-  if (scene.interact && INTERACT_LABELS[scene.interact]) {
-    if (prompt.textContent !== INTERACT_LABELS[scene.interact]) prompt.textContent = INTERACT_LABELS[scene.interact];
+  // Seat prompt: near a free seat (or already seated). A real interactable
+  // keeps priority, except the meeting table (id 4), whose action is sitting
+  // itself, so the Sit/Stand prompt simply names that same action clearly.
+  const seatNear = scene.sitting || !!nearestFreeSeat(scene.x, scene.y, 1.3);
+  seatPromptActive = seatNear && (!scene.interact || scene.interact === 4);
+  let label = null;
+  if (seatPromptActive) {
+    label = scene.sitting
+      ? (isCoarsePointer() ? "Stand" : "Stand \u2014 X")
+      : (isCoarsePointer() ? "Sit" : "Sit \u2014 X");
+  } else if (scene.interact && INTERACT_LABELS[scene.interact]) {
+    label = INTERACT_LABELS[scene.interact];
+  }
+  if (label) {
+    if (prompt.textContent !== label) prompt.textContent = label;
     prompt.hidden = false;
     btn.classList.add("ready");
   } else {
@@ -1100,6 +1247,26 @@ function updateLabels(scene) {
 }
 
 // ---------- video bar ----------
+// Honest per-peer AV state for the tile label: connecting / connected /
+// camera-off (audio connected, no live video) / failed. Sources, in order of
+// freshness: rtc.states(), the onState map, and the quality sample.
+function peerAvStatus(id, stream) {
+  let live = null;
+  try { live = rtc.states?.()?.[id] || null; } catch (_) {}
+  const q = S.qualityByPeer.get(id);
+  // Live pc state wins; the onState map / last quality sample only fill in
+  // when there is no peer entry (e.g. between close and recreation).
+  const states = (live
+    ? [live.ice, live.connection]
+    : [S.rtcStateByPeer.get(id), q?.ice, q?.connection]).filter(Boolean);
+  if (states.includes("failed")) return "failed";
+  const connected = states.some((v) => v === "connected" || v === "completed");
+  if (!connected) return "connecting";
+  const hasVideo = !!stream?.getVideoTracks().some(
+    (t) => t.readyState === "live" && t.enabled && !t.muted);
+  const hasAudio = !!stream?.getAudioTracks().some((t) => t.readyState === "live");
+  return !hasVideo && hasAudio ? "camera-off" : "connected";
+}
 let videoBarKey = "";
 function renderVideoBar(force) {
   const bar = $("video-bar");
@@ -1111,8 +1278,11 @@ function renderVideoBar(force) {
     near.map((p) => {
       const s = S.remoteStreams.get(p.id);
       const q = S.qualityByPeer.get(p.id);
+      const av = peerAvStatus(p.id, s);
+      const score = (av === "connected" || av === "camera-off") && q
+        ? Math.round(q.score ?? 0) : "-";
       return (s ? s.getTracks().map((t) => t.kind + (t.muted ? "m" : "")).join("+") : "-")
-        + ":" + (q ? Math.round(q.score ?? 0) : "-");
+        + ":" + av + ":" + score;
     }).join(","),
   ].join("|");
   if (!force && key === videoBarKey) return;
@@ -1130,8 +1300,7 @@ function renderVideoBar(force) {
     tile.className = "tile" + (isMe ? " me" : "") + (peerId != null && peerId === S.spotlightId ? " spotlight" : "");
     tile.dataset.key = tileKey;
     tile.title = isMe ? name : `${name} - click to spotlight`;
-    const videoTrack = stream?.getVideoTracks().find((t) => t.readyState === "live" && t.enabled && !t.muted)
-      || stream?.getVideoTracks().find((t) => t.readyState === "live" && t.enabled);
+    const videoTrack = stream?.getVideoTracks().find((t) => t.readyState === "live" && t.enabled && !t.muted);
     if (videoTrack) {
       let v = oldVideos.get(tileKey);
       if (!v) { v = document.createElement("video"); v.autoplay = true; v.playsInline = true; }
@@ -1153,12 +1322,39 @@ function renderVideoBar(force) {
     micEl.className = "tile-mic";
     micEl.textContent = micOn ? "\u{1F399}" : "\u{1F507}";
     tile.append(nameEl, micEl);
-    const q = peerId != null ? S.qualityByPeer.get(peerId) : null;
-    if (q && typeof q.score === "number") {
-      const qEl = document.createElement("span");
-      qEl.className = "tile-quality";
-      qEl.textContent = `${Math.round(q.score)}%`;
-      tile.appendChild(qEl);
+    if (!isMe && peerId != null) {
+      const av = peerAvStatus(peerId, stream);
+      const statusEl = document.createElement("span");
+      statusEl.className = `tile-status is-${av}`;
+      if (av === "failed") {
+        statusEl.append(document.createTextNode("Connection failed \u2014 "));
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "tile-retry";
+        retry.textContent = "Retry";
+        retry.setAttribute("aria-label", `Retry connection with ${name}`);
+        retry.addEventListener("click", (e) => {
+          e.stopPropagation();
+          let result = null;
+          try { result = rtc.reconnectPeer?.(peerId); } catch (_) {}
+          if (result == null) syncNearPeers(true);
+          if (result !== "cooldown") S.rtcStateByPeer.set(peerId, "checking");
+          renderVideoBar(true);
+        });
+        statusEl.appendChild(retry);
+      } else {
+        statusEl.textContent = av === "connected" ? "Connected"
+          : av === "camera-off" ? "Camera off" : "Connecting\u2026";
+      }
+      tile.appendChild(statusEl);
+      const q = S.qualityByPeer.get(peerId);
+      if ((av === "connected" || av === "camera-off") && q && typeof q.score === "number") {
+        const qEl = document.createElement("span");
+        qEl.className = `tile-quality q-${q.level || "fair"}`;
+        qEl.textContent = `${Math.round(q.score)}%`;
+        qEl.title = `Connection quality ${Math.round(q.score)}%`;
+        tile.appendChild(qEl);
+      }
     }
     if (!isMe && peerId != null) {
       tile.addEventListener("click", () => {
@@ -1305,13 +1501,26 @@ function doEmote(kind) {
   showBubble("me", kind === 1 ? "\u{1F483}" : "\u{1F44B}", true);
 }
 function toggleSit() {
-  if (!S.wasm || typeof S.wasm.office_sit !== "function") { toast("No seat nearby."); return; }
-  const next = S.sitting ? 0 : 1;
-  S.wasm.office_sit(S.handle, next);
+  if (!S.wasm || typeof S.wasm.office_sit !== "function") {
+    toast("No seat nearby \u2014 stand next to a chair.");
+    return false;
+  }
+  const wasSitting = !!S.sitting;
+  const sitCode = S.wasm.office_sit(S.handle, wasSitting ? 0 : 1);
   readScene();
-  try { net.sit?.(!!S.sitting); } catch (_) {}
-  $("sit-btn").classList.toggle("on", !!S.sitting);
-  toast(S.sitting ? "Seated. Move or press X to stand." : "Standing.");
+  syncSittingFromScene();
+  if (!wasSitting && !S.sitting) {
+    toast(sitCode === 2
+      ? "That seat is taken \u2014 try another chair."
+      : "No seat nearby \u2014 stand next to a chair.");
+    return false;
+  }
+  if (S.sitting) {
+    toast(isCoarsePointer() ? "Seated. Move or tap Stand to stand." : "Seated. Move or press X to stand.");
+  } else {
+    toast("Standing.");
+  }
+  return !!S.sitting;
 }
 function toggleRoomLock() {
   const zone = S.scene?.zone;
@@ -1329,7 +1538,16 @@ function toggleRoomLock() {
 // ---------- interact ----------
 function doInteract() {
   const id = S.scene?.interact | 0;
-  if (!id) return;
+  if (!id || id === 4) {
+    // Sitting: meeting table (id 4) or the seat prompt (E / prompt tap).
+    if (id === 4 || seatPromptActive || S.sitting
+      || (S.scene && nearestFreeSeat(S.scene.x, S.scene.y, 1.3))) {
+      if (id) busEmit("interact", id);
+      const seated = toggleSit();
+      if (id === 4 && seated) toast("At the meeting table; nearby teammates can hear you.");
+    }
+    return;
+  }
   busEmit("interact", id);
   if (id === 1) {
     if (!S.modules.collab) { openModal("board-modal"); redrawBoard(); }
@@ -1339,9 +1557,6 @@ function doInteract() {
     doReact("\u2615");
     toast("Coffee is ready. Enjoy!");
     sendChatText("Grabbed a coffee - anyone want one?", "near");
-  } else if (id === 4) {
-    toggleSit();
-    toast("At the meeting table; nearby teammates can hear you.");
   } else if (id === 5) {
     toast("The lobby TV is showing office news.");
   }
@@ -1573,6 +1788,16 @@ function setupUi() {
   document.addEventListener("pointerdown", (e) => {
     if (!e.target.closest(".ctl-wrap")) { $("status-menu").hidden = true; $("react-menu").hidden = true; }
   });
+  let lastResumeAudioAt = 0;
+  const resumeAudioOnGesture = () => {
+    if (!S.inOffice) return;
+    const now = performance.now();
+    if (now - lastResumeAudioAt < 750) return;
+    lastResumeAudioAt = now;
+    try { rtc.resumeAudio?.(); } catch (_) {}
+  };
+  window.addEventListener("pointerdown", resumeAudioOnGesture, { passive: true });
+  window.addEventListener("keydown", resumeAudioOnGesture);
   $("interact-prompt").addEventListener("click", doInteract);
   $("interact-btn").addEventListener("click", doInteract);
   $("sit-btn").addEventListener("click", toggleSit);
@@ -1601,6 +1826,7 @@ window.__office = {
   chatLog: () => S.chat.map((m) => ({ ...m })),
   sendChat: (text, scope = "all") => sendChatText(text, scope),
   teleport: (x, y) => {
+    S.pendingSit = null;
     if (S.wasm && typeof S.wasm.office_teleport === "function") {
       S.wasm.office_teleport(S.handle, x, y);
       readScene();
@@ -1634,6 +1860,8 @@ window.__office = {
 
 // ---------- boot ----------
 buildLogin();
+// Entry UX must run on the login screen, before joining.
+import("./modules/ux-entry.js").then((m) => { try { S.modules.uxEntry = m.init(ctx) || true; } catch (_) {} }).catch(() => {});
 setupUi();
 updateMediaButtons();
 renderChat();

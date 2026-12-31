@@ -5,11 +5,13 @@
 // (same-channel syncs in the queue coalesce). Real ping is measured from the server pong.
 
 const QUEUE_MAX = 200;
+const SIGNAL_QUEUE_MAX = 32; // queued description/bye signals while disconnected
+const SIGNAL_QUEUE_TTL_MS = 30000; // older than this a queued description is useless
 const PING_INTERVAL_MS = 4000;   // real ping + keepalive
 const PONG_TIMEOUT_MS = 15000;   // no pong means a half-open connection; reconnect
 const QUANT = 64;                // coordinate quantization: 1/64-tile steps
 const ROOM_RE = /^[a-z0-9-]{3,24}$/;
-const SYNC_CHANNELS = new Set(["tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks"]);
+const SYNC_CHANNELS = new Set(["tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks", "ux-ping", "ux-focus", "ux-typing", "ux-wave", "ux-beacon"]);
 
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const quantize = (v) => Math.round(v * QUANT) / QUANT;
@@ -63,7 +65,8 @@ export class NetClient {
     this.myId = null;
     this.joinPayload = null; // {name, avatar, look?, title?}
     this.handlers = new Map();
-    this.queue = []; // messages waiting for a connection (except move/signal/voice/ping)
+    this.queue = []; // messages waiting for a connection (except move/voice/ping)
+    this.signalQueue = []; // description/bye signals waiting for a connection (bounded, coalesced)
     this.lastMoveSent = null;
     this.lastMoveAt = 0;
     this.pendingMove = null;
@@ -101,7 +104,8 @@ export class NetClient {
   get queueLength() { return this.queue.length; }
   getStats() {
     return { ...this.stats, latencyMs: this.latencyMs, latencyAvgMs: this.latencyAvgMs,
-             peers: this.peerCount, queue: this.queue.length, room: this.room, state: this.state };
+             peers: this.peerCount, queue: this.queue.length,
+             signalQueue: this.signalQueue.length, room: this.room, state: this.state };
   }
 
   // connect(name, avatar, {look, title, room}) — the v1 signature also works.
@@ -130,6 +134,7 @@ export class NetClient {
     if (room === this.room && this.ws) return true;
     this.room = room;
     this.url = this.baseUrl ? resolveWsUrlWith(this.baseUrl, room, true) : resolveWsUrl(room);
+    this.signalQueue.length = 0; // peer ids belong to the old room
     this.peerIds.clear();
     this.myId = null;
     if (reconnect && this.joinPayload && !this.manualClose) {
@@ -182,6 +187,10 @@ export class NetClient {
         this.myId = msg.id;
         if (msg.room) this.room = msg.room;
         this.peerIds = new Set((msg.peers || []).map((p) => p.id).filter((id) => id && id !== msg.id));
+        // Joined (possibly with a fresh id after reconnect): now the queued
+        // description/bye signals can go out; before welcome the server
+        // would reject them as "not joined".
+        this.flushSignalQueue();
       } else if (msg.t === "join" && msg.peer?.id) this.peerIds.add(msg.peer.id);
       else if (msg.t === "leave" && msg.id) this.peerIds.delete(msg.id);
       this.emit(msg.t, msg);
@@ -216,6 +225,7 @@ export class NetClient {
     if (this.moveTimer) { clearTimeout(this.moveTimer); this.moveTimer = null; }
     this.stopPing();
     this.queue.length = 0;
+    this.signalQueue.length = 0;
     this.pendingMove = null;
     if (this.ws) { try { this.ws.close(); } catch (_) {} this.ws = null; }
     this.state = "idle";
@@ -344,7 +354,41 @@ export class NetClient {
   }
   status(status) { this.lastStatus = status; return this.sendQueued({ t: "status", status }); }
   react(emoji) { return this.sendQueued({ t: "react", emoji }); }
-  signal(to, data) { return this.rawSend({ t: "signal", to, data }); } // stale signals are useless; not queued
+  /**
+   * WebRTC signaling. ICE candidates are momentary and never queued, but a
+   * description (offer/answer) or bye lost to a socket drop kills the peer
+   * silently (negotiationneeded does not refire), so those are queued while
+   * disconnected — bounded, coalesced per peer, and flushed after the next
+   * welcome. Returns true if sent now, false if queued/dropped.
+   */
+  signal(to, data) {
+    const msg = { t: "signal", to, data };
+    if (this.rawSend(msg)) return true;
+    const important = !!(data && (data.description || data.bye));
+    if (!important) return false;
+    if (data.bye) {
+      // A bye supersedes any queued description for the same peer.
+      this.signalQueue = this.signalQueue.filter((m) => m.to !== to);
+    } else {
+      // Only the newest description per peer matters.
+      const i = this.signalQueue.findIndex((m) => m.to === to && m.data?.description);
+      if (i >= 0) this.signalQueue.splice(i, 1);
+    }
+    if (this.signalQueue.length >= SIGNAL_QUEUE_MAX) this.signalQueue.shift();
+    this.signalQueue.push({ ...msg, _queuedAt: Date.now() });
+    return false;
+  }
+
+  flushSignalQueue() {
+    if (!this.signalQueue.length) return;
+    const queued = this.signalQueue.splice(0);
+    const now = Date.now();
+    for (const msg of queued) {
+      if (now - (msg._queuedAt || 0) > SIGNAL_QUEUE_TTL_MS) continue; // stale
+      const { _queuedAt, ...clean } = msg;
+      this.rawSend(clean);
+    }
+  }
   board(stroke) { return this.sendQueued({ t: "board", stroke }); }
   note(text) { return this.sendQueued({ t: "note", text }); }
 
