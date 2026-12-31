@@ -78,10 +78,107 @@ const CSS = `
 .ux-feedback-dialog-actions .ux-feedback-btn{padding:10px 16px}
 .ux-feedback-btn:focus-visible,.ux-feedback-toast-action:focus-visible,.ux-feedback-toast-close:focus-visible,.ux-feedback-error-close:focus-visible{outline:3px solid rgba(42,157,143,.65);outline-offset:2px}
 @media (max-width:760px){
-  .ux-feedback-toasts{bottom:calc(176px + env(safe-area-inset-bottom))}
-  .ux-feedback-errors{inset-inline:8px;width:auto;top:calc(52px + env(safe-area-inset-top))}
-  .ux-feedback-skel-tile{width:104px;height:76px}
-  .ux-feedback-toast{flex-wrap:wrap}
+  /* Toasts: small, top corner, temporary. Never centred over the avatar,
+     never over the joystick (bottom-left) or the bottom control bar. */
+  /* body prefix: outranks generic small-screen repositioning in other
+     module sheets; right offset keeps the dock rail reachable */
+  body .ux-feedback-toasts{
+    left:auto;right:calc(68px + env(safe-area-inset-right));transform:none;
+    top:calc(56px + env(safe-area-inset-top));bottom:auto;
+    width:min(64vw,268px);align-items:stretch;gap:6px;
+    max-height:none;overflow:visible;justify-content:flex-start;
+  }
+  body .ux-feedback-toast{
+    flex-wrap:wrap;padding:8px 8px 8px 12px;border-radius:14px;
+    font-size:13px;line-height:1.4;gap:7px;
+  }
+  .ux-feedback-toast-icon{width:20px;height:20px;font-size:11px}
+  .ux-feedback-toast-msg{
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .ux-feedback-toast-action{min-height:44px;padding:9px 14px}
+  .ux-feedback-toast-close{
+    width:44px;height:44px;margin:-8px -8px -8px 0;font-size:14px;
+  }
+  /* Error cards: compact, top corner, readable, big dismiss targets */
+  body .ux-feedback-errors{
+    top:calc(56px + env(safe-area-inset-top));
+    left:auto;right:calc(8px + env(safe-area-inset-right));
+    inset-inline:auto 8px;width:min(92vw,344px);gap:8px;
+  }
+  .ux-feedback-error{gap:9px;padding:11px 11px 10px;border-radius:16px}
+  .ux-feedback-error-icon{width:32px;height:32px;border-radius:10px;font-size:16px}
+  .ux-feedback-error-title{font-size:14.5px}
+  .ux-feedback-error-body{font-size:13px;line-height:1.45}
+  .ux-feedback-error-actions{margin-top:8px}
+  .ux-feedback-btn{min-height:44px;padding:9px 15px}
+  .ux-feedback-error-close{width:44px;height:44px;margin:-7px -7px 0 0;font-size:14px}
+  /* App #toast/#banner fallbacks (normally bridged into the queue above) */
+  #office #toast{
+    left:auto;right:calc(68px + env(safe-area-inset-right));transform:none;
+    top:calc(56px + env(safe-area-inset-top));bottom:auto;
+    max-width:min(64vw,268px);padding:9px 13px;border-radius:14px;
+    font-size:13px;text-align:left;
+  }
+  #office #banner{
+    left:8px;right:8px;transform:none;max-width:none;
+    top:calc(56px + env(safe-area-inset-top));
+    padding:9px 13px;font-size:13px;line-height:1.5;text-align:left;
+  }
+  /* Panels: bottom sheets anchored to the bottom edge, capped so the
+     centre of the screen stays visible; closed panels stay hidden. */
+  #office #people-panel{
+    top:auto;bottom:0;left:0;right:0;width:auto;z-index:48;
+    max-height:min(46vh,440px);max-height:min(46dvh,440px);
+    border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(20,40,32,.35);
+  }
+  #office #people-panel .panel-head{padding:14px 10px 4px 16px}
+  #office #people-list{padding:2px 8px calc(12px + env(safe-area-inset-bottom));overscroll-behavior:contain}
+  #office #people-list li{min-height:52px}
+  #office #people-list .p-actions button{width:44px;height:44px}
+  #office .module-panel{
+    top:auto;bottom:0;left:0;right:0;width:auto;max-width:none;z-index:48;
+    max-height:min(48vh,480px);max-height:min(48dvh,480px);
+    border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(20,40,32,.35);
+    padding:18px 16px calc(16px + env(safe-area-inset-bottom));
+    overscroll-behavior:contain;
+  }
+  #office .module-panel h2{padding-inline-end:54px}
+  #office .modal{align-items:end;padding:0}
+  #office .modal-card{
+    width:100%;max-height:min(76vh,640px);max-height:min(76dvh,640px);
+    border-radius:22px 22px 0 0;
+    padding-bottom:calc(18px + env(safe-area-inset-bottom));
+  }
+  #office .board-card{max-height:88dvh}
+  /* Every panel/modal close button: clear and at least 44px to tap */
+  #office .panel-close{
+    display:grid;place-items:center;width:48px;height:48px;min-width:48px;
+    font-size:17px;background:rgba(23,63,53,.16);color:var(--teal,#173f35);
+  }
+  /* Empty states + skeletons stay compact inside the sheets */
+  .ux-feedback-empty{padding:12px 12px;margin:6px;gap:4px}
+  .ux-feedback-empty-icon{font-size:20px}
+  .ux-feedback-empty-title{font-size:14px}
+  .ux-feedback-empty-body{font-size:12.5px;line-height:1.45}
+  .ux-feedback-skel-tile{width:76px;height:54px;border-radius:12px}
+  #video-bar .ux-feedback-skel-tile:nth-child(n+2){display:none}
+  /* Confirm dialog: bottom sheet with full-width tap targets */
+  .ux-feedback-overlay{align-items:flex-end;padding:0}
+  .ux-feedback-dialog{
+    width:100%;border-radius:22px 22px 0 0;
+    padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  }
+  .ux-feedback-dialog-actions{flex-wrap:nowrap}
+  .ux-feedback-dialog-actions .ux-feedback-btn{flex:1;min-height:48px;padding:11px 10px}
+}
+@media (max-width:760px) and (orientation:landscape){
+  #office #people-panel,#office .module-panel{
+    top:0;bottom:0;left:auto;right:0;width:min(340px,54vw);
+    max-height:none;border-radius:20px 0 0 20px;
+  }
+  #office .modal{align-items:center;padding:10px}
+  #office .modal-card{max-height:94dvh;border-radius:20px}
 }
 @media (prefers-reduced-motion:reduce){
   .ux-feedback-toast,.ux-feedback-error,.ux-feedback-overlay{animation:none}
@@ -160,6 +257,12 @@ export function init(ctx = {}) {
   // ============================================================
   const MAX_VISIBLE = 3;
   const MAX_QUEUED = 12;
+  // On a phone two stacked toasts already cover too much of the office;
+  // the rest wait in the queue instead of piling over the avatar.
+  const maxVisible = () => safe(
+    () => (window.matchMedia("(max-width: 760px)").matches ? 2 : MAX_VISIBLE),
+    MAX_VISIBLE,
+  );
   let toastSeq = 0;
   const visibleToasts = new Map(); // id -> record
   const queuedToasts = [];
@@ -177,6 +280,10 @@ export function init(ctx = {}) {
       .slice(0, 2)
       .map((a) => ({ label: String(a.label), onClick: a.onClick, keepOpen: !!a.keepOpen }));
     o.duration = Number(o.duration) > 0 ? Number(o.duration) : (o.actions.length ? 9000 : 4400);
+    // Phone toasts are temporary guests: plain ones leave sooner.
+    if (!o.actions.length && safe(() => window.matchMedia("(max-width: 760px)").matches, false)) {
+      o.duration = Math.min(o.duration, 3600);
+    }
     o.key = o.key ? String(o.key) : o.message;
     return o;
   }
@@ -194,7 +301,7 @@ export function init(ctx = {}) {
       }
     }
     const rec = { id: ++toastSeq, opts: o, count: 1, el: null, timer: null, remaining: o.duration, startedAt: 0 };
-    if (visibleToasts.size < MAX_VISIBLE) showToast(rec);
+    if (visibleToasts.size < maxVisible()) showToast(rec);
     else {
       queuedToasts.push(rec);
       while (queuedToasts.length > MAX_QUEUED) queuedToasts.shift();

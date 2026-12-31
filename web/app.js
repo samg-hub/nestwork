@@ -47,7 +47,7 @@ const savedLook = loadLook();
 const S = {
   name: "", avatar: 0, myId: null, status: 0,
   look: savedLook.look, title: savedLook.title || "",
-  room: (params.get("room") || "main").toLowerCase(),
+  room: "main", // one shared room for everyone; legacy ?room= links land here too
   joined: false, inOffice: false,
   wasm: null, handle: null, renderer: null,
   objects: [], zones: [], scene: null,
@@ -166,6 +166,7 @@ async function loadModules() {
     ["uxNav", "./modules/ux-nav.js", "init"],
     ["uxChat", "./modules/ux-chat.js", "init"],
     ["uxAv", "./modules/ux-av.js", "init"],
+    ["spotlightZoom", "./modules/spotlight-zoom.js", "init"],
     ["uxCollab", "./modules/ux-collab.js", "init"],
     ["uxMobile", "./modules/ux-mobile.js", "init"],
     ["uxA11y", "./modules/ux-a11y.js", "init"],
@@ -300,31 +301,11 @@ function buildLogin() {
   const savedName = localStorage.getItem("hamneshin-name") || "";
   if (savedName) $("name-input").value = savedName;
   if (S.title) $("title-input").value = S.title;
-  if (S.room && S.room !== "main") $("room-input").value = S.room;
-  const recent = $("recent-rooms");
-  for (const code of recentRooms()) {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = code;
-    b.addEventListener("click", () => { $("room-input").value = code; });
-    recent.appendChild(b);
-  }
-  $("create-room-btn").addEventListener("click", () => {
-    const words = ["nest", "oak", "pine", "wave", "moon", "fern", "cozy", "team"];
-    const code = `${words[Math.floor(Math.random() * words.length)]}-${Math.random().toString(36).slice(2, 7)}`;
-    $("room-input").value = code;
-    showLoginError("");
-    $("name-input").focus();
-  });
   $("login-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const name = $("name-input").value.trim().slice(0, 24);
     if (!name) { showLoginError("Please enter your name first."); $("name-input").focus(); return; }
-    const roomRaw = $("room-input").value.trim().toLowerCase();
-    if (roomRaw && !/^[a-z0-9-]{3,24}$/.test(roomRaw)) {
-      showLoginError("Office code must be 3-24 lowercase letters, numbers or dashes.");
-      return;
-    }
-    S.room = roomRaw || "main";
+    S.room = "main"; // everyone joins the one shared room
     S.title = $("title-input").value.trim().slice(0, 32);
     joinOffice(name, selectedAvatar);
   });
@@ -339,7 +320,6 @@ async function joinOffice(name, avatar) {
   S.name = name; S.avatar = avatar;
   localStorage.setItem("hamneshin-name", name);
   localStorage.setItem("hamneshin-avatar", String(avatar));
-  rememberRoom(S.room);
   showLoginError("");
   $("join-btn").disabled = true;
   $("join-btn").textContent = "Entering...";
@@ -354,8 +334,6 @@ async function joinOffice(name, avatar) {
   $("login").hidden = true;
   $("office").hidden = false;
   S.inOffice = true;
-  const roomBadge = $("room-badge");
-  if (S.room !== "main") { roomBadge.hidden = false; roomBadge.textContent = S.room; }
   S.renderer?.resize();
   startLoop();
   net.connect(name, avatar, { look: S.look, title: S.title, room: S.room });
@@ -1700,8 +1678,7 @@ function setupUi() {
   $("invite-btn").addEventListener("click", async () => {
     const url = new URL(location.href);
     url.searchParams.delete("auto"); url.searchParams.delete("name"); url.searchParams.delete("avatar");
-    if (S.room !== "main") url.searchParams.set("room", S.room);
-    else url.searchParams.delete("room");
+    url.searchParams.delete("room"); // invite always points at the one shared room
     try {
       await navigator.clipboard.writeText(url.toString());
       toast("Invite link copied. Anyone with it can join with just a name.");

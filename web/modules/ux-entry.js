@@ -4,6 +4,10 @@
 //   3. Inline validation hints for name and office code, before submit.
 //   4. Join progress steps (Connecting / Loading office / Ready) + skeleton.
 //   5. Dismissible first-visit quick-start cards, remembered per browser.
+//   6. Login scroll fix: the card is taller than a phone viewport, and
+//      flex centering (align-items:center) pushed its top above the scroll
+//      origin, so the title and name field were unreachable. Safe centering
+//      via margin:auto + dvh + safe-area padding keeps every part reachable.
 // Contract: export function init(ctx), self-contained, own CSS (ux-entry-),
 // English only, name-only login unchanged. init() runs once on the login
 // screen and again after joining, so it is idempotent. Every lookup is
@@ -107,6 +111,22 @@ const CSS = `
   .ux-entry-chip{flex-wrap:wrap}.ux-entry-rejoin{flex:1 1 auto}}
 @media (prefers-reduced-motion:reduce){.ux-entry-chip,.ux-entry-quick,.ux-entry-progress-card,
   .ux-entry-skel,.ux-entry-step[data-state="active"] i{animation:none}}
+/* 6. Login scroll fix (see header). Overrides style.css #login centering:
+   margin:auto centers the card only while it fits; once it is taller than
+   the viewport the auto margins collapse and the whole card scrolls. */
+#login{height:100vh;height:100dvh;align-items:flex-start;justify-content:flex-start;
+  overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;touch-action:pan-y;
+  padding:calc(16px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px))
+    calc(16px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px))}
+#login .login-card{margin:auto;max-width:100%}
+#login input,#login #join-btn{scroll-margin-block:20px}
+@media (max-width:560px){
+  #login .login-card{padding:24px 18px 20px;border-radius:24px}
+  #login .login-card h1{font-size:36px}
+  #login .login-sub{margin-bottom:14px}
+  .ux-entry-quick{margin-top:16px}
+}
 `;
 
 let booted = false;
@@ -372,7 +392,7 @@ function build(ctx) {
     const cards = [
       ["🚶", "Walk around", "Use WASD or the arrow keys, or click anywhere to walk there. Scroll to zoom."],
       ["🎙️", "Talk by proximity", "Step close to a teammate to hear them. Mic and camera stay off until you turn them on."],
-      ["🔑", "Bring your team", "Add an office code above for a private office, then share the invite link inside."],
+      ["🔑", "Bring your team", "Share the invite link inside and your team lands in this same office."],
     ];
     const section = document.createElement("section");
     section.className = "ux-entry-quick";

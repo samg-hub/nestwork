@@ -65,7 +65,7 @@ const OBJ_SPRITE = {
   5: [['meeting_table'], 0.60, 1.02], 6: [['whiteboard'], 1.35, 1.00],
   7: [['notice'], 1.20, 1.00], 8: [['coffee'], 0.95, 1.10],
   10: [['bookshelf'], 1.55, 1.02], 11: [['lamp'], 1.65, 1.15],
-  12: [['counter'], 1.00, 1.02], 13: [['tv'], 1.18, 1.00],
+  12: [['counter'], 1.00, 1.02],
   14: [['stool', 'stool2'], 0.42, 1.10], 15: [['partition'], 1.15, 1.02],
   17: [['tree', 'tree2', 'plant_large'], 1.70, 1.30],          // tree
   18: [['pond'], 0.0, 1.0],                                    // pond (flat)
@@ -150,30 +150,50 @@ export function createRenderer(canvas) {
   gl.useProgram(prog);
   const uRes = gl.getUniformLocation(prog, 'uRes');
 
-  function makeTexture(source, w, h) {
+  let softwareGPU = false;
+  try {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const rn = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+    softwareGPU = /swiftshader|llvmpipe|software/i.test(rn);
+  } catch (_) { /* assume hardware */ }
+  const anisoExt = softwareGPU ? null
+    : gl.getExtension('EXT_texture_filter_anisotropic');
+  function makeTexture(source, useMips) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    if (useMips && !softwareGPU) {
+      // Mipmaps + anisotropy: without them every minified sprite (zoomed
+      // out, or autoScale lowered the backing store) aliases and the
+      // whole scene shimmers / jumps colour while the camera moves.
+      // Skipped on software GPUs, where mipmap generation is very slow.
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      if (anisoExt) {
+        const maxAniso = gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
+        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT,
+          Math.min(4, maxAniso));
+      }
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return tex;
   }
-  // Upload the atlas at native resolution (2048) when the GPU allows it,
-  // no mipmaps: cheap upload/sampling on weak/software GPUs (mipmap gen
-  // took tens of seconds under SwiftShader).
+  // Upload the atlas at native resolution (2048) when the GPU allows it.
   const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024;
   const texSize = Math.min(atlas.canvas.width || 1024, maxTex, 2048);
   let texAtlas;
   if (texSize >= (atlas.canvas.width || 1024)) {
-    texAtlas = makeTexture(atlas.canvas);
+    texAtlas = makeTexture(atlas.canvas, true);
   } else {
     const texCanvas = document.createElement('canvas');
     texCanvas.width = texSize; texCanvas.height = texSize;
     texCanvas.getContext('2d').drawImage(atlas.canvas, 0, 0, texSize, texSize);
-    texAtlas = makeTexture(texCanvas);
+    texAtlas = makeTexture(texCanvas, true);
   }
 
   const vao = gl.createVertexArray();
@@ -195,7 +215,7 @@ export function createRenderer(canvas) {
   import('./avatar.js')
     .then((m) => { if (m && typeof m.buildAvatarCanvas === 'function') buildAvatarCanvas = m.buildAvatarCanvas; })
     .catch(() => { /* fallback to built-in models */ });
-  const AV_CELL_W = 128, AV_CELL_H = 160, AV_COLS = 8, AV_ROWS = 6;
+  const AV_CELL_W = 128, AV_CELL_H = 160, AV_COLS = 8, AV_ROWS = 8;
   const AV_CELLS = AV_COLS * AV_ROWS;
   let texAvatar = null, avScratch = null, avScratchCtx = null;
   const avCache = new Map(); // key -> {u0,v0,u1,v1,aspect}
@@ -211,7 +231,7 @@ export function createRenderer(canvas) {
     if (!buildAvatarCanvas || p.look == null) return null;
     const key = lookKey(p.look) + '|' + dir + '|' + frame + '|' + (sitting ? 1 : 0) + '|' + emote;
     let reg = avCache.get(key);
-    if (reg) return reg;
+    if (reg) { avCache.delete(key); avCache.set(key, reg); return reg; } // LRU touch
     let cv;
     try {
       const out = buildAvatarCanvas(p.look, dir, frame, sitting, emote);
@@ -226,8 +246,17 @@ export function createRenderer(canvas) {
       avScratch.width = AV_CELL_W; avScratch.height = AV_CELL_H;
       avScratchCtx = avScratch.getContext('2d');
     }
-    if (avNextCell >= AV_CELLS) { avCache.clear(); avNextCell = 0; } // rare: recycle
-    const cell = avNextCell++;
+    // Evict only the least-recently-used cell. Clearing the whole cache
+    // (the old behaviour) forced every visible avatar to be repainted
+    // and re-uploaded over the next frames: a hitch burst while moving.
+    let cell;
+    if (avNextCell < AV_CELLS) {
+      cell = avNextCell++;
+    } else {
+      const oldestKey = avCache.keys().next().value;
+      cell = avCache.get(oldestKey).cell;
+      avCache.delete(oldestKey);
+    }
     const cx = (cell % AV_COLS) * AV_CELL_W, cy = ((cell / AV_COLS) | 0) * AV_CELL_H;
     const s = Math.min(AV_CELL_W / cv.width, AV_CELL_H / cv.height);
     const dw = Math.max(2, Math.round(cv.width * s)), dh = Math.max(2, Math.round(cv.height * s));
@@ -240,7 +269,7 @@ export function createRenderer(canvas) {
     reg = {
       u0: (cx + dx + 0.5) / AW, v0: (cy + dy + 0.5) / AH,
       u1: (cx + dx + dw - 0.5) / AW, v1: (cy + dy + dh - 0.5) / AH,
-      aspect: dh / dw,
+      aspect: dh / dw, cell,
     };
     avCache.set(key, reg);
     return reg;
@@ -248,15 +277,11 @@ export function createRenderer(canvas) {
 
   // ---- state ----
   let cssW = 0, cssH = 0, dpr = 1;
-  let softwareGPU = false;
-  try {
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const rn = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
-    softwareGPU = /swiftshader|llvmpipe|software/i.test(rn);
-  } catch (_) { /* assume hardware */ }
   let quality = 2;               // 0 low, 1 balanced, 2 high
   let autoScale = softwareGPU ? 0.4 : 1; // adaptive resolution governor
   let slowFrames = 0, fastFrames = 0, lastDrawTs = 0, frameNo = 0;
+  let lastScaleChangeTs = 0, pendingScale = 0, pendingScaleSince = 0;
+  let pendingCssH = 0, pendingCssSince = 0;
   let camX = 12, camY = 38, scale = 48, camInit = false, lastTime = -1;
   let zoomTarget = 1, zoomCur = 1;
   let phaseTarget = 0, phaseVal = 0, phaseInit = false;
@@ -285,9 +310,21 @@ export function createRenderer(canvas) {
       : Math.min(cssW / 24, cssH / 15);
     return clamp(s, 26, 72) * zoomCur;
   }
-  function resize() {
+  function resize(force) {
     const w = canvas.clientWidth || canvas.parentElement?.clientWidth || window.innerWidth || 800;
     const h = canvas.clientHeight || canvas.parentElement?.clientHeight || window.innerHeight || 600;
+    // A small height-only change is almost always the mobile browser
+    // chrome (URL bar) showing/hiding while the user drags to move.
+    // Reallocating the backing store for each toggle makes the whole
+    // scene pop colour/scale mid-move, so keep the old size (the canvas
+    // stretches a few percent via CSS) until the height is stable.
+    // Width changes and large height changes (rotation, keyboard,
+    // split-screen) still apply immediately.
+    if (!force && cssW && w === cssW && h !== cssH && Math.abs(h - cssH) <= 140) {
+      if (h !== pendingCssH) { pendingCssH = h; pendingCssSince = performance.now(); }
+      return;
+    }
+    pendingCssH = 0;
     const dprCap = quality === 0 ? 0.9 : quality === 1 ? 1.4 : 1.9;
     dpr = Math.min(window.devicePixelRatio || 1, dprCap) * autoScale;
     cssW = w; cssH = h;
@@ -800,24 +837,62 @@ export function createRenderer(canvas) {
 
   function draw(view) {
     const nowTs = performance.now();
+    view = view || {};
+    // Adaptive-resolution governor. A backing-store resize visibly pops
+    // the whole scene's colour/sharpness, so it must be rare and never
+    // land mid-move if that can be helped:
+    //  - isolated hitches decay away instead of accumulating forever
+    //    (the old counter never reset on normal 60Hz frames, so any 12
+    //    hitches over a session stepped the resolution down);
+    //  - stepping down needs sustained overload, stepping up needs a
+    //    long run of on-time frames, with a cooldown between changes
+    //    (the old governor could step every 12 slow frames and bounce
+    //    back up after 300 fast ones: a resolution yo-yo while moving);
+    //  - a pending change is applied once the avatar stops moving, or
+    //    after 2.5s at the latest if overload persists.
     if (lastDrawTs) {
       const gap = nowTs - lastDrawTs;
       if (gap > 27 && gap < 400) {
         fastFrames = 0;
-        if (++slowFrames >= 12 && autoScale > 0.25) {
-          autoScale = Math.max(0.25, autoScale * 0.8); slowFrames = 0; resize();
+        slowFrames = Math.min(slowFrames + 1, 90);
+      } else if (gap <= 20) {
+        slowFrames = Math.max(0, slowFrames - 2);
+        fastFrames++;
+      } else if (gap < 400) {
+        slowFrames = Math.max(0, slowFrames - 1);
+        fastFrames = 0;
+      }
+      const scaleCap = softwareGPU ? 0.62 : 1;
+      if (!pendingScale && nowTs - lastScaleChangeTs > 4000) {
+        if (slowFrames >= 45 && autoScale > 0.35) {
+          pendingScale = Math.max(0.35, autoScale * 0.85);
+          pendingScaleSince = nowTs;
+        } else if (fastFrames >= 1200 && autoScale < scaleCap &&
+                   nowTs - lastScaleChangeTs > 8000) {
+          pendingScale = Math.min(scaleCap, autoScale * 1.06);
+          pendingScaleSince = nowTs;
         }
-      } else if (gap <= 13.5) {
-        slowFrames = 0;
-        if (++fastFrames >= 300 && autoScale < (softwareGPU ? 0.62 : 1)) {
-          autoScale = Math.min(softwareGPU ? 0.62 : 1, autoScale * 1.1);
-          fastFrames = 0; resize();
+      }
+      if (pendingScale) {
+        const moving = !!(view.me && view.me.moving);
+        if (!moving || nowTs - pendingScaleSince > 2500) {
+          autoScale = pendingScale;
+          pendingScale = 0;
+          slowFrames = 0; fastFrames = 0;
+          lastScaleChangeTs = nowTs;
+          resize(true);
         }
+      }
+      // Apply a deferred URL-bar height once it is stable and the
+      // avatar has stopped (or after 1.5s regardless, so a genuinely
+      // resized window is not left stretched).
+      if (pendingCssH && nowTs - pendingCssSince > 300 &&
+          (!(view.me && view.me.moving) || nowTs - pendingCssSince > 1500)) {
+        resize(true);
       }
     }
     lastDrawTs = nowTs;
     if (destroyed) return;
-    view = view || {};
     const objects = Array.isArray(view.objects) ? view.objects : [];
     const zones = Array.isArray(view.zones) ? view.zones : [];
     const peers = Array.isArray(view.peers) ? view.peers : [];
@@ -825,7 +900,7 @@ export function createRenderer(canvas) {
     const time = isFinite(view.time) ? view.time : 0;
     frameNo++;
     const q = view.quality == null ? 2 : clamp(view.quality | 0, 0, 2);
-    if (q !== quality) { quality = q; resize(); }
+    if (q !== quality) { quality = q; resize(true); }
     else if (frameNo % 20 === 0) resize(); // layout reads are not free
     const qMul = quality === 0 ? 0.35 : quality === 1 ? 0.7 : 1.15;
 
@@ -1021,7 +1096,16 @@ export function createRenderer(canvas) {
     for (const o of objects) {
       if (!FLAT_TYPES[o.type] || !inView(o.x, o.y, o.w, o.h, 1)) continue;
       if (o.type === 9) {
-        const reg = hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5 ? U('rug2') : U('rug');
+        // Per-room rug identity: pick the rug sprite by the zone under
+        // the rug centre so each room reads differently at a glance.
+        const cx = clamp(Math.floor(o.x + o.w / 2), 0, MAP_W - 1);
+        const cy = clamp(Math.floor(o.y + o.h / 2), 0, MAP_H - 1);
+        const zid = zoneGrid[cy * MAP_W + cx];
+        const rugName = { 0: 'rug_lobby', 1: 'rug_meeting', 2: 'rug_cafe',
+          3: 'rug_focus', 4: 'rug_focus', 6: 'rug_cafe', 8: 'rug_library',
+          9: 'rug_game', 11: 'rug_studio', 12: 'rug_focus', 13: 'rug_lounge' }[zid]
+          || (hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5 ? 'rug2' : 'rug');
+        const reg = U(rugName) || U('rug');
         quadW(o.x - 0.04, o.y + 0.05, o.w + 0.08, o.h, ROUNDED, 0.08, 0.05, 0.04, 0.28);
         quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.97);
       } else if (o.type === 16) {

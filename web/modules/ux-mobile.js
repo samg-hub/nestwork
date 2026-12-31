@@ -31,7 +31,26 @@ const CSS = `
     min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:var(--coral,#ef6461);
     color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center}
   #dock.ux-mobile-collapsed .dock-btn{display:none}
-  #dock{inset-inline-end:calc(10px + env(safe-area-inset-right));max-width:calc(100vw - 20px)}
+  /* Dock rail: fills the right edge between topbar and bottom controls and
+     scrolls by touch, so every tool is reachable and none slides under
+     #controls or off-screen. Visible thin scrollbar = scroll affordance. */
+  #dock{top:calc(54px + env(safe-area-inset-top));
+    bottom:calc(90px + env(safe-area-inset-bottom));
+    inset-inline-end:calc(8px + env(safe-area-inset-right));inset-inline-start:auto;
+    width:52px;max-width:52px;max-height:none;height:auto;z-index:24;
+    align-items:center;gap:6px;padding:4px 2px;border-radius:18px;
+    background:rgba(23,63,53,.32);box-shadow:inset 0 0 0 1px rgba(255,250,240,.25);
+    overflow-y:auto;overflow-x:hidden;touch-action:pan-y;
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+    scrollbar-width:thin;scrollbar-color:rgba(255,250,240,.75) transparent;
+    scroll-padding-top:50px}
+  #dock::-webkit-scrollbar{width:4px;display:block}
+  #dock::-webkit-scrollbar-thumb{background:rgba(255,250,240,.75);border-radius:999px}
+  #dock::-webkit-scrollbar-track{background:transparent}
+  #dock.ux-mobile-collapsed{bottom:auto}
+  #dock .dock-btn,#dock .ux-mobile-dock-toggle{width:42px;height:42px;flex:none;font-size:18px}
+  #dock .ux-mobile-dock-toggle{position:sticky;top:0;z-index:2}
+  #dock .dock-label{display:none}
   /* 27: joystick dead-zone ring + engaged glow */
   #joystick{left:calc(16px + env(safe-area-inset-left))}
   .ux-mobile-joy-ring{display:block;position:absolute;left:50%;top:50%;
@@ -63,7 +82,60 @@ const CSS = `
     inset-inline-end:calc(8px + env(safe-area-inset-right));width:auto}
   #minimap{left:calc(10px + env(safe-area-inset-left))}
   #toast{max-width:calc(100vw - 32px)}
-  .module-panel{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px)}
+  .module-panel{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px);
+    max-height:calc(100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  /* Compact topbar: no overlapping pills/icons on narrow screens */
+  #topbar{gap:6px}
+  .top-start,.top-end{gap:5px;min-width:0}
+  .logo{font-size:14px;padding:4px 10px;white-space:nowrap}
+  #zone-badge,#room-badge{display:none}
+  .icon-btn{width:34px;height:34px;font-size:15px;flex:none}
+  /* Video tiles: small column on the left edge, never centre/joystick */
+  #video-bar{left:calc(8px + env(safe-area-inset-left));right:auto;transform:none;
+    top:calc(54px + env(safe-area-inset-top));width:80px;max-width:80px;
+    flex-direction:column;gap:6px;padding:2px;overflow-y:auto;overflow-x:hidden;
+    max-height:calc(100dvh - 420px);touch-action:pan-y;overscroll-behavior:contain;
+    scrollbar-width:none}
+  #video-bar::-webkit-scrollbar{display:none}
+  #video-bar .tile{width:76px;height:54px;border-radius:12px;flex:none}
+  #video-bar .tile.spotlight{width:118px;height:84px}
+  #video-bar .tile .tile-ph canvas{width:34px;height:34px}
+  #video-bar .tile .tile-name{font-size:10px;padding:1px 6px;bottom:4px;inset-inline-start:4px;
+    max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #video-bar .tile .tile-mic{width:20px;height:20px;font-size:10px;top:4px;inset-inline-end:4px}
+  #video-bar .tile .tile-status{font-size:9px;padding:2px 6px;top:4px;inset-inline-start:4px}
+  #video-bar .tile .tile-quality{display:none}
+  body .ux-feedback-skel-tile{width:76px;height:54px;border-radius:12px;flex:none}
+  /* Hearing roster: compact card beside the video column */
+  body .ux-av-roster{top:calc(54px + env(safe-area-inset-top));
+    inset-inline-start:calc(96px + env(safe-area-inset-left));
+    width:152px;max-width:calc(100vw - 168px);padding:6px 8px;border-radius:13px}
+  body .ux-av-roster-empty{display:none}
+  body .ux-av-roster-list{max-height:92px;overflow-y:auto}
+  body .ux-nav-crumbs{display:none}
+  body .ux-nav-cam{max-width:calc(100vw - 76px)}
+  body .ux-nav-cam button{padding:4px 7px;font-size:11.5px}
+  body .ux-nav-zoom-pct{min-width:40px}
+  /* Minimap above the joystick, clear of the video column */
+  #minimap{left:calc(8px + env(safe-area-inset-left));right:auto;top:auto;
+    bottom:calc(214px + env(safe-area-inset-bottom));width:96px;height:64px}
+  #joystick{width:112px;height:112px;bottom:calc(92px + env(safe-area-inset-bottom))}
+  /* Interact + AV tools sit left of the dock rail, above the controls */
+  #interact-btn{right:calc(68px + env(safe-area-inset-right));
+    bottom:calc(96px + env(safe-area-inset-bottom));width:56px;height:56px;font-size:24px}
+  body .ux-av-toolbar{inset-inline-end:calc(68px + env(safe-area-inset-right));
+    bottom:calc(164px + env(safe-area-inset-bottom));width:46px;padding:5px;gap:3px}
+  body .ux-av-tool{justify-content:center;padding:9px 4px}
+  body .ux-av-tool span,body .ux-av-tool kbd{display:none}
+  #interact-prompt{bottom:calc(92px + env(safe-area-inset-bottom));
+    max-width:calc(100vw - 150px);white-space:normal;text-align:center}
+  /* Notifications (#toast/#banner/toast+error stacks) are positioned by
+     ux-feedback on small screens: small, top corner, clear of this dock. */
+  /* Bottom controls fit without sideways scrolling on 360px screens */
+  #controls{gap:1px;padding:5px}
+  .ctl-btn{min-width:44px;padding:5px 3px 3px}
+  .ctl-btn .ctl-icon{font-size:17px;height:21px}
+  .ctl-label{font-size:9.5px}
 }
 @media ${MQ_LANDSCAPE}{
   /* 29: compact landscape, notch and home bar clear of the controls */
@@ -71,15 +143,18 @@ const CSS = `
   .logo{font-size:15px;padding:4px 12px}
   #zone-badge,#search-btn,#room-badge{display:none}
   .icon-btn{width:36px;height:36px;font-size:16px}
-  #video-bar{top:calc(46px + env(safe-area-inset-top));
-    max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 190px)}
-  .tile{width:96px;height:64px}
-  #dock{top:calc(48px + env(safe-area-inset-top));bottom:auto;
-    inset-inline-end:calc(8px + env(safe-area-inset-right));
-    max-height:calc(100dvh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    overflow-y:auto;scrollbar-width:none;padding:2px}
-  #dock::-webkit-scrollbar{display:none}
-  .dock-btn,.ux-mobile-dock-toggle{width:37px;height:37px;font-size:16px;flex:none}
+  #video-bar{top:calc(46px + env(safe-area-inset-top));width:76px;max-width:76px;
+    max-height:calc(100dvh - 150px)}
+  #video-bar .tile{width:72px;height:50px}
+  #video-bar .tile.spotlight{width:104px;height:72px}
+  body .ux-av-roster{top:calc(46px + env(safe-area-inset-top));width:150px}
+  body .ux-av-roster-body{display:none}
+  #dock{top:calc(46px + env(safe-area-inset-top));
+    bottom:calc(76px + env(safe-area-inset-bottom));
+    inset-inline-end:calc(8px + env(safe-area-inset-right));width:48px;max-width:48px;
+    max-height:none;padding:3px 2px;gap:5px;scroll-padding-top:44px}
+  #dock.ux-mobile-collapsed{bottom:auto}
+  #dock .dock-btn,#dock .ux-mobile-dock-toggle{width:38px;height:38px;font-size:16px;flex:none}
   .module-panel{top:calc(46px + env(safe-area-inset-top));
     inset-inline-end:calc(56px + env(safe-area-inset-right));inset-inline-start:auto;
     width:min(360px,52vw);max-height:calc(100dvh - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
@@ -92,17 +167,20 @@ const CSS = `
   #chat-panel.open{transform:none;opacity:1;pointer-events:auto}
   #chat-panel .only-mobile{display:block}
   #chat-btn.only-mobile-flex{display:flex!important}
-  #minimap{width:104px;height:70px;top:calc(46px + env(safe-area-inset-top));bottom:auto;opacity:.94}
+  #minimap{width:96px;height:60px;left:calc(92px + env(safe-area-inset-left));
+    top:calc(88px + env(safe-area-inset-top));bottom:auto;opacity:.94}
   #joystick{width:96px;height:96px;left:calc(14px + env(safe-area-inset-left));
-    bottom:calc(78px + env(safe-area-inset-bottom))}
-  #interact-btn{width:56px;height:56px;right:calc(16px + env(safe-area-inset-right));
-    bottom:calc(84px + env(safe-area-inset-bottom))}
-  #interact-prompt{bottom:calc(150px + env(safe-area-inset-bottom));font-size:13px;padding:7px 14px}
+    bottom:calc(76px + env(safe-area-inset-bottom))}
+  #interact-btn{width:52px;height:52px;
+    right:calc(64px + env(safe-area-inset-right));
+    bottom:calc(80px + env(safe-area-inset-bottom))}
+  body .ux-av-toolbar{inset-inline-end:calc(64px + env(safe-area-inset-right));
+    bottom:calc(142px + env(safe-area-inset-bottom))}
+  #interact-prompt{bottom:calc(80px + env(safe-area-inset-bottom));font-size:13px;padding:7px 14px}
   #controls{bottom:calc(8px + env(safe-area-inset-bottom));gap:1px;padding:5px}
   .ctl-btn{min-width:47px;padding:5px 4px 3px}
   .ctl-btn .ctl-icon{font-size:17px;height:20px}
   .ctl-label{font-size:9.5px}
-  #toast{bottom:calc(140px + env(safe-area-inset-bottom))}
 }
 `;
 

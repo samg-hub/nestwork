@@ -46,86 +46,49 @@ function woodFloor(c, w, h, base, dark, seed, plankH = 64) {
     const off = ((y / plankH) % 2) * w / 2;
     for (let x = -w / 2; x < w; x += w / 2) {
       const px = x + off;
-      c.fillStyle = shade(base, 0.94 + R() * 0.12);
+      c.fillStyle = shade(base, 0.97 + R() * 0.06);
       c.fillRect(px, y, w / 2, plankH);
-      // grain
-      c.strokeStyle = 'rgba(120,72,32,0.10)'; c.lineWidth = 2;
-      for (let i = 0; i < 4; i++) {
-        const gy = y + 8 + R() * (plankH - 16);
-        c.beginPath(); c.moveTo(px + 4, gy);
-        c.bezierCurveTo(px + w / 6, gy + (R() - .5) * 7, px + w / 3, gy + (R() - .5) * 7, px + w / 2 - 4, gy);
-        c.stroke();
-      }
-      c.fillStyle = 'rgba(90,52,24,0.35)'; c.fillRect(px, y, 3, plankH);
-      if (R() < 0.55) { // wood knot
-        const kx = px + 26 + R() * (w / 2 - 52), ky = y + plankH * (0.3 + R() * 0.4);
-        ell(c, kx, ky, 9, 6); c.fillStyle = 'rgba(110,66,30,0.5)'; c.fill();
-        ell(c, kx, ky, 4.5, 3); c.fillStyle = 'rgba(80,46,20,0.65)'; c.fill();
-      }
+      // one faint grain line per plank: calm, low-texture floor
+      c.strokeStyle = 'rgba(120,72,32,0.07)'; c.lineWidth = 2;
+      const gy = y + plankH * (0.35 + R() * 0.3);
+      c.beginPath(); c.moveTo(px + 6, gy);
+      c.bezierCurveTo(px + w / 6, gy + (R() - .5) * 5, px + w / 3, gy + (R() - .5) * 5, px + w / 2 - 6, gy);
+      c.stroke();
+      c.fillStyle = 'rgba(90,52,24,0.22)'; c.fillRect(px, y, 2, plankH);
     }
     c.fillStyle = dark; c.fillRect(0, y, w, 3);
-    c.fillStyle = 'rgba(255,235,200,0.20)'; c.fillRect(0, y + 3, w, 2);
+    c.fillStyle = 'rgba(255,235,200,0.12)'; c.fillRect(0, y + 3, w, 2);
   }
 }
 function carpet(c, w, h, base, seed, seam = 'rgba(0,0,0,0.12)') {
   const R = rng(seed);
   c.fillStyle = base; c.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2600; i++) {
-    c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.10)';
+  for (let i = 0; i < 140; i++) {
+    c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
     c.fillRect(R() * w, R() * h, 3, 3);
   }
-  // subtle woven diamonds
-  c.strokeStyle = 'rgba(255,255,255,0.05)'; c.lineWidth = 5;
-  for (let x = -h; x < w + h; x += 64) { line(c, x, 0, x + h, h); line(c, x + h, 0, x, h); }
-  c.strokeStyle = seam; c.lineWidth = 3; c.strokeRect(1, 1, w - 2, h - 2);
-  // woven dot motif at diamond crossings
-  c.fillStyle = 'rgba(255,240,210,0.13)';
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-    circ(c, w * (0.25 + i * 0.25), h * (0.25 + j * 0.25), 5); c.fill();
-  }
+  c.strokeStyle = seam; c.lineWidth = 2; c.strokeRect(1, 1, w - 2, h - 2);
 }
 function cafeTile(c, w, h) {
   const s = w / 2;
-  const cols = ['#f2dfc2', '#c96a45'];
+  const cols = ['#f4e7cd', '#d99a72'];
   for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
     c.fillStyle = cols[(i + j) % 2]; c.fillRect(i * s, j * s, s, s);
-    const R = rng(40 + i * 7 + j * 13);
-    for (let k = 0; k < 260; k++) {
-      c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.08)' : 'rgba(90,40,20,0.08)';
-      c.fillRect(i * s + R() * s, j * s + R() * s, 3, 3);
-    }
-    // inner diamond inlay
-    c.save(); c.translate(i * s + s / 2, j * s + s / 2); c.rotate(Math.PI / 4);
-    c.strokeStyle = (i + j) % 2 ? 'rgba(242,223,194,0.55)' : 'rgba(160,84,50,0.45)';
-    c.lineWidth = 5; c.strokeRect(-s * .26, -s * .26, s * .52, s * .52); c.restore();
+    c.fillStyle = 'rgba(255,250,235,0.10)';
+    c.fillRect(i * s, j * s, s, s * 0.18);
   }
-  c.strokeStyle = '#a98a68'; c.lineWidth = 5;
+  c.strokeStyle = 'rgba(169,138,104,0.55)'; c.lineWidth = 4;
   c.strokeRect(0, 0, w, h); line(c, s, 0, s, h); line(c, 0, s, w, s);
 }
 function stoneFloor(c, w, h) {
   const R = rng(99);
   c.fillStyle = '#cdbfa6'; c.fillRect(0, 0, w, h);
   for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
-    c.fillStyle = shade('#cdbfa6', 0.96 + R() * 0.08);
+    c.fillStyle = shade('#cdbfa6', 0.98 + R() * 0.04);
     c.fillRect(i * w / 2, j * h / 2, w / 2, h / 2);
-    for (let k = 0; k < 200; k++) {
-      c.fillStyle = R() > .5 ? 'rgba(255,250,235,0.10)' : 'rgba(110,90,60,0.09)';
-      c.fillRect(i * w / 2 + R() * w / 2, j * h / 2 + R() * h / 2, 3, 3);
-    }
   }
-  c.strokeStyle = 'rgba(120,100,70,0.45)'; c.lineWidth = 4;
+  c.strokeStyle = 'rgba(120,100,70,0.28)'; c.lineWidth = 3;
   c.strokeRect(0, 0, w, h); line(c, w / 2, 0, w / 2, h); line(c, 0, h / 2, w, h / 2);
-  // hairline cracks + worn highlights
-  c.strokeStyle = 'rgba(110,90,60,0.35)'; c.lineWidth = 2.5; c.lineCap = 'round';
-  for (let i = 0; i < 5; i++) {
-    let x = R() * w, y = R() * h;
-    c.beginPath(); c.moveTo(x, y);
-    for (let k = 0; k < 4; k++) { x += (R() - .5) * 44; y += (R() - .5) * 44; c.lineTo(x, y); }
-    c.stroke();
-  }
-  c.fillStyle = 'rgba(255,250,235,0.20)';
-  ell(c, w * .28, h * .30, w * .16, h * .10, -0.4); c.fill();
-  ell(c, w * .74, h * .72, w * .14, h * .09, 0.3); c.fill();
 }
 
 /* ---------------- furniture ---------------- */
@@ -484,7 +447,7 @@ function noticeSprite(c, w, h) {
   c.fillStyle = '#8a5f38'; rr(c, 4, 4, w - 8, h - 14, 16); c.fill();
   c.fillStyle = '#d9a86c'; rr(c, 20, 20, w - 40, h - 46, 10); c.fill();
   const R = rng(55);
-  for (let i = 0; i < 900; i++) { c.fillStyle = R() > .5 ? 'rgba(140,95,50,0.18)' : 'rgba(255,230,190,0.16)'; c.fillRect(22 + R() * (w - 44), 22 + R() * (h - 50), 4, 4); }
+  for (let i = 0; i < 200; i++) { c.fillStyle = R() > .5 ? 'rgba(140,95,50,0.18)' : 'rgba(255,230,190,0.16)'; c.fillRect(22 + R() * (w - 44), 22 + R() * (h - 50), 4, 4); }
   const cols = ['#fff6e0', '#ffd9e2', '#d7f0e2', '#d9e8ff', '#ffe9b8', '#ffffff'];
   const spots = [[.16, .20], [.42, .16], [.68, .22], [.88, .18], [.24, .52], [.52, .48], [.80, .54], [.38, .80], [.68, .82]];
   spots.forEach(([px, py], i) => {
@@ -771,41 +734,14 @@ function partitionSprite(c, w, h) {
     ell(c, lx, h - 52 - lh / 2, 9, lh / 2 + 8, (R() - .5) * .7); c.fill();
   }
 }
-function tvSprite(c, w, h) {
-  c.fillStyle = 'rgba(0,0,0,0.20)'; rr(c, 12, 16, w - 14, h - 30, 16); c.fill();
-  c.fillStyle = '#22262f'; rr(c, 4, 4, w - 8, h - 38, 16); c.fill();
-  const g = c.createLinearGradient(0, 0, w, h);
-  g.addColorStop(0, '#2b6a7a'); g.addColorStop(.55, '#2f8f83'); g.addColorStop(1, '#f4b942');
-  c.fillStyle = g; rr(c, 16, 16, w - 32, h - 62, 10); c.fill();
-  c.save(); rr(c, 16, 16, w - 32, h - 62, 10); c.clip();
-  circ(c, w * .78, h * .30, 34); c.fillStyle = 'rgba(255,240,200,0.95)'; c.fill();
-  c.fillStyle = 'rgba(24,60,66,0.85)';
-  c.beginPath(); c.moveTo(0, h * .78); c.lineTo(w * .30, h * .38); c.lineTo(w * .52, h * .78); c.closePath(); c.fill();
-  c.fillStyle = 'rgba(18,46,52,0.95)';
-  c.beginPath(); c.moveTo(w * .38, h * .80); c.lineTo(w * .68, h * .44); c.lineTo(w, h * .80); c.closePath(); c.fill();
-  c.fillStyle = 'rgba(255,255,255,0.16)';
-  c.beginPath(); c.moveTo(w * .55, 0); c.lineTo(w * .85, 0); c.lineTo(w * .45, h); c.lineTo(w * .20, h); c.closePath(); c.fill();
-  c.restore();
-  // playback UI: play button, progress bar, live dot
-  circ(c, w / 2, h * .40, 34); c.fillStyle = 'rgba(20,30,40,0.45)'; c.fill();
-  circ(c, w / 2, h * .40, 34); c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 4; c.stroke();
-  c.fillStyle = '#ffffff';
-  c.beginPath(); c.moveTo(w / 2 - 11, h * .40 - 17); c.lineTo(w / 2 - 11, h * .40 + 17);
-  c.lineTo(w / 2 + 19, h * .40); c.closePath(); c.fill();
-  c.fillStyle = 'rgba(20,30,40,0.5)'; rr(c, 34, h - 92, w - 68, 13, 7); c.fill();
-  c.fillStyle = '#e0483e'; rr(c, 34, h - 92, (w - 68) * .42, 13, 7); c.fill();
-  circ(c, 34 + (w - 68) * .42, h - 85.5, 11); c.fillStyle = '#ffffff'; c.fill();
-  circ(c, 52, 46, 9); c.fillStyle = '#e0483e'; c.fill();
-  c.fillStyle = 'rgba(255,255,255,0.92)'; rr(c, 70, 39, 52, 14, 7); c.fill();
-  c.fillStyle = '#3a3f4a'; rr(c, w * .44, h - 34, w * .12, 18, 5); c.fill();
-  ell(c, w / 2, h - 12, w * .16, 9); c.fill();
-  circ(c, w / 2, h - 46, 5); c.fillStyle = '#7ee0c8'; c.fill();
-}
 function rugSprite(c, w, h, base, accent) {
-  c.fillStyle = shade(base, 0.82); rr(c, 0, 6, w, h - 6, 26); c.fill();
-  c.fillStyle = base; rr(c, 0, 0, w, h - 6, 26); c.fill();
-  c.strokeStyle = accent; c.lineWidth = 7; rr(c, 18, 16, w - 36, h - 38, 18); c.stroke();
-  c.strokeStyle = 'rgba(255,240,210,0.55)'; c.lineWidth = 3; rr(c, 36, 32, w - 72, h - 70, 12); c.stroke();
+  // Dark outer edge + drop shadow so the rug boundary reads clearly
+  // against any floor; deep base colour for strong contrast.
+  c.fillStyle = 'rgba(30,18,12,0.35)'; rr(c, 0, 10, w, h - 10, 26); c.fill();
+  c.fillStyle = shade(base, 0.62); rr(c, 0, 4, w, h - 8, 26); c.fill();
+  c.fillStyle = base; rr(c, 7, 0, w - 14, h - 12, 22); c.fill();
+  c.strokeStyle = accent; c.lineWidth = 9; rr(c, 24, 18, w - 48, h - 48, 16); c.stroke();
+  c.strokeStyle = 'rgba(255,240,210,0.75)'; c.lineWidth = 3; rr(c, 44, 36, w - 88, h - 84, 12); c.stroke();
   // diamond medallions
   const dia = (x, y, s, col) => {
     c.save(); c.translate(x, y); c.rotate(Math.PI / 4);
@@ -814,21 +750,9 @@ function rugSprite(c, w, h, base, accent) {
   };
   for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++)
     dia(w * (.22 + i * .28), h * (.30 + j * .38), Math.min(w, h) * .062, i % 2 ? accent : 'rgba(255,240,210,0.55)');
-  const R = rng(41);
-  for (let i = 0; i < 1600; i++) { c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)'; c.fillRect(R() * w, R() * (h - 8), 3, 3); }
-  // dot border between the two rules
-  c.fillStyle = accent;
-  for (let i = 0; i < 18; i++) {
-    circ(c, 27 + i * (w - 54) / 17, 24, 4.5); c.fill();
-    circ(c, 27 + i * (w - 54) / 17, h - 32, 4.5); c.fill();
-  }
-  for (let i = 0; i < 12; i++) {
-    circ(c, 27, 24 + i * (h - 56) / 11, 4.5); c.fill();
-    circ(c, w - 27, 24 + i * (h - 56) / 11, 4.5); c.fill();
-  }
   // corner quarter-medallions
-  for (const [qx, qy] of [[52, 48], [w - 52, 48], [52, h - 56], [w - 52, h - 56]])
-    dia(qx, qy, Math.min(w, h) * .045, accent);
+  for (const [qx, qy] of [[62, 56], [w - 62, 56], [62, h - 64], [w - 62, h - 64]])
+    dia(qx, qy, Math.min(w, h) * .04, accent);
   // fringe along both short ends
   c.strokeStyle = 'rgba(244,227,194,0.9)'; c.lineWidth = 4; c.lineCap = 'round';
   for (let i = 0; i < 16; i++) {
@@ -851,7 +775,7 @@ function doorMat(c, w, h) {
   for (const [lx, ly, s] of [[.09, .30, 1], [.91, .30, -1], [.09, .68, 1], [.91, .68, -1]])
     for (let i = 0; i < 3; i++) { ell(c, w * lx + s * i * 11, h * ly - i * 6, 6, 12, s * .7); c.fill(); }
   const R = rng(43);
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 60; i++) {
     c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.10)';
     c.fillRect(R() * w, R() * (h - 6), 3, 3);
   }
@@ -898,14 +822,15 @@ function armchair(c, w, h, color) {
   ell(c, w * .88, h * .38, w * .095, h * .065); c.fill();
   c.fillStyle = shade(color, 1.13); rr(c, w * .22, h * .56, w * .56, h * .24, 22); c.fill();
   c.fillStyle = shade(color, 0.86); rr(c, w * .10, h * .79, w * .80, h * .12, 18); c.fill();
-  c.save(); c.translate(w * .5, h * .48); c.rotate(-.1);
-  c.fillStyle = '#f4e3c2'; rr(c, -w * .16, -h * .15, w * .32, h * .30, 20); c.fill();
-  c.strokeStyle = 'rgba(160,110,60,0.5)'; c.lineWidth = 4; rr(c, -w * .12, -h * .11, w * .24, h * .22, 14); c.stroke();
+  // small coral pillow tucked to the left, seat centre stays clear
+  c.save(); c.translate(w * .33, h * .47); c.rotate(-.16);
+  c.fillStyle = '#e07856'; rr(c, -w * .115, -h * .125, w * .23, h * .25, 18); c.fill();
+  c.strokeStyle = 'rgba(255,240,210,0.65)'; c.lineWidth = 4; rr(c, -w * .085, -h * .095, w * .17, h * .19, 12); c.stroke();
   c.restore();
   c.fillStyle = 'rgba(0,0,0,0.18)';
   for (const bx of [.38, .5, .62]) { circ(c, w * bx, h * .30, 6); c.fill(); }
-  // folded throw over the left arm
-  c.fillStyle = '#2f8f83';
+  // folded cream throw over the left arm
+  c.fillStyle = '#f4e3c2';
   c.beginPath(); c.moveTo(w * .015, h * .44);
   c.quadraticCurveTo(w * .10, h * .36, w * .20, h * .44);
   c.lineTo(w * .19, h * .74); c.quadraticCurveTo(w * .10, h * .80, w * .03, h * .72);
@@ -2324,7 +2249,7 @@ function plantLargeSprite(c, w, h) {
 /* --- 33 round rug --- */
 function rugRoundSprite(c, w, h, variant) {
   const cx = w / 2, cy = h / 2;
-  const base = variant ? '#2f5d6b' : '#9c3d3d';
+  const base = variant ? '#1e4d5c' : '#7e2a35';
   const accent = variant ? '#e8c987' : '#e8b57e';
   ell(c, cx, cy + 7, w * .485, h * .47); c.fillStyle = shade(base, 0.78); c.fill();
   ell(c, cx, cy, w * .485, h * .47); c.fillStyle = base; c.fill();
@@ -2333,14 +2258,14 @@ function rugRoundSprite(c, w, h, variant) {
   ell(c, cx, cy, w * .40, h * .375);
   c.strokeStyle = 'rgba(255,240,210,0.55)'; c.lineWidth = 3.5; c.stroke();
   // dot ring
-  for (let i = 0; i < 28; i++) {
-    const a = i / 28 * Math.PI * 2;
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
     circ(c, cx + Math.cos(a) * w * .422, cy + Math.sin(a) * h * .40, 5.5);
     c.fillStyle = i % 2 ? accent : 'rgba(255,240,210,0.8)'; c.fill();
   }
   // petal ring
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
     c.save(); c.translate(cx + Math.cos(a) * w * .315, cy + Math.sin(a) * h * .30);
     c.rotate(a + Math.PI / 2);
     c.strokeStyle = accent; c.lineWidth = 4.5;
@@ -2360,18 +2285,13 @@ function rugRoundSprite(c, w, h, variant) {
   dia(w * .07, accent, true);
   circ(c, cx, cy, 13); c.fillStyle = '#fff3d6'; c.fill();
   flowerDot(c, cx, cy, 17, variant ? '#7fc8bc' : '#e07856', '#ffd166');
-  // weave speckle inside the ellipse
-  const R = rng(330 + variant);
-  c.save(); ell(c, cx, cy, w * .485, h * .47); c.clip();
-  for (let i = 0; i < 1500; i++) {
-    c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
-    c.fillRect(R() * w, R() * h, 3.5, 3.5);
-  }
-  c.restore();
+  // dark rim so the round rug edge reads against the floor
+  ell(c, cx, cy, w * .485, h * .47);
+  c.strokeStyle = shade(base, 0.55); c.lineWidth = 10; c.stroke();
   // tassels around the rim
   c.strokeStyle = accent; c.lineWidth = 4; c.lineCap = 'round';
-  for (let i = 0; i < 36; i++) {
-    const a = i / 36 * Math.PI * 2;
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
     const x0 = cx + Math.cos(a) * w * .485, y0 = cy + Math.sin(a) * h * .47;
     line(c, x0, y0, cx + Math.cos(a) * w * .505, cy + Math.sin(a) * h * .495);
   }
@@ -2509,8 +2429,8 @@ function wallClockSprite(c, w, h) {
 function grassFloor(c, w, h) {
   const R = rng(501);
   c.fillStyle = '#5da862'; c.fillRect(0, 0, w, h);
-  for (let i = 0; i < 46; i++) {
-    c.fillStyle = shade('#5da862', 0.92 + R() * 0.18);
+  for (let i = 0; i < 16; i++) {
+    c.fillStyle = shade('#5da862', 0.96 + R() * 0.08);
     ell(c, R() * w, R() * h, 22 + R() * 30, 14 + R() * 18, R() * 3); c.fill();
   }
   c.lineCap = 'round';
@@ -2520,7 +2440,7 @@ function grassFloor(c, w, h) {
     c.lineWidth = 3;
     line(c, x, y, x + (R() - .5) * 8, y - 9 - R() * 9);
   }
-  for (let i = 0; i < 14; i++) // clover + tiny blooms
+  for (let i = 0; i < 5; i++) // clover + tiny blooms
     flowerDot(c, R() * w, R() * h, 4.5 + R() * 3, ['#fdfaf2', '#ffd166', '#f7c3d4'][(R() * 3) | 0], '#f4b942');
 }
 function deckFloor(c, w, h) {
@@ -2530,14 +2450,14 @@ function deckFloor(c, w, h) {
   for (let j = 0; j < 4; j++) {
     c.fillStyle = shade('#b08a5e', 0.94 + R() * 0.12);
     c.fillRect(0, j * plankH, w, plankH);
-    c.strokeStyle = 'rgba(110,74,44,0.28)'; c.lineWidth = 2.5;
-    for (let i = 0; i < 4; i++) {
+    c.strokeStyle = 'rgba(110,74,44,0.14)'; c.lineWidth = 2.5;
+    for (let i = 0; i < 1; i++) {
       const gy = j * plankH + 8 + R() * (plankH - 16);
       c.beginPath(); c.moveTo(4, gy);
       c.bezierCurveTo(w / 3, gy + (R() - .5) * 6, w * 2 / 3, gy + (R() - .5) * 6, w - 4, gy);
       c.stroke();
     }
-    c.fillStyle = 'rgba(70,48,28,0.55)'; c.fillRect(0, j * plankH, w, 4);
+    c.fillStyle = 'rgba(70,48,28,0.35)'; c.fillRect(0, j * plankH, w, 3);
     c.fillStyle = 'rgba(255,240,210,0.20)'; c.fillRect(0, j * plankH + 4, w, 2.5);
     c.fillStyle = '#6e5638';
     for (const sx of [.06, .5, .94]) { circ(c, w * sx, j * plankH + plankH / 2, 4); c.fill(); }
@@ -2546,19 +2466,17 @@ function deckFloor(c, w, h) {
 }
 function herringboneFloor(c, w, h) {
   const R = rng(521);
-  c.fillStyle = '#7c522e'; c.fillRect(0, 0, w, h);
-  const pw = w / 4, ph = pw / 2.6;
+  c.fillStyle = '#8a5f38'; c.fillRect(0, 0, w, h);
+  const pw = w / 3, ph = pw / 2.6;
   for (let j = -1; j < 7; j++) for (let i = -1; i < 5; i++) {
     for (const s of [0, 1]) {
       c.save();
       c.translate(i * pw + (j % 2) * pw / 2, j * ph * 1.42);
       c.rotate(s ? -Math.PI / 4 : Math.PI / 4);
-      c.fillStyle = shade('#96693f', 0.9 + R() * 0.2);
+      c.fillStyle = shade('#9a6f42', 0.96 + R() * 0.08);
       rr(c, -pw * .52, -ph / 2, pw * 1.04, ph, 4); c.fill();
-      c.strokeStyle = 'rgba(80,50,26,0.4)'; c.lineWidth = 2.5;
+      c.strokeStyle = 'rgba(80,50,26,0.20)'; c.lineWidth = 2.5;
       rr(c, -pw * .52, -ph / 2, pw * 1.04, ph, 4); c.stroke();
-      c.strokeStyle = 'rgba(120,72,32,0.25)';
-      line(c, -pw * .44, 0, pw * .44, 0);
       c.restore();
     }
   }
@@ -2566,12 +2484,12 @@ function herringboneFloor(c, w, h) {
 function gameFloor(c, w, h) {
   const R = rng(531);
   c.fillStyle = '#2c3550'; c.fillRect(0, 0, w, h);
-  for (let i = 0; i < 1600; i++) {
+  for (let i = 0; i < 140; i++) {
     c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.14)';
     c.fillRect(R() * w, R() * h, 3, 3);
   }
   const cols = ['#e07856', '#f4b942', '#2f8f83', '#b8577a', '#5b7fb8'];
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 13; i++) {
     const x = R() * w, y = R() * h, col = cols[(R() * 5) | 0];
     c.fillStyle = col; c.strokeStyle = col;
     const kind = (R() * 4) | 0;
@@ -2584,25 +2502,17 @@ function gameFloor(c, w, h) {
   }
 }
 function loungeFloor(c, w, h) {
-  carpet(c, w, h, '#a85f4a', 541, 'rgba(0,0,0,0.10)');
-  c.strokeStyle = 'rgba(244,227,194,0.28)'; c.lineWidth = 5;
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-    ell(c, w * (.18 + i * .32), h * (.18 + j * .32), w * .105, h * .105); c.stroke();
-    circ(c, w * (.18 + i * .32), h * (.18 + j * .32), 6);
-    c.fillStyle = 'rgba(244,227,194,0.4)'; c.fill();
-  }
+  carpet(c, w, h, '#a85f4a', 541, 'rgba(0,0,0,0.08)');
 }
 function studioFloor(c, w, h) {
   const R = rng(551);
   c.fillStyle = '#ddd6c8'; c.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 130; i++) {
     c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.16)' : 'rgba(120,110,90,0.12)';
     c.fillRect(R() * w, R() * h, 3, 3);
   }
-  c.strokeStyle = 'rgba(140,128,104,0.4)'; c.lineWidth = 4;
+  c.strokeStyle = 'rgba(140,128,104,0.25)'; c.lineWidth = 3;
   c.strokeRect(0, 0, w, h); line(c, w / 2, 0, w / 2, h); line(c, 0, h / 2, w, h / 2);
-  c.strokeStyle = 'rgba(47,143,131,0.20)'; c.lineWidth = 7;
-  line(c, 0, h * .75, w, h * .75);
 }
 
 /* ---------------- atlas assembly ---------------- */
@@ -2638,10 +2548,10 @@ export function buildAtlas() {
   }
 
   // floors first (big tiles)
-  add('floor_wood', 192, 192, (g, w, h) => woodFloor(g, w, h, '#d29a5e', 'rgba(110,66,30,0.38)', 11));
-  add('floor_lobby', 192, 192, (g, w, h) => woodFloor(g, w, h, '#dda96e', 'rgba(120,74,34,0.34)', 29, 64));
+  add('floor_wood', 192, 192, (g, w, h) => woodFloor(g, w, h, '#c99a63', 'rgba(110,66,30,0.26)', 11));
+  add('floor_lobby', 192, 192, (g, w, h) => woodFloor(g, w, h, '#d9a86c', 'rgba(120,74,34,0.24)', 29, 64));
   add('floor_carpet', 192, 192, (g, w, h) => carpet(g, w, h, '#5d6d84', 7));
-  add('floor_meeting', 192, 192, (g, w, h) => carpet(g, w, h, '#2f5d5a', 13));
+  add('floor_meeting', 192, 192, (g, w, h) => carpet(g, w, h, '#2e5a56', 13));
   add('floor_cafe', 192, 192, cafeTile);
   add('floor_focus', 192, 192, (g, w, h) => carpet(g, w, h, '#7d7296', 19));
   add('floor_stone', 192, 192, stoneFloor);
@@ -2654,6 +2564,12 @@ export function buildAtlas() {
   add('floor_game', 192, 192, gameFloor);
   add('floor_lounge', 192, 192, loungeFloor);
   add('floor_studio', 192, 192, studioFloor);
+  // Zone floors the renderer names but the atlas lacked (it fell back to
+  // carpet/wood, blurring room identity): open-work slate, cafe-nook
+  // walnut, focus-C dusty rose. All calm, low-texture.
+  add('floor_work', 192, 192, (g, w, h) => carpet(g, w, h, '#5d6d84', 61));
+  add('floor_cafe_nook', 192, 192, (g, w, h) => woodFloor(g, w, h, '#b98a5e', 'rgba(100,62,30,0.26)', 67, 64));
+  add('floor_focus3', 192, 192, (g, w, h) => carpet(g, w, h, '#96707e', 71));
 
   // furniture
   add('desk', 320, 234, (g, w, h) => deskSprite(g, w, h, 0));
@@ -2665,7 +2581,7 @@ export function buildAtlas() {
   add('plant2', 168, 242, (g, w, h) => plantSprite(g, w, h, 1));
   add('sofa', 384, 233, (g, w, h) => sofaSprite(g, w, h, '#2f7d74', '#e07856'));
   add('sofa2', 384, 233, (g, w, h) => sofaSprite(g, w, h, '#b8577a', '#2f8f83'));
-  add('armchair', 224, 238, (g, w, h) => armchair(g, w, h, '#d98a4a'));
+  add('armchair', 224, 238, (g, w, h) => armchair(g, w, h, '#2f7d74'));
   add('meeting_table', 512, 320, meetingTable);
   add('whiteboard', 448, 280, whiteboardSprite);
   add('notice', 368, 283, (g, w, h) => { noticeSprite(g, w, h); noticeExtras(g, w, h); });
@@ -2676,11 +2592,20 @@ export function buildAtlas() {
   add('stool', 152, 180, (g, w, h) => stoolSprite(g, w, h, '#c96a45'));
   add('stool2', 152, 180, (g, w, h) => stoolSprite(g, w, h, '#2f8f83'));
   add('partition', 336, 280, partitionSprite);
-  add('tv', 384, 246, tvSprite);
   add('window', 336, 280, windowSprite);
   add('round_table', 288, 230, roundTable);
-  add('rug', 448, 336, (g, w, h) => rugSprite(g, w, h, '#9c3d3d', '#e8b57e'));
-  add('rug2', 448, 336, (g, w, h) => rugSprite(g, w, h, '#2f5d6b', '#e8c987'));
+  add('rug', 448, 336, (g, w, h) => rugSprite(g, w, h, '#7e2a35', '#e8c987'));
+  add('rug2', 448, 336, (g, w, h) => rugSprite(g, w, h, '#1e4d5c', '#e8c987'));
+  // Per-room rugs (renderer picks by zone; mapping in the report).
+  // Deep bases so every rug contrasts clearly with its room floor.
+  add('rug_lobby', 256, 192, (g, w, h) => rugSprite(g, w, h, '#7e2a35', '#e8c987'));
+  add('rug_library', 256, 192, (g, w, h) => rugSprite(g, w, h, '#24513f', '#e8c987'));
+  add('rug_lounge', 256, 192, (g, w, h) => rugSprite(g, w, h, '#6e3a2a', '#f0d9a8'));
+  add('rug_meeting', 256, 192, (g, w, h) => rugSprite(g, w, h, '#8c5a2b', '#f4e3c2'));
+  add('rug_cafe', 256, 192, (g, w, h) => rugSprite(g, w, h, '#8c3535', '#f4e3c2'));
+  add('rug_game', 256, 192, (g, w, h) => rugSprite(g, w, h, '#2c3a6b', '#e8a2c0'));
+  add('rug_studio', 256, 192, (g, w, h) => rugSprite(g, w, h, '#3f5f5f', '#bfe3da'));
+  add('rug_focus', 256, 192, (g, w, h) => rugSprite(g, w, h, '#5d5480', '#e6ddf5'));
   add('door_mat', 224, 112, doorMat);
   add('wall_front', 192, 192, wallFront);
   add('wall_top', 192, 72, wallTop);

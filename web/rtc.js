@@ -76,8 +76,10 @@ export class RtcManager {
     this.micDenied = false;
     this.camDenied = false;
     this.supported = typeof RTCPeerConnection !== "undefined";
-    this._micPending = null; // in-flight getUserMedia promise; a second click must not flip the toggle
+    this._micPending = null; // in-flight getUserMedia promise
     this._camPending = null;
+    this._micPendingCancel = false; // a second toggle while opening cancels the open
+    this._camPendingCancel = false;
     this._screenPending = null;
     this._lastNearList = null;
     // Server-issued TURN (GET /api/turn); empty until fetched, STUN-only fallback meanwhile.
@@ -156,7 +158,7 @@ export class RtcManager {
     const tracks = [];
     const v = this.screenOn ? this.screenTrack : (this.camOn ? this.camTrack : null);
     if (v) tracks.push(v);
-    if (this.micTrack) tracks.push(this.micTrack);
+    if (this.micTrack?.readyState === "live") tracks.push(this.micTrack);
     return tracks.length && typeof MediaStream !== "undefined" ? new MediaStream(tracks) : null;
   }
 
@@ -294,29 +296,59 @@ export class RtcManager {
       this.micDenied = true; this.emitLocal(); return false;
     }
     this.resumeAudio();
-    if (this.micTrack && this.micTrack.readyState === "live") {
-      this.micTrack.enabled = !this.micTrack.enabled;
+    // Turning off is a real stop, not enabled=false: the device is released
+    // (readyState "ended", OS mic indicator goes out) and every peer sender
+    // is detached with replaceTrack(null), so the other side sees the mic
+    // go away instead of receiving silence from a still-live track.
+    if (this.micOn) { this.stopMic(); return false; }
+    // A live but muted track (push-to-talk / setMicEnabled(false)) turns
+    // back on in place; the button showed "off", so this click means on.
+    if (this.micTrack?.readyState === "live") {
+      this.micTrack.enabled = true;
       this.emitLocal();
-      return this.micOn;
+      return true;
     }
-    // Pending lock: while getUserMedia is in flight a second click joins the
-    // same request instead of starting another one that would flip the meaning.
-    if (this._micPending) return this._micPending;
+    // While getUserMedia is in flight, another toggle flips the intent:
+    // the arriving track is stopped at once instead of turning on against
+    // the user's last click. A third click flips it back.
+    if (this._micPending) {
+      this._micPendingCancel = !this._micPendingCancel;
+      this.emitLocal();
+      return this._micPending;
+    }
+    this._micPendingCancel = false;
     this._micPending = (async () => {
       try {
         const s = await navigator.mediaDevices.getUserMedia(this.micConstraints());
-        this.adoptMicTrack(s.getAudioTracks()[0]);
-        return true;
+        const track = s.getAudioTracks()[0] || null;
+        if (this._micPendingCancel) {
+          try { track?.stop(); } catch (_) {}
+          return false;
+        }
+        this.adoptMicTrack(track);
+        return this.micOn;
       } catch (_) {
-        this.micDenied = true;
+        if (!this._micPendingCancel) this.micDenied = true;
         return false;
       } finally {
         this._micPending = null;
+        this._micPendingCancel = false;
         this.emitLocal();
       }
     })();
     this.emitLocal(); // micPending=true so the button can show a busy state
     return this._micPending;
+  }
+
+  // Fully release the microphone: detach from peers, then stop the track.
+  stopMic() {
+    const track = this.micTrack;
+    if (!track) return false;
+    this.micTrack = null;
+    this.detachKindFromPeers("audio", track);
+    try { track.stop(); } catch (_) {}
+    this.emitLocal();
+    return true;
   }
 
   adoptMicTrack(track) {
@@ -327,7 +359,11 @@ export class RtcManager {
     track.enabled = wasEnabled;
     this.micDenied = false;
     track.addEventListener?.("ended", () => {
-      if (this.micTrack === track) { this.micTrack = null; this.emitLocal(); }
+      if (this.micTrack === track) {
+        this.micTrack = null;
+        this.detachKindFromPeers("audio", track);
+        this.emitLocal();
+      }
     });
     this.attachTrackToPeers(track, "audio");
   }
@@ -337,28 +373,57 @@ export class RtcManager {
       this.camDenied = true; this.emitLocal(); return false;
     }
     this.resumeAudio();
-    if (this.camTrack && this.camTrack.readyState === "live") {
-      this.camTrack.enabled = !this.camTrack.enabled;
+    // Real stop, same as toggleMic: enabled=false kept the camera captured
+    // (indicator light on, track "live"), which read as "cannot turn it
+    // off". Detach from peers and stop the track; turning back on opens a
+    // fresh track and replaceTrack()s it onto the same senders.
+    if (this.camOn) { this.stopCam(); return false; }
+    if (this.camTrack?.readyState === "live") {
+      this.camTrack.enabled = true;
       this.emitLocal();
-      return this.camOn;
+      return true;
     }
-    // Pending lock, same as toggleMic.
-    if (this._camPending) return this._camPending;
+    // Second toggle while opening cancels the open (see toggleMic).
+    if (this._camPending) {
+      this._camPendingCancel = !this._camPendingCancel;
+      this.emitLocal();
+      return this._camPending;
+    }
+    this._camPendingCancel = false;
     this._camPending = (async () => {
       try {
         const s = await navigator.mediaDevices.getUserMedia(this.camConstraints());
-        this.adoptCamTrack(s.getVideoTracks()[0]);
-        return true;
+        const track = s.getVideoTracks()[0] || null;
+        if (this._camPendingCancel) {
+          try { track?.stop(); } catch (_) {}
+          return false;
+        }
+        this.adoptCamTrack(track);
+        return this.camOn;
       } catch (_) {
-        this.camDenied = true;
+        if (!this._camPendingCancel) this.camDenied = true;
         return false;
       } finally {
         this._camPending = null;
+        this._camPendingCancel = false;
         this.emitLocal();
       }
     })();
     this.emitLocal(); // camPending=true so the button can show a busy state
     return this._camPending;
+  }
+
+  // Fully release the camera. While screen sharing, the video sender
+  // carries the screen track, so detachKindFromPeers leaves it alone
+  // (onlyTrack guard) and the share keeps flowing.
+  stopCam() {
+    const track = this.camTrack;
+    if (!track) return false;
+    this.camTrack = null;
+    this.detachKindFromPeers("video", track);
+    try { track.stop(); } catch (_) {}
+    this.emitLocal();
+    return true;
   }
 
   adoptCamTrack(track) {
@@ -369,12 +434,18 @@ export class RtcManager {
     track.enabled = wasEnabled;
     this.camDenied = false;
     track.addEventListener?.("ended", () => {
-      if (this.camTrack === track) { this.camTrack = null; this.emitLocal(); }
+      if (this.camTrack === track) {
+        this.camTrack = null;
+        this.detachKindFromPeers("video", track);
+        this.emitLocal();
+      }
     });
     if (!this.screenOn && !this.audioOnly) this.attachTrackToPeers(track, "video");
     this.applyAllSenderParams();
   }
 
+  // Mute/unmute in place (track stays captured). The mic/camera buttons use
+  // toggleMic/toggleCam, which stop the track outright.
   setMicEnabled(on) {
     if (this.micTrack?.readyState === "live") { this.micTrack.enabled = !!on; this.emitLocal(); }
     return this.micOn;
@@ -449,10 +520,15 @@ export class RtcManager {
     }
   }
 
-  detachKindFromPeers(kind) {
+  // onlyTrack: detach only senders actually carrying that track, so
+  // stopping the camera never cuts a screen share on the video sender and
+  // stopping the mic never cuts screen audio on its own sender.
+  detachKindFromPeers(kind, onlyTrack = null) {
     for (const entry of this.peers.values()) {
       const sender = findSender(entry.pc, kind);
-      if (sender) sender.replaceTrack(null).catch(() => {});
+      if (!sender) continue;
+      if (onlyTrack && sender.track && sender.track !== onlyTrack) continue;
+      sender.replaceTrack(null).catch(() => {});
     }
   }
 
@@ -1429,6 +1505,8 @@ export class RtcManager {
   remoteStream(id) { return this.peers.get(id)?.remoteStream || null; }
 
   stopAll() {
+    if (this._micPending) this._micPendingCancel = true;
+    if (this._camPending) this._camPendingCancel = true;
     for (const id of [...this.peers.keys()]) this.closePeer(id, true);
     this.nearIds.clear();
     this.pendingSpatial?.clear();

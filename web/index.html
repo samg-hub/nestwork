@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Nestwork — Virtual Office</title>
 <meta name="description" content="Nestwork: a playful virtual office for work, meetings and coffee chats with your team.">
 <meta name="theme-color" content="#173f35">
@@ -31,13 +31,6 @@
       <label class="field-label" for="title-input">Job title (optional)</label>
       <input id="title-input" type="text" maxlength="32" placeholder="e.g. Product designer">
 
-      <label class="field-label" for="room-input">Office code (empty = public office)</label>
-      <div class="room-row">
-        <input id="room-input" type="text" maxlength="24" placeholder="e.g. team-abc">
-        <button id="create-room-btn" type="button" class="tool-btn">Create office</button>
-      </div>
-      <div id="recent-rooms" class="recent-rooms"></div>
-
       <button id="join-btn" type="submit">Enter the office</button>
       <p id="login-error" class="login-error" role="alert" hidden></p>
     </form>
@@ -60,7 +53,6 @@
     <div class="top-start">
       <span class="logo">Nestwork</span>
       <span id="zone-badge" title="Current area">Lobby</span>
-      <span id="room-badge" title="Office code" hidden></span>
       <span id="conn-badge" class="conn-off" title="Connection status"><i></i><span>Connecting...</span></span>
     </div>
     <div class="top-end">

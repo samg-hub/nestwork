@@ -3,23 +3,24 @@
 A playful 2D multiplayer virtual office with proximity voice and video, an
 independent reimagining of the Gather idea. Join with just a name, pick and
 customize your avatar, and walk a 64x44 office: lobby, open workspace, meeting
-room, focus rooms, cafe, library, game room, terrace, lounge and a private
-collaboration studio.
+room, focus rooms, cafe, library, game room, terrace, lounge and a collaboration studio. Everyone joins
+one shared room - there are no private offices or room codes.
 
 **Live:** https://hamneshin-office.pages.dev
 
 ## Highlights
 
-- Name-only login, optional job title, private offices with invite links
+- Name-only login, optional job title, one shared room for everyone (legacy room links land in it too)
 - Customizable avatars (skin, hair, outfits, accessories), sit, wave, dance
-- Real multiplayer on Cloudflare Durable Objects, one room per office code
-- Proximity voice/video with spatial stereo audio, screen sharing, spotlight
+- Real multiplayer on Cloudflare Durable Objects, a single shared room
+- Proximity voice/video with spatial stereo audio, screen sharing, tap-to-zoom spotlight (pinch/pan on mobile)
 - Chat for everyone / nearby / private, replies, reactions, mentions, voice notes
 - Collaboration: whiteboard, task board, pomodoro, live poll, meeting notes, calendar
 - Games: tic-tac-toe and Connect Four, procedural music corner, fountain wishes
 - Day / dusk / night lighting, ambient particles, click-to-move pathfinding
 - English-only LTR interface, search (Ctrl+K), keyboard shortcuts, guided tour
-- Mobile touch joystick, adaptive quality, `?perf=1` performance overlay
+- Mobile-first layout: scrollable login and tool rail, bottom-sheet chat,
+  always-visible mic/camera bar, touch joystick, `?perf=1` overlay
 - 50 UX improvements: one-tap rejoin, quick travel, typing indicator, mic test,
   push-to-talk, swipe gestures, toast queue, session recap (see `UX-50.md`)
 
@@ -31,8 +32,9 @@ collaboration studio.
   soft shadows, day-cycle lighting and ambient particles.
 - `web/app.js` + `web/modules/` + `net.js` + `rtc.js`: English UI, WebSocket
   presence/chat/signaling, WebRTC mesh with nearby teammates only.
-- `worker/room-worker.js`: Durable Object room on Cloudflare; Pages
-  `_worker.js` routes `/ws?room=CODE` to it. No permanent personal data stored.
+- `worker/room-worker.js`: the single shared Durable Object room on
+  Cloudflare; Pages `_worker.js` routes every `/ws` connection to it and
+  ignores legacy room codes. No permanent personal data stored.
 
 Voice/video uses Cloudflare Realtime TURN. TURN is active on the live
 deployment (key `nestwork`, secrets on the room Worker); self-hosters set

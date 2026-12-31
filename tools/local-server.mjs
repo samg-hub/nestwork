@@ -662,8 +662,8 @@ const server = http.createServer((req, res) => {
       res.writeHead(405, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: false, error: "method not allowed" }));
     }
-    const roomParam = new URL(req.url, "http://localhost").searchParams.get("room");
-    handleTurn(req, res, roomParam && ROOM_RE.test(roomParam) ? roomParam : "main").catch(() => {
+    // one shared room; legacy codes land here
+    handleTurn(req, res, "main").catch(() => {
       if (!res.headersSent) {
         res.writeHead(502, { "Content-Type": "application/json" });
       }
@@ -716,14 +716,7 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
-  const raw = url.searchParams.get("room");
-  const code = raw === null ? "main" : raw;
-  if (!ROOM_RE.test(code)) {
-    socket.write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n\r\n" +
-      JSON.stringify({ ok: false, error: "invalid room" }));
-    socket.destroy();
-    return;
-  }
+  const code = "main"; // one shared room; legacy ?room= codes land here too
   const room = roomOf(code);
   wss.handleUpgrade(req, socket, head, (ws) => {
     const client = {

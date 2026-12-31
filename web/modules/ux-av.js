@@ -1,6 +1,9 @@
 // Nestwork UX 16-20: voice and video clarity.
 // 16 "You can hear" roster, 17 microphone test, 18 push-to-talk,
 // 19 own speaking ring + meter, 20 camera preview with framing guide.
+// Plus the mobile bottom control bar (#controls): pinned to the visual
+// viewport so the mic/camera buttons are never under the browser toolbar,
+// the home indicator or the on-screen keyboard.
 // Self-contained: injects its own CSS (ux-av- prefix), edits no other file,
 // never leaves a test/preview media track running after close.
 export function init(ctx = {}) {
@@ -101,6 +104,67 @@ export function init(ctx = {}) {
   padding:11px 14px;border-radius:13px;background:rgba(23,63,53,.1);color:var(--teal,#173f35)}
 .ux-av-btn.ux-av-primary{background:var(--mint,#2a9d8f);color:#fff}
 .ux-av-btn[disabled]{opacity:.55;cursor:default}
+/* Mobile bottom bar. #office is position:fixed inset:0 with html,body at
+   height:100%, i.e. the LARGE viewport: on a real phone its bottom edge
+   sits under the browser toolbar / home indicator, so a bar anchored
+   14px from that edge is simply not on screen. Fix: size the office with
+   100dvh and pin #controls fixed above the visual-viewport gap
+   (--ux-av-vv-gap, set from visualViewport in JS: keyboard height or
+   toolbar overlay) plus the safe area. Buttons flex to fit the width:
+   the bar content was 392px wide, wider than a 360/390px phone, so it
+   scrolled sideways and cut buttons off. #office #controls specificity
+   beats the plain #controls rules in style.css / ux-mobile.js. */
+:root{--ux-av-vv-gap:0px}
+@keyframes ux-av-busy{50%{opacity:.45}}
+@media(max-width:760px), (max-height:500px) and (pointer:coarse){
+  html,body{height:100dvh}
+  #office{height:100dvh;bottom:auto}
+  #office #controls{position:fixed;left:6px;right:6px;width:auto;max-width:none;
+    transform:none;overflow:visible;justify-content:space-between;z-index:48;
+    bottom:calc(var(--ux-av-vv-gap,0px) + env(safe-area-inset-bottom,0px) + 10px);
+    gap:2px;padding:6px}
+  #office #controls .ctl-btn{flex:1 1 0;min-width:0;min-height:50px;padding:6px 2px 4px}
+  #office #controls .ctl-wrap{flex:1 1 0;display:flex;min-width:0}
+  #office #controls .ctl-wrap .ctl-btn{flex:1 1 0;width:100%}
+  #office #controls .ctl-label{font-size:9.5px;letter-spacing:-.02em;max-width:100%;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #office #controls .ctl-btn[aria-busy="true"]{animation:ux-av-busy .9s ease-in-out infinite}
+}
+@media(prefers-reduced-motion:reduce){#office #controls .ctl-btn[aria-busy="true"]{animation:none}}
+/* Mobile AV tools (Hold to talk / Test mic / Preview cam): collapsed to a
+   single 44px toggle at the side, above the interact button and clear of
+   the centre, toasts and the Stand prompt. The panel only opens on tap
+   and closes on any tap outside it (JS below). Desktop keeps the full
+   toolbar and never shows the toggle. */
+.ux-av-toolbar-toggle{display:none}
+@media(max-width:760px), (max-height:500px) and (pointer:coarse){
+  body #office .ux-av-toolbar{inset-inline-end:calc(68px + env(safe-area-inset-right,0px));
+    bottom:calc(var(--ux-av-vv-gap,0px) + env(safe-area-inset-bottom,0px) + 164px);
+    width:auto;padding:0;gap:3px;background:transparent;box-shadow:none;
+    align-items:flex-end;z-index:47}
+  body #office .ux-av-toolbar .ux-av-tool{display:none}
+  body #office .ux-av-toolbar .ux-av-toolbar-toggle{display:flex;order:4;
+    width:44px;height:44px;padding:0;border-radius:50%;align-items:center;justify-content:center;
+    background:var(--glass-dark,rgba(23,63,53,.88));
+    box-shadow:var(--shadow,0 10px 34px rgba(20,40,32,.28))}
+  body #office .ux-av-toolbar .ux-av-toolbar-toggle span{display:none}
+  body #office .ux-av-toolbar.ux-av-open{background:var(--glass-dark,rgba(23,63,53,.88));
+    padding:6px;border-radius:18px;align-items:stretch;
+    box-shadow:var(--shadow,0 10px 34px rgba(20,40,32,.28))}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-tool{display:flex;justify-content:flex-start;
+    padding:9px 10px;font-size:12px}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-tool span{display:inline}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-ptt{order:1}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-mic-test{order:2}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-cam-preview{order:3}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-toolbar-toggle{width:auto;height:36px;
+    border-radius:12px;padding:8px 10px;justify-content:flex-start;background:transparent;box-shadow:none}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-toolbar-toggle span{display:inline}
+}
+@media(max-height:500px) and (pointer:coarse){
+  body #office .ux-av-toolbar{bottom:calc(var(--ux-av-vv-gap,0px) + env(safe-area-inset-bottom,0px) + 140px)}
+  body #office .ux-av-toolbar.ux-av-open .ux-av-tool{padding:7px 10px}
+}
 @media(max-width:760px){
   .ux-av-roster{top:calc(96px + env(safe-area-inset-top));inset-inline-start:8px;width:168px;padding:7px 9px 8px}
   .ux-av-toolbar{inset-inline-end:64px;bottom:calc(196px + env(safe-area-inset-bottom));padding:5px}
@@ -212,21 +276,81 @@ export function init(ctx = {}) {
     pttBtn.title = "Push-to-talk: hold this button or the V key to speak, release to mute";
     pttBtn.setAttribute("aria-label", "Push-to-talk. Hold to speak, release to mute. Shortcut: hold V.");
     pttBtn.setAttribute("aria-pressed", "false");
-    const micTestBtn = el("button", "ux-av-tool");
+    const micTestBtn = el("button", "ux-av-tool ux-av-mic-test");
     micTestBtn.type = "button";
     micTestBtn.innerHTML = ICON.ear + "<span>Test mic</span>";
     micTestBtn.title = "Check your microphone level before turning it on";
-    const camPrevBtn = el("button", "ux-av-tool");
+    const camPrevBtn = el("button", "ux-av-tool ux-av-cam-preview");
     camPrevBtn.type = "button";
     camPrevBtn.innerHTML = ICON.cam + "<span>Preview cam</span>";
     camPrevBtn.title = "See yourself and frame your shot before turning the camera on";
-    toolbar.append(pttBtn, micTestBtn, camPrevBtn);
+    // Mobile only (CSS hides it on desktop): the tools stay collapsed
+    // behind this one small side button until the user asks for them.
+    const toolbarToggle = el("button", "ux-av-tool ux-av-toolbar-toggle");
+    toolbarToggle.type = "button";
+    toolbarToggle.innerHTML = ICON.mic + "<span>Voice tools</span>";
+    toolbarToggle.title = "Voice and video tools";
+    toolbarToggle.setAttribute("aria-label", "Voice and video tools");
+    toolbarToggle.setAttribute("aria-expanded", "false");
+    toolbar.append(pttBtn, micTestBtn, camPrevBtn, toolbarToggle);
     root.appendChild(toolbar);
+    const setToolbarOpen = (open) => {
+      toolbar.classList.toggle("ux-av-open", !!open);
+      toolbarToggle.setAttribute("aria-expanded", String(!!open));
+    };
+    toolbarToggle.addEventListener("click", () => {
+      setToolbarOpen(!toolbar.classList.contains("ux-av-open"));
+    });
+    // Tap anywhere outside the open panel closes it; Escape too.
+    document.addEventListener("pointerdown", (e) => {
+      try {
+        if (!toolbar.classList.contains("ux-av-open")) return;
+        if (e.target instanceof Element && toolbar.contains(e.target)) return;
+        setToolbarOpen(false);
+      } catch (_) {}
+    }, { passive: true });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && toolbar.classList.contains("ux-av-open")) setToolbarOpen(false);
+    });
 
     const liveChip = el("div", "ux-av-live-chip", "You are live - release to mute");
     liveChip.hidden = true;
     liveChip.setAttribute("role", "status");
     root.appendChild(liveChip);
+
+    // ---------- mobile bottom bar: visual-viewport pinning ----------
+    // gap = how much of the layout viewport is covered at the bottom by
+    // the keyboard or an overlaying browser toolbar. The injected CSS
+    // lifts #controls by exactly that much (+ safe area + 10px), so the
+    // mic button is always on the visible part of the screen. Also mirrors
+    // rtc pending state onto aria-busy for the busy pulse.
+    let lastVvGap = -1, lastBusy = "";
+    function syncControlsViewport() {
+      try {
+        const vv = window.visualViewport;
+        let gap = vv ? Math.max(0, window.innerHeight - (vv.height + vv.offsetTop)) : 0;
+        gap = Math.min(gap, Math.max(0, window.innerHeight - 140));
+        gap = Math.round(gap);
+        if (gap !== lastVvGap) {
+          lastVvGap = gap;
+          document.documentElement.style.setProperty("--ux-av-vv-gap", gap + "px");
+        }
+        const local = rtc?.localState?.() || {};
+        const busy = (local.micPending ? "m" : "") + (local.camPending ? "c" : "");
+        if (busy !== lastBusy) {
+          lastBusy = busy;
+          byId("mic-btn")?.setAttribute("aria-busy", String(!!local.micPending));
+          byId("cam-btn")?.setAttribute("aria-busy", String(!!local.camPending));
+        }
+      } catch (_) { /* bar pinning must never break the office */ }
+    }
+    try {
+      window.visualViewport?.addEventListener?.("resize", syncControlsViewport);
+      window.visualViewport?.addEventListener?.("scroll", syncControlsViewport);
+      window.addEventListener("resize", syncControlsViewport);
+      window.addEventListener("orientationchange", syncControlsViewport);
+    } catch (_) {}
+    syncControlsViewport();
 
     // ---------- 16. "You can hear" roster ----------
     const roster = el("section", "ux-av-roster");
@@ -551,8 +675,8 @@ export function init(ctx = {}) {
         }
       }
     }
-    micTestBtn.addEventListener("click", () => { openPanel("mic", micTestBtn).catch(() => {}); });
-    camPrevBtn.addEventListener("click", () => { openPanel("cam", camPrevBtn).catch(() => {}); });
+    micTestBtn.addEventListener("click", () => { setToolbarOpen(false); openPanel("mic", micTestBtn).catch(() => {}); });
+    camPrevBtn.addEventListener("click", () => { setToolbarOpen(false); openPanel("cam", camPrevBtn).catch(() => {}); });
 
     primaryBtn.addEventListener("click", async () => {
       if (!panel) return;
@@ -599,6 +723,14 @@ export function init(ctx = {}) {
       liveChip.hidden = !live;
       liveChip.textContent = ptt?.wasOn ? "You are live" : "You are live - release to mute";
     }
+    // Release fully stops the track PTT opened (device indicator out),
+    // instead of leaving a muted-but-captured microphone behind.
+    function pttReleaseMic() {
+      try {
+        if (typeof rtc?.stopMic === "function") rtc.stopMic();
+        else rtc?.setMicEnabled?.(false);
+      } catch (_) {}
+    }
     async function pttStart() {
       if (ptt) return;
       const wasOn = !!rtc?.micOn;
@@ -622,8 +754,8 @@ export function init(ctx = {}) {
           return;
         }
       } catch (_) { ptt = null; pttPaint(); return; }
-      if (!ptt) { // released while the mic was still opening: mute again at once
-        if (!wasOn) { try { rtc?.setMicEnabled?.(false); } catch (_) {} }
+      if (!ptt) { // released while the mic was still opening: stop it at once
+        if (!wasOn) pttReleaseMic();
         pttPaint();
         return;
       }
@@ -636,7 +768,7 @@ export function init(ctx = {}) {
       const { wasOn } = ptt;
       ptt = null;
       // Restore the state from before the press: PTT never surprises an open mic.
-      if (!wasOn) { try { rtc?.setMicEnabled?.(false); } catch (_) {} }
+      if (!wasOn) pttReleaseMic();
       pttPaint();
       kickOwnLoop();
     }
@@ -687,8 +819,9 @@ export function init(ctx = {}) {
         renderRoster(lastScene);
         bindOwnMeter();
         kickOwnLoop();
+        syncControlsViewport();
       });
-      ctx.on?.("join", () => { renderRoster(lastScene); kickOwnLoop(); });
+      ctx.on?.("join", () => { renderRoster(lastScene); kickOwnLoop(); syncControlsViewport(); });
     } catch (_) {}
     renderRoster(null);
     pttPaint();
@@ -698,6 +831,8 @@ export function init(ctx = {}) {
       openCameraPreview: () => openPanel("cam", camPrevBtn),
       closePanel,
       roster: () => roster,
+      syncControlsViewport,
+      setToolbarOpen,
     };
   } catch (_) {
     return null; // voice/video helpers must never block joining or moving

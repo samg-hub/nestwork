@@ -151,10 +151,53 @@ const CSS = `
 .ux-nav-fallback-btn{position:fixed;right:12px;top:calc(58px + env(safe-area-inset-top));z-index:21;
   width:46px;height:46px;border:0;border-radius:15px;cursor:pointer;font-size:20px;
   background:var(--glass,rgba(255,250,240,.92));box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18))}
+.ux-nav-top-toggle{display:none}
 @media(max-width:760px){
-  .ux-nav-crumbs{left:8px;top:calc(52px + env(safe-area-inset-top));max-width:72vw}
+  /* Mobile top declutter: by default only the essentials stay on screen -
+     a small logo, the current area, a compact connection dot, smaller
+     top buttons, and one clear "Map & more" toggle. The full breadcrumb,
+     the "You can hear" roster, the minimap and the Recenter/zoom pill
+     start collapsed and expand together from that toggle. The minimap
+     keeps the spot ux-mobile gave it; this only shows/hides it. */
+  #topbar{padding:calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
+    6px calc(8px + env(safe-area-inset-left));gap:4px}
+  .top-start{flex:1 1 auto;min-width:0;gap:4px}
+  .top-end{flex:none;gap:4px}
+  #topbar .logo{flex:none;font-size:13px;padding:4px 9px;white-space:nowrap}
+  #topbar #zone-badge{display:inline-block;flex:0 1 auto;min-width:0;max-width:96px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;padding:4px 8px}
+  #topbar #conn-badge{position:relative;flex:none;gap:0;padding:7px 8px}
+  /* Dot-only visually; the label stays available to assistive tech. */
+  #topbar #conn-badge span{position:absolute!important;width:1px;height:1px;overflow:hidden;
+    clip:rect(0 0 0 0);white-space:nowrap}
+  #topbar .icon-btn{width:32px;height:32px;font-size:14px;flex:none}
+  .ux-nav-top-toggle{position:fixed;z-index:22;display:inline-flex;align-items:center;gap:6px;
+    left:calc(96px + env(safe-area-inset-left));top:calc(48px + env(safe-area-inset-top));
+    height:32px;padding:0 12px;border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
+    background:var(--glass-dark,#173f35);color:#fff7ea;font:inherit;font-size:12.5px;font-weight:800;
+    box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18))}
+  .ux-nav-top-toggle[hidden]{display:none!important}
+  body.ux-nav-top-open .ux-nav-top-toggle{background:var(--gold,#e9c46a);color:var(--teal,#173f35)}
+  body:not(.ux-nav-top-open) .ux-nav-crumbs,
+  body:not(.ux-nav-top-open) .ux-nav-cam,
+  body:not(.ux-nav-top-open) .ux-av-roster,
+  body:not(.ux-nav-top-open) #minimap{display:none!important}
+  /* Expanded: a tidy column right of the video tiles, clear of the dock
+     rail on the right; nothing overlaps and the centre stays visible. */
+  body.ux-nav-top-open .ux-nav-crumbs{display:flex;
+    left:calc(96px + env(safe-area-inset-left));top:calc(86px + env(safe-area-inset-top));
+    max-width:calc(100vw - 164px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  body.ux-nav-top-open .ux-av-roster{top:calc(124px + env(safe-area-inset-top));
+    inset-inline-start:calc(96px + env(safe-area-inset-left))}
   .ux-nav-menu{right:8px;left:8px;width:auto;top:calc(52px + env(safe-area-inset-top))}
   .ux-nav-crumb{padding:4px 9px;font-size:12px}
+}
+@media(max-width:760px) and (orientation:landscape) and (max-height:500px){
+  /* Landscape: ux-mobile parks the minimap top-left, so the expanded
+     breadcrumb/roster column moves right of it instead of over it. */
+  body.ux-nav-top-open .ux-nav-crumbs{left:calc(196px + env(safe-area-inset-left));
+    max-width:calc(100vw - 264px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  body.ux-nav-top-open .ux-av-roster{inset-inline-start:calc(196px + env(safe-area-inset-left))}
 }
 `;
 
@@ -218,7 +261,31 @@ export function init(ctx = {}) {
   const tip = el("div", "ux-nav-tip");
   tip.hidden = true;
 
-  for (const node of [edgeLayer, crumbs, cam, menu, tip]) {
+  // Mobile top declutter toggle (CSS shows it only on small screens):
+  // breadcrumb + hearing roster + minimap + Recenter start collapsed and
+  // expand together from this one button. Always starts collapsed.
+  const topToggle = el("button", "ux-nav-top-toggle");
+  topToggle.type = "button";
+  topToggle.hidden = true;
+  topToggle.setAttribute("aria-expanded", "false");
+  let topOpen = false;
+  function setTopOpen(open) {
+    topOpen = !!open;
+    safe(() => document.body.classList.toggle("ux-nav-top-open", topOpen));
+    topToggle.setAttribute("aria-expanded", String(topOpen));
+    topToggle.textContent = topOpen ? "\u{1F5FA} Hide \u25B4" : "\u{1F5FA} Map & more \u25BE";
+    topToggle.title = topOpen
+      ? "Hide the map, areas and who you can hear"
+      : "Show the map, areas and who you can hear";
+    topToggle.setAttribute("aria-label", topToggle.title);
+    if (!topOpen) tip.hidden = true;
+    // The minimap just appeared/disappeared: re-glue the Recenter pill.
+    safe(() => requestAnimationFrame(() => placeCam()));
+  }
+  topToggle.addEventListener("click", () => setTopOpen(!topOpen));
+  setTopOpen(false);
+
+  for (const node of [edgeLayer, crumbs, cam, menu, tip, topToggle]) {
     safe(() => host()?.appendChild(node));
   }
 
@@ -464,6 +531,7 @@ export function init(ctx = {}) {
     node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName || ""));
   const onKey = (e) => {
     if (e.key === "Escape" && menuOpen) { setMenu(false); return; }
+    if (e.key === "Escape" && topOpen) { setTopOpen(false); return; }
     if (!inOffice || e.metaKey || e.ctrlKey || e.altKey) return;
     if ((e.key === "t" || e.key === "T") && !isEditable(document.activeElement)) {
       setMenu(!menuOpen);
@@ -711,8 +779,9 @@ export function init(ctx = {}) {
     inOffice = !!on;
     crumbs.hidden = !inOffice;
     cam.hidden = !inOffice;
+    topToggle.hidden = !inOffice;
     if (dockBtn?.classList?.contains("ux-nav-fallback-btn")) dockBtn.hidden = !inOffice;
-    if (!inOffice) { setMenu(false); clearEdgeChips(); tip.hidden = true; }
+    if (!inOffice) { setMenu(false); setTopOpen(false); clearEdgeChips(); tip.hidden = true; }
     if (inOffice) {
       bindMinimap();
       renderCrumbs();
@@ -765,12 +834,15 @@ export function init(ctx = {}) {
   return {
     openTravel: () => setMenu(true),
     closeTravel: () => setMenu(false),
+    toggleTop: () => setTopOpen(!topOpen),
+    setTopOpen,
     goToZone,
     refreshEdges,
     destroy() {
       for (const dispose of disposers) safe(dispose);
       clearEdgeChips();
-      for (const node of [crumbs, menu, cam, edgeLayer, tip]) safe(() => node.remove());
+      setTopOpen(false);
+      for (const node of [crumbs, menu, cam, edgeLayer, tip, topToggle]) safe(() => node.remove());
       if (dockBtn?.classList?.contains("ux-nav-fallback-btn")) safe(() => dockBtn.remove());
     },
   };

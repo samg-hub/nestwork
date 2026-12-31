@@ -133,12 +133,13 @@ priv fn zone_private(zone: u32) -> bool {
 // ---------------------------------------------------------------- objects
 // type: 0 wall, 1 desk, 2 chair, 3 plant, 4 sofa, 5 meeting_table,
 // 6 whiteboard, 7 notice, 8 coffee, 9 rug, 10 bookshelf, 11 lamp,
-// 12 counter, 13 tv, 14 stool, 15 partition, 16 door_mat, 17 tree,
+// 12 counter, 13 (retired: tv removed), 14 stool, 15 partition, 16 door_mat, 17 tree,
 // 18 pond, 19 bench, 20 arcade, 21 game_table, 22 piano, 23 fountain,
 // 24 window, 25 fireplace, 26 beanbag, 27 pingpong, 28 umbrella,
 // 29 flowerbed, 30 taskboard, 31 calendar, 32 plant_large, 33 rug_round,
 // 34 path_stone
-// interact: 1 whiteboard, 2 notice, 3 coffee, 4 meeting_table, 5 tv,
+// interact: 1 whiteboard, 2 notice, 3 coffee, 4 meeting_table,
+// 5 (retired: tv removed),
 // 6 games, 7 piano/music, 8 taskboard, 9 poll, 10 focus timer,
 // 11 book/meeting notes, 12 fountain/wish, 13 calendar
 priv fn add(mut v: Vec<Obj>, t: f64, x: f64, y: f64, w: f64, h: f64, solid: f64, interact: f64) {
@@ -268,50 +269,45 @@ priv fn objects() -> Vec<Obj> {
             let dy = 3.2 + row.to_f64() * 5.0
             add(mut v, 1.0, dx, dy, 2.2, 1.0, 1.0, 0.0)
             add(mut v, 2.0, dx + 0.75, dy + 1.2, 0.7, 0.7, 0.0, 0.0)
-            add(mut v, 13.0, dx + 0.65, dy + 0.12, 0.9, 0.28, 0.0, 0.0)
             add(mut v, 11.0, dx + 1.85, dy + 0.15, 0.25, 0.25, 0.0, 0.0)
-            if col < 3u64 {
-                add(mut v, 15.0, dx + 2.85, dy - 0.2, 0.18, 1.4, 1.0, 0.0)
-            }
             col = col + 1u64
         }
         row = row + 1u64
     }
     let shelf = 0u64
     while shelf < 5u64 {
-        add(mut v, 10.0, 31.0 + shelf.to_f64() * 3.4, 0.8, 3.0, 0.7, 1.0, 0.0)
+        add(mut v, 10.0, 31.0 + shelf.to_f64() * 3.35, 0.65, 3.35, 0.7, 1.0, 0.0)
         shelf = shelf + 1u64
     }
-    add(mut v, 31.0, 47.6, 9.6, 0.7, 1.8, 1.0, 13.0)
-    add(mut v, 32.0, 30.6, 10.2, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 47.2, 1.0, 0.8, 0.8, 1.0, 0.0)
-    add(mut v, 11.0, 30.7, 7.6, 0.4, 0.4, 1.0, 0.0)
-    // Library (zone 8): shelves everywhere (interact 11 = book/notes),
+    add(mut v, 31.0, 48.05, 9.6, 0.7, 1.8, 1.0, 13.0)
+    add(mut v, 3.0, 47.9, 0.7, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 11.0, 30.6, 8.6, 0.4, 0.4, 1.0, 0.0)
+    // Library (zone 8): shelves flush to walls, wide aisles between them
+    // (interact 11 = book/notes),
     // study desks, focus-timer lamp, sofas, big plant.
     let lshelf = 0u64
     while lshelf < 4u64 {
-        add(mut v, 10.0, 15.6 + lshelf.to_f64() * 3.4, 0.8, 3.0, 0.7, 1.0, 11.0)
+        add(mut v, 10.0, 15.6 + lshelf.to_f64() * 3.35, 0.65, 3.35, 0.7, 1.0, 11.0)
         lshelf = lshelf + 1u64
     }
-    add(mut v, 10.0, 14.5, 3.0, 0.7, 3.4, 1.0, 11.0)
-    add(mut v, 10.0, 14.5, 7.4, 0.7, 3.4, 1.0, 11.0)
-    add(mut v, 10.0, 28.4, 3.0, 0.7, 3.4, 1.0, 11.0)
-    add(mut v, 10.0, 15.6, 10.9, 3.0, 0.7, 1.0, 11.0)
-    add(mut v, 10.0, 24.6, 10.9, 3.0, 0.7, 1.0, 11.0)
+    add(mut v, 10.0, 14.25, 2.2, 0.7, 3.2, 1.0, 11.0)
+    add(mut v, 10.0, 14.25, 7.6, 0.7, 4.15, 1.0, 11.0)
+    add(mut v, 10.0, 29.05, 3.0, 0.7, 3.4, 1.0, 11.0)
+    add(mut v, 10.0, 15.4, 11.05, 3.0, 0.7, 1.0, 11.0)
+    add(mut v, 10.0, 24.6, 11.05, 3.0, 0.7, 1.0, 11.0)
     add(mut v, 1.0, 17.6, 5.0, 2.6, 1.1, 1.0, 0.0)
     add(mut v, 2.0, 18.55, 6.3, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 2.0, 17.6, 6.3, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 1.0, 23.0, 5.0, 2.6, 1.1, 1.0, 0.0)
     add(mut v, 2.0, 23.95, 6.3, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 1.0, 20.3, 8.6, 2.6, 1.1, 1.0, 0.0)
-    add(mut v, 2.0, 21.25, 9.9, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 11.0, 20.5, 8.75, 0.3, 0.3, 0.0, 10.0)
+    add(mut v, 1.0, 20.6, 8.6, 2.6, 1.1, 1.0, 0.0)
+    add(mut v, 2.0, 21.55, 9.9, 0.7, 0.7, 0.0, 0.0)
+    add(mut v, 11.0, 20.8, 8.75, 0.3, 0.3, 0.0, 10.0)
     add(mut v, 11.0, 24.6, 5.15, 0.3, 0.3, 0.0, 10.0)
-    add(mut v, 4.0, 16.8, 8.8, 3.0, 1.1, 1.0, 0.0)
+    add(mut v, 4.0, 16.4, 8.8, 3.0, 1.1, 1.0, 0.0)
     add(mut v, 4.0, 24.8, 8.8, 3.0, 1.1, 1.0, 0.0)
     add(mut v, 26.0, 26.8, 2.4, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 32.0, 27.6, 10.0, 1.1, 1.1, 1.0, 0.0)
-    // Meeting room (zone 1): big table + chairs, whiteboard, tv, calendar.
+    // Meeting room (zone 1): big table + chairs, whiteboard, calendar.
     add(mut v, 5.0, 53.0, 4.2, 6.0, 2.6, 1.0, 4.0)
     add(mut v, 2.0, 53.7, 3.35, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 2.0, 55.65, 3.35, 0.7, 0.7, 0.0, 0.0)
@@ -321,63 +317,58 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 2.0, 57.6, 7.0, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 2.0, 52.1, 5.15, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 2.0, 59.2, 5.15, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 6.0, 54.0, 0.65, 4.0, 0.35, 1.0, 1.0)
-    add(mut v, 13.0, 62.9, 4.0, 0.35, 2.6, 1.0, 5.0)
-    add(mut v, 31.0, 49.4, 1.2, 0.35, 1.8, 1.0, 13.0)
-    add(mut v, 10.0, 59.0, 10.8, 3.4, 0.7, 1.0, 11.0)
-    add(mut v, 32.0, 49.8, 9.8, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 61.8, 1.0, 0.8, 0.8, 1.0, 0.0)
-    add(mut v, 11.0, 49.9, 1.1, 0.4, 0.4, 1.0, 0.0)
+    add(mut v, 6.0, 54.0, 0.62, 4.0, 0.35, 1.0, 1.0)
+    add(mut v, 31.0, 49.25, 1.2, 0.35, 1.8, 1.0, 13.0)
+    add(mut v, 10.0, 59.0, 11.05, 3.4, 0.7, 1.0, 11.0)
+    add(mut v, 32.0, 49.3, 10.55, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 3.0, 62.5, 0.7, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 11.0, 49.5, 0.9, 0.4, 0.4, 1.0, 0.0)
     // Focus A and B: desk, chair, shelf, timer lamp, beanbag, plant.
-    add(mut v, 1.0, 2.0, 1.5, 2.2, 1.0, 1.0, 0.0)
-    add(mut v, 2.0, 2.75, 2.7, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 13.0, 2.65, 1.62, 0.9, 0.28, 0.0, 0.0)
-    add(mut v, 10.0, 5.9, 1.0, 0.7, 2.4, 1.0, 11.0)
-    add(mut v, 11.0, 5.9, 6.8, 0.4, 0.4, 1.0, 10.0)
+    add(mut v, 1.0, 2.0, 1.85, 2.2, 1.0, 1.0, 0.0)
+    add(mut v, 2.0, 2.75, 3.05, 0.7, 0.7, 0.0, 0.0)
+    add(mut v, 10.0, 6.05, 0.65, 0.7, 2.4, 1.0, 11.0)
+    add(mut v, 11.0, 6.35, 7.3, 0.4, 0.4, 1.0, 10.0)
     add(mut v, 26.0, 1.2, 5.2, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 3.0, 1.0, 1.0, 0.8, 0.8, 1.0, 0.0)
-    add(mut v, 1.0, 9.0, 1.5, 2.2, 1.0, 1.0, 0.0)
-    add(mut v, 2.0, 9.75, 2.7, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 13.0, 9.65, 1.62, 0.9, 0.28, 0.0, 0.0)
-    add(mut v, 10.0, 12.9, 1.0, 0.7, 2.4, 1.0, 11.0)
-    add(mut v, 11.0, 12.9, 6.8, 0.4, 0.4, 1.0, 10.0)
+    add(mut v, 3.0, 0.65, 0.65, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 1.0, 9.0, 1.85, 2.2, 1.0, 1.0, 0.0)
+    add(mut v, 2.0, 9.75, 3.05, 0.7, 0.7, 0.0, 0.0)
+    add(mut v, 10.0, 13.05, 0.65, 0.7, 2.4, 1.0, 11.0)
+    add(mut v, 11.0, 13.35, 7.3, 0.4, 0.4, 1.0, 10.0)
     add(mut v, 26.0, 8.2, 5.2, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 3.0, 8.0, 1.0, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 3.0, 7.3, 0.65, 0.8, 0.8, 1.0, 0.0)
     // Game room (zone 9): game tables + arcade + pingpong (interact 6),
     // piano (7), fireplace, sofa, beanbags.
     add(mut v, 21.0, 3.0, 15.0, 2.4, 1.6, 1.0, 6.0)
     add(mut v, 21.0, 9.0, 15.0, 2.4, 1.6, 1.0, 6.0)
     add(mut v, 14.0, 3.9, 17.0, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 9.9, 17.0, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 20.0, 1.0, 19.5, 1.0, 1.7, 1.0, 6.0)
-    add(mut v, 20.0, 1.0, 22.5, 1.0, 1.7, 1.0, 6.0)
+    add(mut v, 20.0, 0.65, 19.5, 1.0, 1.7, 1.0, 6.0)
+    add(mut v, 20.0, 0.65, 22.5, 1.0, 1.7, 1.0, 6.0)
     add(mut v, 27.0, 8.0, 21.0, 3.4, 1.8, 1.0, 6.0)
     add(mut v, 22.0, 11.0, 24.8, 2.8, 1.4, 1.0, 7.0)
-    add(mut v, 25.0, 5.8, 12.7, 2.6, 0.6, 1.0, 0.0)
+    add(mut v, 25.0, 6.2, 12.25, 2.6, 0.6, 1.0, 0.0)
     add(mut v, 4.0, 3.0, 25.2, 3.6, 1.1, 1.0, 0.0)
     add(mut v, 26.0, 7.2, 25.2, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 26.0, 12.2, 18.2, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 32.0, 13.0, 13.6, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 11.0, 2.2, 13.6, 0.4, 0.4, 1.0, 0.0)
-    // Lounge (zone 13): sofas, tv, poll board (9), piano, fireplace.
+    add(mut v, 32.0, 13.65, 12.35, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 11.0, 0.85, 14.2, 0.4, 0.4, 1.0, 0.0)
+    // Lounge (zone 13): sofas + armchair, poll board (9), piano, fireplace.
     add(mut v, 4.0, 20.0, 17.0, 3.6, 1.1, 1.0, 0.0)
     add(mut v, 4.0, 20.0, 21.2, 3.6, 1.1, 1.0, 0.0)
-    add(mut v, 4.0, 26.0, 18.2, 1.1, 3.6, 1.0, 0.0)
-    add(mut v, 1.0, 20.8, 19.4, 2.0, 0.9, 1.0, 0.0)
-    add(mut v, 13.0, 23.0, 12.7, 3.4, 0.35, 1.0, 5.0)
+    add(mut v, 4.0, 26.0, 19.4, 1.15, 1.15, 1.0, 0.0)
+    add(mut v, 1.0, 20.8, 19.15, 2.0, 0.9, 1.0, 0.0)
     add(mut v, 7.0, 16.6, 15.8, 0.35, 2.4, 1.0, 9.0)
     add(mut v, 22.0, 31.0, 23.4, 3.0, 1.5, 1.0, 7.0)
-    add(mut v, 25.0, 32.6, 12.7, 2.6, 0.6, 1.0, 0.0)
+    add(mut v, 25.0, 32.2, 12.25, 2.6, 0.6, 1.0, 0.0)
     add(mut v, 26.0, 29.4, 15.6, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 26.0, 17.2, 23.6, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 10.0, 17.0, 25.9, 3.2, 0.7, 1.0, 11.0)
-    add(mut v, 32.0, 34.6, 25.2, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 16.8, 13.6, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 32.0, 35.6, 25.6, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 3.0, 16.35, 12.35, 0.8, 0.8, 1.0, 0.0)
     add(mut v, 11.0, 24.6, 24.8, 0.4, 0.4, 1.0, 0.0)
     // Cafe (zone 2) + private corner (zone 6): coffee counter, tables,
     // stools, corner sofas.
-    add(mut v, 12.0, 38.0, 14.2, 5.2, 1.1, 1.0, 3.0)
-    add(mut v, 8.0, 38.4, 14.35, 1.0, 0.8, 0.0, 3.0)
+    add(mut v, 12.0, 37.35, 14.2, 5.2, 1.1, 1.0, 3.0)
+    add(mut v, 8.0, 37.75, 14.35, 1.0, 0.8, 0.0, 3.0)
     add(mut v, 14.0, 38.6, 15.7, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 40.3, 15.7, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 42.0, 15.7, 0.55, 0.55, 0.0, 0.0)
@@ -387,20 +378,19 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 5.0, 44.2, 16.6, 1.5, 1.5, 1.0, 0.0)
     add(mut v, 14.0, 43.5, 17.05, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 45.9, 17.05, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 5.0, 38.5, 23.6, 1.5, 1.5, 1.0, 0.0)
-    add(mut v, 14.0, 37.8, 24.05, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 14.0, 40.2, 24.05, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 4.0, 42.0, 25.0, 4.6, 1.1, 1.0, 0.0)
-    add(mut v, 4.0, 47.2, 22.0, 1.1, 2.8, 1.0, 0.0)
+    add(mut v, 5.0, 38.9, 23.4, 1.5, 1.5, 1.0, 0.0)
+    add(mut v, 14.0, 38.25, 23.85, 0.55, 0.55, 0.0, 0.0)
+    add(mut v, 14.0, 39.35, 25.15, 0.55, 0.55, 0.0, 0.0)
+    add(mut v, 4.0, 42.0, 25.0, 4.0, 1.1, 1.0, 0.0)
+    add(mut v, 4.0, 47.6, 22.2, 1.15, 1.15, 1.0, 0.0)
     add(mut v, 1.0, 42.6, 23.1, 2.0, 0.9, 1.0, 0.0)
-    add(mut v, 10.0, 47.9, 14.0, 0.7, 2.6, 1.0, 11.0)
-    add(mut v, 32.0, 37.6, 25.8, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 10.0, 48.05, 14.0, 0.7, 2.6, 1.0, 11.0)
     add(mut v, 11.0, 46.2, 25.9, 0.4, 0.4, 1.0, 0.0)
     // Studio (zone 11, private): big whiteboard, taskboard (8), calendar
     // (13), table, desks, sofa, beanbag.
-    add(mut v, 6.0, 52.0, 12.65, 7.0, 0.35, 1.0, 1.0)
-    add(mut v, 30.0, 62.9, 16.0, 0.35, 3.2, 1.0, 8.0)
-    add(mut v, 31.0, 49.4, 14.2, 0.35, 1.8, 1.0, 13.0)
+    add(mut v, 6.0, 52.0, 12.25, 7.0, 0.35, 1.0, 1.0)
+    add(mut v, 30.0, 63.0, 16.0, 0.35, 3.2, 1.0, 8.0)
+    add(mut v, 31.0, 49.25, 14.2, 0.35, 1.8, 1.0, 13.0)
     add(mut v, 5.0, 53.5, 18.0, 5.0, 2.4, 1.0, 4.0)
     add(mut v, 2.0, 54.2, 17.15, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 2.0, 56.15, 17.15, 0.7, 0.7, 0.0, 0.0)
@@ -410,30 +400,29 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 2.0, 51.65, 24.3, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 1.0, 56.6, 23.0, 2.4, 1.1, 1.0, 0.0)
     add(mut v, 2.0, 57.45, 24.3, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 4.0, 60.2, 22.6, 1.1, 3.2, 1.0, 0.0)
+    add(mut v, 4.0, 60.2, 23.6, 1.15, 1.15, 1.0, 0.0)
     add(mut v, 26.0, 51.0, 25.6, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 32.0, 61.6, 13.4, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 11.0, 50.0, 26.4, 0.4, 0.4, 1.0, 0.0)
-    // Lobby (zone 0): sofas, notice (2), tv (5), reception, calendar
+    add(mut v, 32.0, 62.25, 12.35, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 11.0, 49.3, 27.3, 0.4, 0.4, 1.0, 0.0)
+    // Lobby (zone 0): sofas + armchair, notice (2), reception, calendar
     // (13), fireplace, shelves, bench, beanbag. Spawn (12, 38) is clear.
     add(mut v, 4.0, 4.0, 33.0, 3.6, 1.1, 1.0, 0.0)
     add(mut v, 4.0, 4.0, 37.2, 3.6, 1.1, 1.0, 0.0)
-    add(mut v, 4.0, 9.6, 34.4, 1.1, 3.6, 1.0, 0.0)
+    add(mut v, 4.0, 9.6, 35.35, 1.15, 1.15, 1.0, 0.0)
     add(mut v, 1.0, 4.8, 35.3, 2.0, 0.9, 1.0, 0.0)
-    add(mut v, 7.0, 0.65, 32.8, 0.35, 2.4, 1.0, 2.0)
-    add(mut v, 13.0, 6.0, 28.7, 3.4, 0.35, 1.0, 5.0)
+    add(mut v, 7.0, 0.62, 32.8, 0.35, 2.4, 1.0, 2.0)
     add(mut v, 12.0, 17.0, 31.0, 4.6, 1.1, 1.0, 0.0)
     add(mut v, 2.0, 18.95, 29.6, 0.7, 0.7, 0.0, 0.0)
     add(mut v, 14.0, 17.8, 32.5, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 19.8, 32.5, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 31.0, 22.0, 28.7, 1.8, 0.35, 1.0, 13.0)
-    add(mut v, 25.0, 19.6, 42.6, 3.0, 0.6, 1.0, 0.0)
-    add(mut v, 10.0, 0.8, 40.0, 0.7, 3.0, 1.0, 11.0)
-    add(mut v, 10.0, 13.6, 42.5, 4.0, 0.7, 1.0, 11.0)
+    add(mut v, 31.0, 22.0, 28.25, 1.8, 0.35, 1.0, 13.0)
+    add(mut v, 25.0, 19.6, 42.75, 3.0, 0.6, 1.0, 0.0)
+    add(mut v, 10.0, 0.65, 40.0, 0.7, 3.0, 1.0, 11.0)
+    add(mut v, 10.0, 13.6, 42.65, 4.0, 0.7, 1.0, 11.0)
     add(mut v, 19.0, 15.0, 37.8, 2.2, 0.7, 0.0, 0.0)
     add(mut v, 26.0, 11.4, 41.0, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 32.0, 23.2, 40.2, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 1.2, 29.8, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 32.0, 24.3, 39.0, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 3.0, 0.65, 29.0, 0.8, 0.8, 1.0, 0.0)
     add(mut v, 11.0, 13.4, 32.4, 0.4, 0.4, 1.0, 0.0)
     // Terrace (zone 10): pond (solid), fountain (12), trees, benches,
     // umbrellas, flowerbeds, big plants.
@@ -449,30 +438,25 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 19.0, 33.4, 31.2, 2.2, 0.7, 0.0, 0.0)
     add(mut v, 28.0, 29.2, 34.2, 0.7, 0.7, 1.0, 0.0)
     add(mut v, 28.0, 44.2, 38.2, 0.7, 0.7, 1.0, 0.0)
-    add(mut v, 29.0, 27.0, 42.4, 5.0, 0.8, 1.0, 0.0)
-    add(mut v, 29.0, 37.0, 42.4, 6.0, 0.8, 1.0, 0.0)
-    add(mut v, 29.0, 46.2, 30.0, 1.6, 3.2, 1.0, 0.0)
-    add(mut v, 32.0, 26.8, 35.6, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 30.4, 41.0, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 27.0, 42.55, 5.0, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 37.0, 42.55, 6.0, 0.8, 1.0, 0.0)
+    add(mut v, 29.0, 47.15, 30.0, 1.6, 3.2, 1.0, 0.0)
+    add(mut v, 3.0, 30.0, 40.6, 0.8, 0.8, 1.0, 0.0)
     // Focus C (zone 12, private): desk, whiteboard, timer lamp, sofa,
     // beanbag, shelf, calendar, table, big plant.
     add(mut v, 1.0, 51.6, 31.0, 3.0, 1.2, 1.0, 0.0)
     add(mut v, 2.0, 52.75, 32.4, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 13.0, 52.65, 31.14, 0.9, 0.28, 0.0, 0.0)
-    add(mut v, 6.0, 56.0, 28.65, 4.0, 0.35, 1.0, 1.0)
+    add(mut v, 6.0, 56.0, 28.25, 4.0, 0.35, 1.0, 1.0)
     add(mut v, 11.0, 61.2, 30.8, 0.4, 0.4, 1.0, 10.0)
     add(mut v, 4.0, 51.6, 37.0, 4.0, 1.1, 1.0, 0.0)
     add(mut v, 26.0, 57.6, 37.0, 1.1, 1.1, 0.0, 0.0)
-    add(mut v, 10.0, 62.5, 34.0, 0.7, 4.0, 1.0, 11.0)
-    add(mut v, 31.0, 49.4, 31.6, 0.35, 1.8, 1.0, 13.0)
+    add(mut v, 10.0, 62.65, 34.0, 0.7, 4.0, 1.0, 11.0)
+    add(mut v, 31.0, 49.25, 31.6, 0.35, 1.8, 1.0, 13.0)
     add(mut v, 1.0, 53.2, 39.6, 2.0, 0.9, 1.0, 0.0)
-    add(mut v, 32.0, 50.0, 41.2, 1.1, 1.1, 1.0, 0.0)
-    add(mut v, 3.0, 61.8, 41.8, 0.8, 0.8, 1.0, 0.0)
-    // Corridor dressing.
-    add(mut v, 3.0, 15.2, 9.2, 0.8, 0.8, 1.0, 0.0)
-    add(mut v, 19.0, 24.0, 9.6, 2.2, 0.7, 0.0, 0.0)
-    add(mut v, 7.0, 26.0, 8.4, 2.2, 0.35, 1.0, 2.0)
-    add(mut v, 3.0, 12.4, 25.8, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 32.0, 49.3, 42.25, 1.1, 1.1, 1.0, 0.0)
+    add(mut v, 3.0, 62.5, 42.5, 0.8, 0.8, 1.0, 0.0)
+    // One corridor plant, flush to the game/lounge partition.
+    add(mut v, 3.0, 13.9, 25.8, 0.8, 0.8, 1.0, 0.0)
     v
 }
 
@@ -876,9 +860,9 @@ priv fn is_table_type(t: f64) -> bool {
 // Facing for a seat: toward the nearest adjacent table/counter (rect
 // gap <= 0.8; real chair-table gaps are 0.15..0.7), dominant axis of
 // seat-centre -> table-centre (0 south, 1 north, 2 west, 3 east).
-// Fallback with no table: horizontal sofa/bench faces south (matching
-// the sprite), vertical sofa faces west (all four sit on a room's east
-// side); chair/stool/beanbag keep the current facing.
+// Fallback with no table: sofa/bench/armchair face south (matching the
+// sprite; an armchair is a single 1.15x1.15 sofa); chair/stool/beanbag
+// keep the current facing.
 priv fn seat_dir(objs: Vec<Obj>, seat: Obj, cur_dir: u32) -> u32 {
     let best = 1000000.0
     let dir = cur_dir
@@ -908,7 +892,7 @@ priv fn seat_dir(objs: Vec<Obj>, seat: Obj, cur_dir: u32) -> u32 {
         return dir
     }
     if seat.t == 4.0 || seat.t == 19.0 {
-        if seat.w >= seat.h { 0u32 } else { 2u32 }
+        0u32
     } else {
         cur_dir
     }
@@ -1877,8 +1861,10 @@ test "interact finds the v1 objects" {
     assert interact_of(o).id == 3u32
     teleport_office(mut o, 56.0, 7.6)
     assert interact_of(o).id == 4u32
+    // The tv interact (5) is retired: standing where the lounge tv was
+    // must not report it (nearest is the poll board, out of reach).
     teleport_office(mut o, 24.7, 14.2)
-    assert interact_of(o).id == 5u32
+    assert interact_of(o).id != 5u32
     teleport_office(mut o, 24.0, 36.0)
     assert interact_of(o).id == 0u32
     assert interact_of(o).dist > 1.7
@@ -2003,12 +1989,22 @@ test "objects and zones exports are well formed" {
     }
     let k = 0u64
     while k < 35u64 {
-        assert seen_type[k]
+        // Type 13 (tv) is retired and must stay gone.
+        if k == 13u64 {
+            assert !seen_type[k]
+        } else {
+            assert seen_type[k]
+        }
         k = k + 1u64
     }
     let m = 1u64
     while m < 14u64 {
-        assert seen_interact[m]
+        // Interact 5 (tv) is retired and must stay gone.
+        if m == 5u64 {
+            assert !seen_interact[m]
+        } else {
+            assert seen_interact[m]
+        }
         m = m + 1u64
     }
     let zout = Vec.filled<f32>(84u64, 0.0f32)
@@ -2276,12 +2272,22 @@ test "long seat snap clamps the long axis and fallback facings hold" {
     assert sit_office(mut o, 1u32) == 1u32
     assert near_eq(o.x, 4.35, 0.001) && near_eq(o.y, 33.55, 0.001)
     assert o.dir == 0u32
-    // Vertical lobby sofa (9.6, 34.4, 1.1, 3.6) faces west; x is the
-    // short-axis centre, y clamps along the long axis.
-    teleport_office(mut o, 8.8, 36.2)
+    // Lobby armchair (9.6, 35.35, 1.15, 1.15) is a single seat: snap to
+    // its exact centre from any side, facing south like the sprite.
+    teleport_office(mut o, 8.8, 35.9)
     assert sit_office(mut o, 1u32) == 1u32
-    assert near_eq(o.x, 10.15, 0.001) && near_eq(o.y, 36.2, 0.001)
-    assert o.dir == 2u32
+    assert near_eq(o.x, 10.175, 0.001) && near_eq(o.y, 35.925, 0.001)
+    assert o.dir == 0u32
+    teleport_office(mut o, 10.175, 37.4)
+    assert sit_office(mut o, 1u32) == 1u32
+    assert near_eq(o.x, 10.175, 0.001) && near_eq(o.y, 35.925, 0.001)
+    assert o.dir == 0u32
+    // An occupied armchair refuses a second sitter outright.
+    set_peer2_office(mut o, 0u32, 1u32, 10.175, 35.925, 0u32, 1u32, 0u32, 1u32, 0u32)
+    teleport_office(mut o, 10.175, 34.4)
+    assert sit_office(mut o, 1u32) == 2u32
+    assert !o.sitting
+    set_peer2_office(mut o, 0u32, 0u32, 10.175, 35.925, 0u32, 1u32, 0u32, 0u32, 0u32)
     // Bench faces south; beanbag keeps the current facing.
     teleport_office(mut o, 31.0, 39.6)
     o.dir = 1u32

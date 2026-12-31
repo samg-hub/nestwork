@@ -175,7 +175,7 @@ export function init(ctx) {
     safe(() => {
       const url = new URL(location.href);
       url.searchParams.delete("name"); url.searchParams.delete("avatar");
-      if (room && room !== "main") url.searchParams.set("room", room); else url.searchParams.delete("room");
+      url.searchParams.delete("room"); // one shared room for everyone
       url.searchParams.set("auto", "1"); // rejoin at once under the saved name
       location.href = url.toString();
     });
@@ -499,7 +499,7 @@ export function init(ctx) {
   function inviteUrl() {
     const url = new URL(location.href);
     url.searchParams.delete("auto"); url.searchParams.delete("name"); url.searchParams.delete("avatar");
-    if (myRoom() !== "main") url.searchParams.set("room", myRoom()); else url.searchParams.delete("room");
+    url.searchParams.delete("room"); // invite always points at the one shared room
     return url.toString();
   }
   async function copyText(text) {
@@ -570,15 +570,6 @@ export function init(ctx) {
         else status.textContent = "Copy failed - long-press the link above to copy it manually.";
       });
       actions.appendChild(copyBtn);
-      if (room !== "main") {
-        const codeBtn = el("button", "ux-social-btn", "\u{1F511} Copy office code (" + room + ")");
-        codeBtn.type = "button";
-        codeBtn.addEventListener("click", async () => {
-          if (await copyText(room)) flashCopied(codeBtn, "Office code copied - teammates type it on the join screen.");
-          else status.textContent = "Copy failed - the code is " + room + ".";
-        });
-        actions.appendChild(codeBtn);
-      }
       const closeBtn = el("button", "ux-social-btn ux-social-btn-quiet", "Close");
       closeBtn.type = "button";
       closeBtn.addEventListener("click", closeModal);

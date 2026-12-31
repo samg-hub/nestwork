@@ -154,9 +154,9 @@ function peerOf(state) {
 }
 
 function roomCodeOf(request) {
-  const raw = new URL(request.url).searchParams.get("room");
-  if (raw === null) return "main";
-  return ROOM_RE.test(raw) ? raw : null;
+  // One shared room for everyone. Legacy ?room= codes are ignored so old
+  // invite links land in the main room instead of spawning a private one.
+  return "main";
 }
 
 export class OfficeRoom {

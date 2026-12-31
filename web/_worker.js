@@ -14,11 +14,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/ws" || url.pathname === "/api/turn") {
-      const raw = url.searchParams.get("room");
-      const room = raw === null ? "main" : raw;
-      if (!ROOM_RE.test(room)) {
-        return Response.json({ ok: false, error: "invalid room" }, { status: 400 });
-      }
+      const room = "main"; // one shared room: legacy ?room= codes land here too
       if (!env.ROOM) {
         if (url.pathname === "/api/turn") {
           // No room binding: TURN simply is not configured; clients stay STUN-only.

@@ -56,8 +56,7 @@ export class NetClient {
   // Optional opts: { url, room } — in the browser, read from ?ws= and ?room=.
   constructor(opts = {}) {
     const q = pageParams();
-    this.room = validRoom(opts.room) ? opts.room.toLowerCase()
-      : validRoom(q.get("room")) ? q.get("room").toLowerCase() : "main";
+    this.room = "main"; // one shared room; any legacy ?room= code is ignored
     this.baseUrl = opts.url || null;
     this.url = this.baseUrl ? resolveWsUrlWith(this.baseUrl, this.room) : resolveWsUrl(this.room);
     this.ws = null;
@@ -132,8 +131,7 @@ export class NetClient {
 
   // Room switch: close the current connection and reconnect to the new room with the same identity.
   setRoom(code, reconnect = true) {
-    if (!validRoom(code)) return false;
-    const room = code.toLowerCase();
+    const room = "main"; // room switching is retired: everyone shares one room
     if (room === this.room && this.ws) return true;
     this.room = room;
     this.url = this.baseUrl ? resolveWsUrlWith(this.baseUrl, room, true) : resolveWsUrl(room);
