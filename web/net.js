@@ -439,6 +439,7 @@ export class NetClient {
   }
   knock(to) { return this.sendQueued({ t: "knock", to }); }
   emote(kind) { return this.sendQueued({ t: "emote", kind: Math.max(0, Math.min(3, Math.round(kind) || 0)) }); }
+  feed(x, y) { return this.sendQueued({ t: "feed", x, y }); }
   sit(on) { this.lastSit = on ? 1 : 0; return this.sendQueued({ t: "sit", on: this.lastSit }); }
   look(look, title) {
     const clean = cleanLook(look);

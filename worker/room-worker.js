@@ -26,6 +26,7 @@ const NOTE_INTERVAL_MS = 500;
 const REACT_INTERVAL_MS = 250;
 const KNOCK_INTERVAL_MS = 1500;
 const EMOTE_INTERVAL_MS = 400;
+const FEED_INTERVAL_MS = 6000;
 const SIT_INTERVAL_MS = 150;
 const LOOK_INTERVAL_MS = 250;
 const STATUS_INTERVAL_MS = 200;
@@ -550,6 +551,8 @@ export class OfficeRoom {
       lastReact: 0,
       lastKnock: 0,
       lastEmote: 0,
+        lastFeed: 0,
+      lastFeed: 0,
       lastSit: 0,
       lastLook: 0,
       lastStatus: 0,
@@ -882,6 +885,23 @@ export class OfficeRoom {
         state.emote = kind;
         this.save(ws, state);
         this.broadcast({ t: "emote", id: state.id, kind, ts: now }, ws);
+        return;
+      }
+
+      case "feed": {
+        // Feed the terrace koi: broadcast pellet point so every
+        // client gathers the fish at the same spot. Pond rect is
+        // x32..39 y36..40; accept a small margin, reject the rest.
+        if (now - state.lastFeed < FEED_INTERVAL_MS) return;
+        const fx = Number(msg.x), fy = Number(msg.y);
+        if (!Number.isFinite(fx) || !Number.isFinite(fy) ||
+            fx < 31.5 || fx > 39.5 || fy < 35.5 || fy > 40.5) {
+          this.noteBad(ws, state, now, "invalid feed");
+          return;
+        }
+        state.lastFeed = now;
+        this.save(ws, state);
+        this.broadcast({ t: "feed", id: state.id, x: fx, y: fy, ts: now }, ws);
         return;
       }
 

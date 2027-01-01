@@ -74,6 +74,7 @@ const NOTE_INTERVAL_MS = 500;
 const REACT_INTERVAL_MS = 250;
 const KNOCK_INTERVAL_MS = 1500;
 const EMOTE_INTERVAL_MS = 400;
+const FEED_INTERVAL_MS = 6000;
 const SIT_INTERVAL_MS = 150;
 const LOOK_INTERVAL_MS = 250;
 const STATUS_INTERVAL_MS = 200;
@@ -422,6 +423,16 @@ function handleMessage(client, raw, isBinary) {
       state.lastEmote = now;
       state.emote = kind;
       broadcast(room, { t: "emote", id: state.id, kind, ts: now }, client);
+      return;
+    }
+    case "feed": {
+      if (now - state.lastFeed < FEED_INTERVAL_MS) return;
+      const fx = Number(msg.x), fy = Number(msg.y);
+      if (!Number.isFinite(fx) || !Number.isFinite(fy) ||
+          fx < 31.5 || fx > 39.5 || fy < 35.5 || fy > 40.5)
+        return noteBad(client, now, "invalid feed");
+      state.lastFeed = now;
+      broadcast(room, { t: "feed", id: state.id, x: fx, y: fy, ts: now }, client);
       return;
     }
     case "sit": {
@@ -872,7 +883,7 @@ server.on("upgrade", (req, socket, head) => {
         x: SPAWN.x, y: SPAWN.y, dir: SPAWN.dir, status: 0, statusText: "",
         sitting: false, emote: 0, abuse: 0, lastBad: 0,
         lastChat: 0, lastDm: 0, lastNote: 0, lastReact: 0,
-        lastKnock: 0, lastEmote: 0, lastSit: 0, lastLook: 0,
+        lastKnock: 0, lastEmote: 0, lastFeed: 0, lastSit: 0, lastLook: 0,
         lastStatus: 0, lastVoice: 0,
         moveWin: 0, moveCount: 0, sigWin: 0, sigCount: 0,
         boardWin: 0, boardCount: 0, syncWin: 0, syncCount: 0,

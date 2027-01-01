@@ -61,6 +61,7 @@ const S = {
   emote: 0, emoteUntil: 0, sitting: false, typingById: new Map(),
   spotlightId: null, qualityByPeer: new Map(), rtcStateByPeer: new Map(),
   pendingSit: null,
+  feed: null, feedCooldownUntil: 0,
   fps: 0, frameMs: 0, readyFlag: false, modules: {}, modulesReady: false,
   prevZone: 7, prevPos: null,
 };
@@ -708,6 +709,11 @@ net.on("emote", (msg) => {
   peer.emoteUntil = performance.now() + 2600;
   pushPeerToBlood(peer);
 });
+net.on("feed", (msg) => {
+  const fx = Number(msg.x), fy = Number(msg.y);
+  if (!Number.isFinite(fx) || !Number.isFinite(fy)) return;
+  S.feed = { x: fx, y: fy, at: performance.now() };
+});
 net.on("sit", (msg) => {
   const peer = S.peers.get(msg.id ?? msg.from);
   if (!peer) return;
@@ -1112,6 +1118,8 @@ function frame(ts) {
       dayPhase: S.dayPhase, zoom: S.zoom, quality: S.quality,
       follow: followPeer ? { x: followPeer.x, y: followPeer.y } : null,
       target: scene.targetActive ? { x: scene.targetX, y: scene.targetY } : null,
+      feed: S.feed ? { x: S.feed.x, y: S.feed.y,
+        age: (performance.now() - S.feed.at) / 1000 } : null,
     });
   } catch (_) {
     showBanner("Rendering hit a problem; please refresh.", "warn");
@@ -1191,6 +1199,39 @@ function updateZoneAndInteract(scene) {
     prompt.hidden = true;
     btn.classList.remove("ready");
   }
+  updateFeedButton(scene);
+}
+
+// ---------- feed the fish ----------
+// Terrace pond rect (type 18 object): x32..39, y36..40.
+const POND = { x: 32, y: 36, w: 7, h: 4 };
+function pondDistance(x, y) {
+  const dx = Math.max(POND.x - x, 0, x - (POND.x + POND.w));
+  const dy = Math.max(POND.y - y, 0, y - (POND.y + POND.h));
+  return Math.hypot(dx, dy);
+}
+function updateFeedButton(scene) {
+  const btn = $("feed-btn");
+  if (!btn) return;
+  const near = pondDistance(scene.x, scene.y) < 2.4;
+  btn.hidden = !near;
+  if (near) btn.disabled = performance.now() < S.feedCooldownUntil;
+}
+function feedFish() {
+  if (!S.scene || performance.now() < S.feedCooldownUntil) return;
+  if (pondDistance(S.scene.x, S.scene.y) >= 2.4) return;
+  // Pellets land on the water nearest the player, inset from the
+  // pond edge so the koi gather on the player's side.
+  const cx = POND.x + POND.w / 2, cy = POND.y + POND.h / 2;
+  let dx = S.scene.x - cx, dy = S.scene.y - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  dx /= len; dy /= len;
+  const fx = cx + dx * (POND.w / 2 - 1.1);
+  const fy = cy + dy * (POND.h / 2 - 0.8);
+  S.feed = { x: fx, y: fy, at: performance.now() };
+  S.feedCooldownUntil = performance.now() + 6000;
+  try { net.feed(fx, fy); } catch (_) {}
+  updateFeedButton(S.scene);
 }
 
 // ---------- labels ----------
@@ -1797,6 +1838,7 @@ function setupUi() {
   $("interact-prompt").addEventListener("click", doInteract);
   $("interact-btn").addEventListener("click", doInteract);
   $("sit-btn").addEventListener("click", toggleSit);
+  $("feed-btn")?.addEventListener("click", feedFish);
   window.addEventListener("resize", () => { S.renderer?.resize(); });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) { lastTs = 0; accMs = 0; }
@@ -1853,6 +1895,8 @@ window.__office = {
   ping: () => net.latencyMs ?? net.pingMs ?? null,
   join: (name, avatar) => joinOffice(name, avatar ?? 0),
   grandma: () => grandmaState(Date.now() / 1000, S.objects),
+  feedFish: () => feedFish(),
+  feedState: () => S.feed ? { ...S.feed, age: (performance.now() - S.feed.at) / 1000 } : null,
 };
 
 // ---------- boot ----------

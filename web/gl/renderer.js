@@ -13,6 +13,31 @@
 import { buildAtlas } from './atlas.js';
 
 const MAP_W = 64, MAP_H = 50;
+// Floor-painting rect per zone id [x, y, w, h] in tiles. Zone rects
+// from the core stop one tile short of the walls/partitions between
+// rooms, which left a beige corridor strip showing between every
+// room floor and its wall. These rects extend each room floor flush
+// to its wall/partition centreline (and under the perimeter walls),
+// so floors meet walls with no gap strip anywhere. The only true
+// corridor floor left is the west hall south of the focus rooms.
+// Gameplay zones (zone_at in the core) are unchanged. Verified by
+// tools/qa-wall-gaps.mjs (whole-map sweep, zero gap tiles).
+const FLOOR_RECT = [
+  [0, 28, 26, 22],   // 0 lobby: west to perimeter, east to terrace partition x26, north to y28 separator
+  [49, 0, 15, 12],   // 1 meeting
+  [37, 12, 12, 16],  // 2 cafe
+  [0, 0, 7, 8],      // 3 focus A
+  [7, 0, 7, 8],      // 4 focus B (west strip x7 is B side of the A/B wall)
+  [30, 0, 19, 12],   // 5 open work (east strip x48 up to meeting wall)
+  [41, 21, 8, 6],    // 6 cafe private corner (inside cafe)
+  null,              // 7 corridor remainder
+  [14, 0, 16, 12],   // 8 library (west x14, east x29 up to partitions)
+  [0, 12, 15, 16],   // 9 game room
+  [26, 28, 23, 22],  // 10 terrace (east x48 up to focus C wall)
+  [49, 12, 15, 16],  // 11 studio
+  [49, 28, 15, 22],  // 12 focus C
+  [15, 12, 22, 16],  // 13 lounge (west x15, east x36 up to partitions)
+];
 const MAX_QUADS = 16384;
 const FLOATS_PER_VERT = 8; // x, y, u, v, r, g, b, a
 const TERRACE = { x: 26, y: 29, w: 22, h: 20 };
@@ -136,26 +161,9 @@ const ZONE_TINT = [
 ];
 const ZONE_WARM = [0.55, 0.3, 0.85, 0.5, 0.5, 0.15, 0.85, 0.4, 0.8, 0.6, 0.2, 0.3, 0.7, 0.85];
 
-// Ceiling pendants: [x, y, r, g, b, radius] over tables/desks. The
-// fixture is drawn above the furniture pass; its pool lands on the
-// floor pass. Colour temperature is the room's lighting identity:
-// workspace cool white, cafe/lounge amber, library warm, game violet.
-const PENDANTS = [
-  [12, 37.4, 1.0, 0.82, 0.52, 3.4], [12, 47.2, 1.0, 0.82, 0.52, 3.0], // lobby
-  [35.5, 4.6, 0.82, 0.90, 1.0, 3.6], [42.5, 4.6, 0.82, 0.90, 1.0, 3.6],
-  [39, 9.3, 0.82, 0.90, 1.0, 3.4], [33.3, 9.3, 0.82, 0.90, 1.0, 2.8], // workspace
-  [56, 5.5, 0.88, 0.96, 0.94, 4.2],                                   // meeting
-  [19.5, 5.6, 1.0, 0.76, 0.46, 3.0], [24.5, 5.6, 1.0, 0.76, 0.46, 3.0],
-  [18.4, 9.4, 1.0, 0.76, 0.46, 3.2],                                  // library
-  [39.2, 19.0, 1.0, 0.72, 0.42, 2.8], [44.9, 17.4, 1.0, 0.72, 0.42, 2.8],
-  [39.6, 24.2, 1.0, 0.72, 0.42, 2.8], [46.2, 23.9, 1.0, 0.70, 0.40, 3.0], // cafe
-  [21.8, 19.6, 1.0, 0.74, 0.48, 3.6], [31, 24.2, 1.0, 0.74, 0.48, 3.0],   // lounge
-  [4.2, 15.8, 0.80, 0.62, 1.0, 3.0], [10.2, 15.8, 0.80, 0.62, 1.0, 3.0],
-  [9.7, 21.9, 0.70, 0.85, 1.0, 3.4],                                  // game
-  [56, 19.2, 0.80, 0.92, 1.0, 4.0],                                   // studio
-  [4, 4.4, 0.86, 0.80, 1.0, 2.6], [11, 4.4, 0.86, 0.80, 1.0, 2.6],     // focus A/B
-  [56, 38.5, 0.88, 0.80, 1.0, 3.6],                                   // focus C
-];
+// Ceiling pendant lights removed everywhere at Amir's order
+// (2027-01-01): no hanging fixtures, no pendant pools. Interior
+// light comes from floor/desk lamps, fireplace and windows.
 // Wall decor on north walls: [sprite, x, y, w, h]. Paintings/clock
 // existed in the atlas but were never drawn.
 const DECOR = [
@@ -1090,7 +1098,7 @@ export function createRenderer(canvas) {
   }
 
   // ---- ambient particles (deterministic, stateless) ----
-  function drawParticles(time, qMul, viewL, viewT, viewW, viewH) {
+  function drawParticles(time, qMul, viewL, viewT, viewW, viewH, feed) {
     // sun / moon + stars + dusk birds live in screen space, drawn earlier.
     // dust motes drifting in light
     if (pal.dustA > 0.03) {
@@ -1145,49 +1153,90 @@ export function createRenderer(canvas) {
           0.20 * Math.sin(cyc * Math.PI));
       }
     }
-    // pond ripples + sparkle + swimming koi
+    // pond ripples + sparkle + swimming koi (+ feed-the-fish)
     for (const o of ponds) {
       const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
       // Seven koi swim smooth Lissajous paths inside the pond ellipse,
       // heading along their velocity, tails alternating frames, with a
       // soft shadow under each and an occasional surface ripple/bubble.
+      // When feed pellets land (view.feed {x, y, age}), every koi
+      // gathers at the feeding point, nibbles there a few seconds,
+      // then blends back to its normal path.
       const FISH = 7;
-      for (let i = 0; i < FISH; i++) {
+      const feedAge = feed && isFinite(feed.age) ? feed.age : -1;
+      const feeding = feedAge >= 0 && feedAge < 8 &&
+        feed.x > o.x - 0.5 && feed.x < o.x + o.w + 0.5 &&
+        feed.y > o.y - 0.5 && feed.y < o.y + o.h + 0.5;
+      const smooth = (a, b, t) => { const u = clamp((t - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+      const gather = feeding ? smooth(0.15, 1.9, feedAge) * (1 - smooth(5.6, 7.6, feedAge)) : 0;
+      const fishPos = (i, t) => {
         const h1 = hash1(i * 17 + 400), h2 = hash1(i * 29 + 700);
-        const sp = 0.16 + h1 * 0.13;                 // laps/sec-ish
+        const sp = 0.16 + h1 * 0.13;
         const ph = h2 * Math.PI * 2;
         const rx = o.w * (0.20 + h1 * 0.13), ry = o.h * (0.18 + h2 * 0.13);
         const dir = i % 2 ? -1 : 1;
-        const a = time * sp * Math.PI * 2 * dir + ph;
-        const fx = cx + Math.cos(a) * rx + Math.sin(a * 2.3 + ph) * o.w * 0.045;
-        const fy = cy + Math.sin(a) * ry + Math.cos(a * 1.7 + ph) * o.h * 0.05;
-        const vx = -Math.sin(a) * rx * dir + Math.cos(a * 2.3 + ph) * o.w * 0.10 * dir;
-        const vy = Math.cos(a) * ry * dir - Math.sin(a * 1.7 + ph) * o.h * 0.085 * dir;
-        const heading = Math.atan2(vy, vx);
+        const a = t * sp * Math.PI * 2 * dir + ph;
+        let fx = cx + Math.cos(a) * rx + Math.sin(a * 2.3 + ph) * o.w * 0.045;
+        let fy = cy + Math.sin(a) * ry + Math.cos(a * 1.7 + ph) * o.h * 0.05;
+        if (gather > 0) {
+          // Ring slot around the pellets, slowly circling/nibbling.
+          const slot = i / FISH * Math.PI * 2 + t * 0.55 * (i % 2 ? -1 : 1);
+          const gr = 0.42 + h1 * 0.5;
+          const gx = feed.x + Math.cos(slot) * gr;
+          const gy = feed.y + Math.sin(slot) * gr * 0.62;
+          fx += (gx - fx) * gather;
+          fy += (gy - fy) * gather;
+        }
+        return [fx, fy];
+      };
+      for (let i = 0; i < FISH; i++) {
+        const h1 = hash1(i * 17 + 400), h2 = hash1(i * 29 + 700);
+        const [fx, fy] = fishPos(i, time);
+        const [nx2, ny2] = fishPos(i, time + 0.06);
+        const heading = Math.atan2(ny2 - fy, nx2 - fx);
         const wiggle = Math.sin(time * (7 + h1 * 4) + i * 2.1) * 0.16;
         const len = 1.05 + h2 * 0.5, wid = len * 0.56;
-        const depth = 0.82 + 0.18 * Math.sin(time * 0.7 + i * 1.7); // surfacing cycle
+        const depth = gather > 0.4 ? 1 : 0.82 + 0.18 * Math.sin(time * 0.7 + i * 1.7);
         glowW(fx - len * 0.42 + 0.05, fy - wid * 0.30 + 0.07, len * 0.84, wid * 0.62,
           DISC, 0.05, 0.22, 0.28, 0.30 * depth);
         const frame = Math.sin(time * (7 + h1 * 4) + i * 2.1) > 0 ? 'a' : 'b';
         const reg = U('koi' + (i % 4) + frame);
         quadRotC(fx, fy, len, wid, reg, heading + wiggle,
           0.96, 1.0, 1.0, 0.90 + 0.10 * depth);
-        // ripple ring when a fish nears the surface
-        const surf = Math.max(0, Math.sin(time * 0.7 + i * 1.7));
+        // ripple ring when a fish nears the surface / nibbles pellets
+        const surf = gather > 0.4 ? 1 : Math.max(0, Math.sin(time * 0.7 + i * 1.7));
         if (surf > 0.86) {
           const cyc = frac(time / 1.4 + i * 0.37);
           const rw = len * (0.5 + cyc * 1.1);
           glowW(fx - rw / 2, fy - rw * 0.22, rw, rw * 0.44, RING,
             0.85, 0.96, 1.0, 0.4 * (1 - cyc) * surf);
         }
-        // rising bubbles
-        if (quality > 0) for (let bI = 0; bI < 2; bI++) {
+        // rising bubbles (more while feeding)
+        if (quality > 0) for (let bI = 0; bI < (gather > 0.4 ? 3 : 2); bI++) {
           const cyc = frac(time / 2.2 + i * 0.31 + bI * 0.5);
           const bx = fx - Math.cos(heading) * len * 0.3 + Math.sin(cyc * 9 + i) * 0.05;
           const by = fy - Math.sin(heading) * len * 0.3 - cyc * 0.22;
           const bs = 0.035 + cyc * 0.05;
           glowW(bx - bs / 2, by - bs / 2, bs, bs, RING, 0.9, 0.98, 1.0, 0.55 * (1 - cyc));
+        }
+      }
+      // Feed pellets: scatter on the water, ripple, then sink away
+      // as the koi eat them.
+      if (feeding && feedAge < 5.5) {
+        for (let i = 0; i < 16; i++) {
+          const h1 = hash1(i * 41 + 900), h2 = hash1(i * 53 + 1200);
+          const px2 = feed.x + (h1 - 0.5) * 1.15;
+          const py2 = feed.y + (h2 - 0.5) * 0.7;
+          const sink = clamp(feedAge / 5.5, 0, 1);
+          const ps = 0.075 * (1 - sink * 0.55);
+          glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DOT,
+            0.55, 0.38, 0.20, 0.95 * (1 - sink * sink));
+        }
+        if (feedAge < 2.4) for (let i = 0; i < 3; i++) {
+          const cyc = frac(feedAge / 1.6 + i / 3);
+          const rw = 0.5 + cyc * 2.4;
+          glowW(feed.x - rw / 2, feed.y - rw * 0.22, rw, rw * 0.44, RING,
+            0.88, 0.97, 1.0, 0.55 * (1 - cyc));
         }
       }
       for (let i = 0; i < 3; i++) {
@@ -1415,8 +1464,14 @@ export function createRenderer(canvas) {
       for (let zy = 0; zy < MAP_H; zy++) for (let zx = 0; zx < MAP_W; zx++) {
         let best = 7, area = Infinity;
         for (const z of zones) {
-          if (zx + 0.5 >= z.x && zx + 0.5 < z.x + z.w && zy + 0.5 >= z.y && zy + 0.5 < z.y + z.h) {
-            const a = z.w * z.h;
+          // Paint floors flush to walls (FLOOR_RECT), not just to
+          // the gameplay zone rect, so no corridor strip shows
+          // between a room floor and its wall/partition.
+          const fr = FLOOR_RECT[clamp(z.id | 0, 0, 13)];
+          const rx = fr ? fr[0] : z.x, ry = fr ? fr[1] : z.y;
+          const rw = fr ? fr[2] : z.w, rh = fr ? fr[3] : z.h;
+          if (zx + 0.5 >= rx && zx + 0.5 < rx + rw && zy + 0.5 >= ry && zy + 0.5 < ry + rh) {
+            const a = rw * rh;
             if (a <= area) { area = a; best = clamp(z.id | 0, 0, 13); }
           }
         }
@@ -1450,7 +1505,13 @@ export function createRenderer(canvas) {
       const zid = clamp(z.id | 0, 0, 13);
       if (zid === 7 || !inView(z.x, z.y, z.w, z.h, 1)) continue;
       const st = ZONE_STYLE[zid], c = st.inlay;
-      const ix = z.x + 0.14, iy = z.y + 0.14, iw = z.w - 0.28, ih = z.h - 0.28, lw = 0.07;
+      // Inlay border sits well inside the room (0.55 from the floor
+      // edge at the wall) so it reads as a floor border, not as a
+      // glowing gap line along the wall/partition.
+      const fr = FLOOR_RECT[zid];
+      const fx = fr ? fr[0] : z.x, fy = fr ? fr[1] : z.y;
+      const fw = fr ? fr[2] : z.w, fh = fr ? fr[3] : z.h;
+      const ix = fx + 0.55, iy = fy + 0.55, iw = fw - 1.10, ih = fh - 1.10, lw = 0.07;
       const ia = 0.34 + 0.14 * pal.windowA; // wave100 stronger inlay
       glowW(ix, iy, iw, lw, WHITE, c[0], c[1], c[2], ia);
       glowW(ix, iy + ih - lw, iw, lw, WHITE, c[0], c[1], c[2], ia);
@@ -1588,22 +1649,12 @@ export function createRenderer(canvas) {
         }
       }
     }
-    // Ceiling pendant pools (interior light takes over at dusk/night)
-    if (pal.ceil > 0.03) {
-      for (const [px2, py2, pr, pg, pb, prad] of PENDANTS) {
-        if (!inView(px2 - prad, py2 - prad, prad * 2, prad * 2, 1)) continue;
-        glowW(px2 - prad, py2 - prad * 0.72, prad * 2, prad * 1.44, DISC,
-          pr, pg, pb, 0.14 * pal.ceil); // wave100
-        glowW(px2 - prad * 0.55, py2 - prad * 0.4, prad * 1.1, prad * 0.8, DISC,
-          pr, pg, pb, 0.11 * pal.ceil);
-      }
-    }
     // Lamp pools: nearly off by day, the main warm source at night.
     for (const o of lamps) {
       if (o.w < 0.35) continue; // desk lamps get a small glow instead
       const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
       glowW(o.x + o.w / 2 - 2.1, o.y + o.h - 1.55, 4.2, 3.1, DISC,
-        1.0, 0.78, 0.46, 0.055 * pal.pool * pal.ceil * flick); // wave100 warmer nights
+        1.0, 0.78, 0.46, 0.10 * pal.pool * pal.ceil * flick); // main warm source at night (pendants removed)
     }
     for (const o of fires) {
       const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7) * Math.sin(time * 3.7 + o.y);
@@ -1731,28 +1782,13 @@ export function createRenderer(canvas) {
       }
     }
 
-    // ---- wall decor, pendant fixtures, terrace string lights ----
+    // ---- wall decor, terrace string lights ----
     for (const [name, dx2, dy2, dw2, dh2] of DECOR) {
       if (!R[name] || !inView(dx2, dy2, dw2, dh2, 1)) continue;
       quadW(dx2, dy2, dw2, dh2, R[name], 1, 1, 1, 0.98);
       if (pal.ceil > 0.4) // picture light wash at dusk/night
         glowW(dx2 - 0.3, dy2 - 0.2, dw2 + 0.6, dh2 + 0.5, DISC,
           1.0, 0.80, 0.50, 0.10 * pal.ceil);
-    }
-    if (pal.ceil > 0.05) {
-      for (const [px2, py2, pr, pg, pb] of PENDANTS) {
-        if (!inView(px2 - 1, py2 - 1.6, 2, 2.6, 1)) continue;
-        // wave100: readable dome pendant (was a thin pole + dot):
-        // short cord, bronze dome seen from above, warm inner disc, bulb
-        glowW(px2 - 0.03, py2 - 0.92, 0.06, 0.62, WHITE, 0.16, 0.14, 0.12, 0.9);
-        glowW(px2 - 0.58, py2 - 0.48, 1.16, 0.86, DISC, pr, pg, pb, 0.38 * pal.ceil);
-        quadW(px2 - 0.34, py2 - 0.30, 0.68, 0.50, DISC, 0.38, 0.29, 0.18, 0.98);
-        quadW(px2 - 0.27, py2 - 0.24, 0.54, 0.40, DISC, 0.62, 0.47, 0.27, 0.98);
-        glowW(px2 - 0.20, py2 - 0.17, 0.40, 0.30, DISC, pr, pg, pb,
-          Math.min(1, 0.85 * pal.ceil));
-        glowW(px2 - 0.11, py2 - 0.13, 0.22, 0.22, DOT, 1.0, 0.92, 0.72,
-          Math.min(1, 0.95 * pal.ceil));
-      }
     }
     // wave100: cafe festoon bunting, visible by day, glowing at night
     for (const [x1, y1, x2, y2] of [[36.6, 15.2, 47.6, 15.2], [36.6, 22.6, 47.6, 22.6]]) {
@@ -1799,7 +1835,7 @@ export function createRenderer(canvas) {
 
     // ---- ambient particles over the scene ----
     if (quality > 0 || pal.fireflyA > 0.2)
-      drawParticles(time, qMul, viewL, viewT, viewW, viewH);
+      drawParticles(time, qMul, viewL, viewT, viewW, viewH, view.feed);
 
     // ---- floating interact marker ----
     if (interactObj) {
