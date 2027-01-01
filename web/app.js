@@ -3,6 +3,7 @@
 // WebGL2 is the painter. DOM draws names, chat and panels.
 import { NetClient } from "./net.js";
 import { RtcManager } from "./rtc.js";
+import { grandmaState } from "./modules/grandma.js";
 
 export const AVATARS = [
   { body: "#ef6461", hair: "#3b2a20", skin: "#f2c29b", style: 0 },
@@ -1093,6 +1094,10 @@ function frame(ts) {
     speaking: !!S.qualityByPeer.get(p.id)?.speaking,
     typing: (S.typingById.get(String(p.id)) || 0) > Date.now(),
   }));
+  // Grandma Rose, ambient cleaning NPC (deterministic, same for all)
+  const grandma = grandmaState(Date.now() / 1000);
+  peersView.push({ ...grandma, avatar: 0, near: false, emote: 0,
+    speaking: false, typing: false, look: null });
   const followPeer = S.followId != null ? S.peers.get(S.followId) : null;
   try {
     S.renderer.draw({
@@ -1236,6 +1241,8 @@ function updateLabels(scene) {
     }
   };
   place("me", scene.x, scene.y, S.name, S.title, S.status, !rtc.micOn, true, rtc.micOn);
+  const grandma = grandmaState(Date.now() / 1000);
+  place("grandma-rose", grandma.x, grandma.y, grandma.name, grandma.title, 0, false, false, false);
   for (const p of scenePeersWithIds()) {
     const stream = S.remoteStreams.get(p.id);
     const audio = stream?.getAudioTracks()[0];
@@ -1845,6 +1852,7 @@ window.__office = {
   frameMs: () => S.frameMs,
   ping: () => net.latencyMs ?? net.pingMs ?? null,
   join: (name, avatar) => joinOffice(name, avatar ?? 0),
+  grandma: () => grandmaState(Date.now() / 1000),
 };
 
 // ---------- boot ----------

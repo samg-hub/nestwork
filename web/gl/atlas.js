@@ -1285,6 +1285,170 @@ function treeSprite(c, w, h, variant) {
   circ(c, cx + w * .10 + 17, h * .60 + 16, 8); c.fillStyle = '#3a2a1c'; c.fill();
 }
 
+
+// Animated koi for the terrace pond: top-down, head +x, two tail
+// frames (tail bent left/right) the renderer alternates while swimming.
+function koiSprite(c, w, h, body, patch, tailBend) {
+  const cx = w / 2, cy = h / 2;
+  c.save(); c.translate(cx, cy);
+  // tail fin
+  c.fillStyle = body; c.globalAlpha = 0.85;
+  c.beginPath(); c.moveTo(-w * .30, 0);
+  c.quadraticCurveTo(-w * .46, -h * .30 + tailBend * h * .18, -w * .48, -h * .34 + tailBend * h * .22);
+  c.quadraticCurveTo(-w * .40, tailBend * h * .10, -w * .48, h * .34 + tailBend * h * .22);
+  c.quadraticCurveTo(-w * .46, h * .30 + tailBend * h * .18, -w * .30, 0);
+  c.fill(); c.globalAlpha = 1;
+  // side fins
+  c.globalAlpha = 0.75;
+  for (const sg of [-1, 1]) {
+    c.beginPath(); c.moveTo(w * .02, sg * h * .16);
+    c.quadraticCurveTo(-w * .10, sg * h * .42, -w * .20, sg * h * .40);
+    c.quadraticCurveTo(-w * .12, sg * h * .14, w * .02, sg * h * .16); c.fill();
+  }
+  c.globalAlpha = 1;
+  // body
+  const g = c.createLinearGradient(0, -h * .24, 0, h * .24);
+  g.addColorStop(0, body); g.addColorStop(.5, patch); g.addColorStop(1, body);
+  c.fillStyle = g;
+  c.beginPath();
+  c.moveTo(w * .46, 0);
+  c.quadraticCurveTo(w * .30, -h * .26, -w * .05, -h * .20);
+  c.quadraticCurveTo(-w * .30, -h * .12, -w * .34, 0);
+  c.quadraticCurveTo(-w * .30, h * .12, -w * .05, h * .20);
+  c.quadraticCurveTo(w * .30, h * .26, w * .46, 0);
+  c.fill();
+  // colour patches
+  c.fillStyle = patch; c.globalAlpha = 0.9;
+  ell(c, w * .16, -h * .05, w * .13, h * .13); c.fill();
+  ell(c, -w * .14, h * .06, w * .10, h * .10); c.fill();
+  c.globalAlpha = 1;
+  // dorsal highlight + eyes + mouth
+  c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 3; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(w * .38, 0); c.quadraticCurveTo(w * .05, -h * .05, -w * .28, tailBend * h * .05); c.stroke();
+  c.fillStyle = '#22303a';
+  circ(c, w * .34, -h * .11, 4); c.fill();
+  circ(c, w * .34, h * .11, 4); c.fill();
+  c.restore();
+}
+
+
+// Grandma Rose, the cleaning NPC: grey bun, glasses, floral dress,
+// white apron. dir 0 south, 1 north (back), 2 west, 3 east.
+function grandmaSprite(c, w, h, dir) {
+  const cx = w / 2, side = dir === 2 || dir === 3, flip = dir === 2 ? -1 : 1;
+  const headR = w * 0.29, headY = h * 0.30;
+  const skin = '#f2c49b', dress = '#7a5fa8', dress2 = '#644a8f';
+  // dress skirt (trapezoid) + hem
+  c.fillStyle = grad(c, 0, h * .48, w, h * .42, shade(dress, 1.1), dress2);
+  c.beginPath();
+  const topW = side ? w * .24 : w * .30, botW = side ? w * .30 : w * .42;
+  c.moveTo(cx - topW, h * .48); c.lineTo(cx + topW, h * .48);
+  c.lineTo(cx + botW, h * .90); c.lineTo(cx - botW, h * .90);
+  c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.35)';
+  for (const [fx, fy] of [[-.18,.62],[.14,.70],[-.05,.80],[.22,.58],[-.26,.78]]) {
+    if (side && fx < 0) continue;
+    circ(c, cx + fx * w * (side ? .6 : 1), fy * h, 5); c.fill();
+  }
+  // apron (front + sides), pocket, straps
+  if (dir !== 1) {
+    c.fillStyle = '#fdf6ec';
+    const aw = side ? w * .20 : w * .24;
+    const ax = side ? cx + flip * w * .06 : cx;
+    c.beginPath();
+    c.moveTo(ax - aw, h * .52); c.lineTo(ax + aw, h * .52);
+    c.lineTo(ax + aw * 1.25, h * .86); c.lineTo(ax - aw * 1.25, h * .86);
+    c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(180,140,90,0.6)'; c.lineWidth = 3;
+    rr(c, ax - aw * .45, h * .70, aw * .9, h * .10, 8); c.stroke();
+    c.fillStyle = '#e8b4c8'; circ(c, ax, h * .60, 7); c.fill();
+  } else { // apron bow on the back
+    c.fillStyle = '#fdf6ec';
+    ell(c, cx - w * .13, h * .55, w * .13, h * .045); c.fill();
+    ell(c, cx + w * .13, h * .55, w * .13, h * .045); c.fill();
+    circ(c, cx, h * .55, 8); c.fill();
+  }
+  // arms: cardigan sleeves + hands (slightly hunched, forward)
+  const arm = (ax, ay, ang) => {
+    c.save(); c.translate(ax, ay); c.rotate(ang);
+    c.fillStyle = '#b8577a'; rr(c, -w * .07, 0, w * .14, h * .22, w * .06); c.fill();
+    circ(c, 0, h * .235, w * .062); c.fillStyle = skin; c.fill();
+    c.restore();
+  };
+  if (side) arm(cx + flip * w * .10, h * .52, flip * -0.35);
+  else { arm(cx - w * .33, h * .52, 0.30); arm(cx + w * .33, h * .52, -0.30); }
+  // head
+  circ(c, cx, headY, headR); c.fillStyle = skin; c.fill();
+  // grey hair: cap + bun
+  c.fillStyle = '#e8e6e2';
+  c.beginPath(); c.arc(cx, headY - headR * .18, headR * 1.02, Math.PI * 0.95, Math.PI * 2.05); c.fill();
+  circ(c, cx + (side ? -flip * headR * .55 : 0), headY - headR * 1.02, headR * .42); c.fill();
+  c.fillStyle = '#cfccc6';
+  circ(c, cx + (side ? -flip * headR * .55 : 0), headY - headR * 1.02, headR * .26); c.fill();
+  if (dir === 1) { // back of head mostly hair
+    circ(c, cx, headY, headR * .98); c.fillStyle = '#e8e6e2'; c.fill();
+    circ(c, cx, headY - headR * 1.02, headR * .42); c.fillStyle = '#d8d5d0'; c.fill();
+  } else {
+    // rosy cheeks, smile, glasses
+    c.fillStyle = 'rgba(240,140,140,0.55)';
+    const cheekX = side ? flip * headR * .45 : headR * .55;
+    circ(c, cx + cheekX, headY + headR * .34, headR * .20); c.fill();
+    if (!side) { circ(c, cx - cheekX, headY + headR * .34, headR * .20); c.fill(); }
+    c.strokeStyle = '#8a5a44'; c.lineWidth = 4; c.lineCap = 'round';
+    c.beginPath();
+    if (side) c.arc(cx + flip * headR * .52, headY + headR * .30, headR * .22, 0.3, 1.9);
+    else c.arc(cx, headY + headR * .22, headR * .34, 0.25, Math.PI - 0.25);
+    c.stroke();
+    c.strokeStyle = '#5a4a6a'; c.lineWidth = 4;
+    const eyeY = headY + headR * .02;
+    if (side) {
+      circ(c, cx + flip * headR * .42, eyeY, headR * .30); c.stroke();
+      circ(c, cx + flip * headR * .42, eyeY, 4); c.fillStyle = '#2c3038'; c.fill();
+    } else {
+      circ(c, cx - headR * .38, eyeY, headR * .30); c.stroke();
+      circ(c, cx + headR * .38, eyeY, headR * .30); c.stroke();
+      line(c, cx - headR * .08, eyeY, cx + headR * .08, eyeY);
+      c.fillStyle = '#2c3038';
+      circ(c, cx - headR * .38, eyeY, 4.5); c.fill();
+      circ(c, cx + headR * .38, eyeY, 4.5); c.fill();
+    }
+  }
+  // slippers
+  c.fillStyle = '#8a5a7a';
+  if (side) { ell(c, cx + flip * w * .08, h * .945, w * .13, h * .035); c.fill(); }
+  else {
+    ell(c, cx - w * .16, h * .945, w * .13, h * .035); c.fill();
+    ell(c, cx + w * .16, h * .945, w * .13, h * .035); c.fill();
+  }
+}
+// Broom (handle up, straw head down) and duster cloth for Grandma.
+function broomSprite(c, w, h) {
+  const cx = w / 2;
+  c.strokeStyle = '#a8763e'; c.lineWidth = 9; c.lineCap = 'round';
+  line(c, cx, 6, cx, h * .62);
+  c.fillStyle = '#e3b959';
+  c.beginPath();
+  c.moveTo(cx - 7, h * .60); c.lineTo(cx + 7, h * .60);
+  c.lineTo(cx + w * .42, h * .97); c.lineTo(cx - w * .42, h * .97);
+  c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(160,110,40,0.7)'; c.lineWidth = 3;
+  for (let i = -3; i <= 3; i++) line(c, cx + i * 3, h * .64, cx + i * w * .11, h * .95);
+  c.fillStyle = '#b8577a'; rr(c, cx - 13, h * .56, 26, 14, 6); c.fill();
+}
+function dusterSprite(c, w, h) {
+  // fluffy feather duster: handle + soft plumes
+  const cx = w / 2;
+  c.strokeStyle = '#a8763e'; c.lineWidth = 8; c.lineCap = 'round';
+  line(c, cx, h * .98, cx, h * .55);
+  const cols = ['#f7c3d4', '#fdf6ec', '#a8d8ea', '#f7c3d4'];
+  for (let i = 0; i < 14; i++) {
+    const a = -Math.PI / 2 + (i / 13 - .5) * 1.5;
+    const len = h * (0.34 + (i % 3) * 0.07);
+    c.strokeStyle = cols[i % 4]; c.lineWidth = 9;
+    line(c, cx, h * .58, cx + Math.cos(a) * len, h * .58 + Math.sin(a) * len);
+  }
+}
+
 /* --- 18 pond (top-down) --- */
 function pondSprite(c, w, h) {
   const cx = w / 2, cy = h / 2, R = rng(181);
@@ -1313,19 +1477,7 @@ function pondSprite(c, w, h) {
     ell(c, cx + rx * w, cy + ry * h, rr2 * w, rr2 * h * .8); c.stroke();
     ell(c, cx + rx * w, cy + ry * h, rr2 * w * .62, rr2 * h * .5); c.stroke();
   }
-  // koi
-  const koi = (x, y, ang, col) => {
-    c.save(); c.translate(x, y); c.rotate(ang);
-    c.fillStyle = col;
-    ell(c, 0, 0, 34, 13); c.fill();
-    c.beginPath(); c.moveTo(-30, 0); c.lineTo(-52, -15); c.lineTo(-52, 15); c.closePath(); c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.75)'; ell(c, 8, -3, 13, 7); c.fill();
-    circ(c, 24, -5, 3.5); c.fillStyle = '#2c3038'; c.fill();
-    c.restore();
-  };
-  koi(cx - w * .14, cy + h * .10, 0.5, '#f08a4b');
-  koi(cx + w * .20, cy - h * .12, 2.7, '#fdfaf2');
-  koi(cx + w * .02, cy - h * .26, 1.2, '#e8b57e');
+  // koi are animated by the renderer (koi0..koi3 sprites)
   // lily pads + lotus
   const pad = (x, y, r) => {
     c.fillStyle = '#3e9e6a';
@@ -3334,6 +3486,21 @@ export function buildAtlas() {
   for (let i = 0; i < 8; i++)
     for (let d = 0; d < 4; d++)
       add(`avatar${i}_${d}`, 144, 184, (g, w, h) => avatarSprite(g, w, h, MODELS[i], d));
+
+
+
+  for (let d = 0; d < 4; d++)
+    add('grandma_' + d, 144, 184, (g, w, h) => grandmaSprite(g, w, h, d));
+  add('broom', 96, 192, broomSprite);
+  add('duster', 96, 144, dusterSprite);
+
+  // animated pond koi (4 colours x 2 tail frames)
+  const KOI_COLS = [['#f08a4b', '#fdfaf2'], ['#fdfaf2', '#e2543e'],
+    ['#e2543e', '#fdfaf2'], ['#f5c04e', '#f08a4b']];
+  KOI_COLS.forEach(([b, p2], i) => {
+    add('koi' + i + 'a', 128, 72, (g, w, h) => koiSprite(g, w, h, b, p2, -1));
+    add('koi' + i + 'b', 128, 72, (g, w, h) => koiSprite(g, w, h, b, p2, 1));
+  });
 
   // utility
   add('white', 32, 32, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); });

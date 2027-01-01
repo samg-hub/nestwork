@@ -951,7 +951,7 @@ export function createRenderer(canvas) {
     const frame = moving ? ((phase / (Math.PI / 2)) % 4 + 4) % 4
       : dancing ? (time * 6) % 4
       : waving ? (time * 4) % 2 : 0;
-    const custom = avatarRegion(p, dir, frame, sitting, emote,
+    const custom = p.npc ? null : avatarRegion(p, dir, frame, sitting, emote,
       { time, speaking: !!p.speaking, typing: !!p.typing });
     let bw = 0.94, bh = 1.30;
     if (custom) { bw = 0.98; bh = clamp(bw * custom.aspect, 1.02, 1.48); }
@@ -968,9 +968,48 @@ export function createRenderer(canvas) {
       setTex(texAvatar);
       quadRotW(bodyX, baseY, bw, bh, custom, tilt, 1, 1, 1, 1);
       setTex(texAtlas);
+    } else if (p.npc) {
+      // Grandma Rose: slight hunch while sweeping/dusting
+      const hunch = (p.task === 'sweep' || p.task === 'dust')
+        ? Math.sin(time * 2.6) * 0.05 + 0.06 : 0;
+      quadRotW(bodyX, baseY, bw * 0.92, bh * 0.94, U('grandma_' + dir),
+        tilt + hunch, 1, 1, 1, 1);
     } else {
       const av = clamp(p.avatar | 0, 0, 7);
       quadRotW(bodyX, baseY, bw, bh, U('avatar' + av + '_' + dir), tilt, 1, 1, 1, 1);
+    }
+    // Grandma's tools + cleaning particles
+    if (p.npc && p.task === 'sweep') {
+      const swing = Math.sin(time * 2.6);
+      const side = dir === 3 ? 1 : dir === 2 ? -1 : (swing > 0 ? 1 : -1);
+      const bx = x + side * (0.34 + Math.abs(swing) * 0.16);
+      quadRotW(bx, y + 0.34, 0.52, 1.05, U('broom'), side * (0.38 + swing * 0.22), 1, 1, 1, 1);
+      if (quality > 0) for (let i = 0; i < 7; i++) {
+        const cyc = frac(time / 1.1 + i / 7);
+        const px2 = bx + side * (0.1 + cyc * 0.45) + Math.sin(i * 7.3) * 0.08;
+        const py2 = y + 0.30 - cyc * 0.28;
+        const ps = 0.05 + cyc * 0.11;
+        glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DISC, 0.92, 0.86, 0.74,
+          0.5 * (1 - cyc));
+      }
+    } else if (p.npc && p.task === 'dust') {
+      const side = dir === 3 ? 1 : dir === 2 ? -1 : 1;
+      const wave = Math.sin(time * 5.2);
+      const dx2 = x + side * 0.48, dy2 = baseY - bh * 0.72 + wave * 0.13;
+      quadRotC(dx2, dy2, 0.42, 0.62, U('duster'), side * (0.5 + wave * 0.35), 1, 1, 1, 1);
+      if (quality > 0) for (let i = 0; i < 6; i++) {
+        const cyc = frac(time / 0.9 + i / 6);
+        const px2 = dx2 + Math.sin(i * 5.1 + time * 2) * 0.22;
+        const py2 = dy2 - 0.15 - cyc * 0.4;
+        const ps = 0.045 + cyc * 0.05;
+        glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DOT, 1.0, 0.92, 0.62,
+          0.85 * (1 - cyc));
+      }
+    } else if (p.npc && p.task === 'walk') {
+      // carries her broom while wandering
+      const side = dir === 2 ? -1 : 1;
+      quadRotW(x + side * 0.42, y + 0.30, 0.44, 0.92, U('broom'),
+        side * 0.30 + step * 0.06, 1, 1, 1, 1);
     }
     // wave hand / dance notes / hearts (emote 3)
     if (waving && !custom) {
@@ -1058,9 +1097,51 @@ export function createRenderer(canvas) {
           0.20 * Math.sin(cyc * Math.PI));
       }
     }
-    // pond ripples + sparkle
+    // pond ripples + sparkle + swimming koi
     for (const o of ponds) {
       const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+      // Seven koi swim smooth Lissajous paths inside the pond ellipse,
+      // heading along their velocity, tails alternating frames, with a
+      // soft shadow under each and an occasional surface ripple/bubble.
+      const FISH = 7;
+      for (let i = 0; i < FISH; i++) {
+        const h1 = hash1(i * 17 + 400), h2 = hash1(i * 29 + 700);
+        const sp = 0.16 + h1 * 0.13;                 // laps/sec-ish
+        const ph = h2 * Math.PI * 2;
+        const rx = o.w * (0.20 + h1 * 0.13), ry = o.h * (0.18 + h2 * 0.13);
+        const dir = i % 2 ? -1 : 1;
+        const a = time * sp * Math.PI * 2 * dir + ph;
+        const fx = cx + Math.cos(a) * rx + Math.sin(a * 2.3 + ph) * o.w * 0.045;
+        const fy = cy + Math.sin(a) * ry + Math.cos(a * 1.7 + ph) * o.h * 0.05;
+        const vx = -Math.sin(a) * rx * dir + Math.cos(a * 2.3 + ph) * o.w * 0.10 * dir;
+        const vy = Math.cos(a) * ry * dir - Math.sin(a * 1.7 + ph) * o.h * 0.085 * dir;
+        const heading = Math.atan2(vy, vx);
+        const wiggle = Math.sin(time * (7 + h1 * 4) + i * 2.1) * 0.16;
+        const len = 1.05 + h2 * 0.5, wid = len * 0.56;
+        const depth = 0.82 + 0.18 * Math.sin(time * 0.7 + i * 1.7); // surfacing cycle
+        glowW(fx - len * 0.42 + 0.05, fy - wid * 0.30 + 0.07, len * 0.84, wid * 0.62,
+          DISC, 0.05, 0.22, 0.28, 0.30 * depth);
+        const frame = Math.sin(time * (7 + h1 * 4) + i * 2.1) > 0 ? 'a' : 'b';
+        const reg = U('koi' + (i % 4) + frame);
+        quadRotC(fx, fy, len, wid, reg, heading + wiggle,
+          0.96, 1.0, 1.0, 0.90 + 0.10 * depth);
+        // ripple ring when a fish nears the surface
+        const surf = Math.max(0, Math.sin(time * 0.7 + i * 1.7));
+        if (surf > 0.86) {
+          const cyc = frac(time / 1.4 + i * 0.37);
+          const rw = len * (0.5 + cyc * 1.1);
+          glowW(fx - rw / 2, fy - rw * 0.22, rw, rw * 0.44, RING,
+            0.85, 0.96, 1.0, 0.4 * (1 - cyc) * surf);
+        }
+        // rising bubbles
+        if (quality > 0) for (let bI = 0; bI < 2; bI++) {
+          const cyc = frac(time / 2.2 + i * 0.31 + bI * 0.5);
+          const bx = fx - Math.cos(heading) * len * 0.3 + Math.sin(cyc * 9 + i) * 0.05;
+          const by = fy - Math.sin(heading) * len * 0.3 - cyc * 0.22;
+          const bs = 0.035 + cyc * 0.05;
+          glowW(bx - bs / 2, by - bs / 2, bs, bs, RING, 0.9, 0.98, 1.0, 0.55 * (1 - cyc));
+        }
+      }
       for (let i = 0; i < 3; i++) {
         const cyc = frac(time / 3.2 + i / 3 + hash2(Math.round(o.x), Math.round(o.y)));
         const rw = o.w * (0.18 + cyc * 0.72), rh = o.h * (0.18 + cyc * 0.72);
