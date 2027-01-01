@@ -54,8 +54,7 @@ export function init(ctx = {}) {
     S?.chatTab || safe(() => document.querySelector(".chat-tab.active")?.dataset.tab) || "all";
   // A "view" is a tab, or one private conversation: all | near | dm:<id>
   const viewKey = () => (currentTab() === "dm" ? `dm:${S?.dmTarget ?? "none"}` : currentTab());
-  const panelVisible = () =>
-    !panel || window.innerWidth > 760 || panel.classList.contains("open");
+  const panelVisible = () => !!panel && panel.classList.contains("open");
   const isNearBottom = () =>
     !!log && log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_BOTTOM_PX;
 
@@ -235,7 +234,7 @@ export function init(ctx = {}) {
     if (!input) return;
     activeView = view;
     const text = draftFor(view);
-    if (input.value !== text) input.value = text;
+    if (input.value !== text) { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); }
   }
   // Tab/DM switches happen in app.js without clearing the input; detect the
   // view change and swap drafts. Input events keep the old view saved.
@@ -459,9 +458,7 @@ export function init(ctx = {}) {
   background:var(--mint,#2a9d8f);animation:ux-chat-blink 1.1s infinite}
 .ux-chat-typing-dots::after{animation-delay:.35s;box-shadow:8px 0 0 var(--mint,#2a9d8f)}
 @keyframes ux-chat-blink{0%,100%{opacity:.25}50%{opacity:1}}
-.ux-chat-quick{display:flex;gap:6px;padding:6px 12px 2px;overflow-x:auto;scrollbar-width:none;
-  -webkit-overflow-scrolling:touch}
-.ux-chat-quick::-webkit-scrollbar{display:none}
+.ux-chat-quick{display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px 2px;flex:0 1 auto;min-height:0;overflow-y:auto}
 .ux-chat-chip{flex:none;padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:800;cursor:pointer;
   background:rgba(23,63,53,.08);color:var(--teal,#173f35);border:1px solid rgba(23,63,53,.14);
   font-family:inherit;transition:background .13s}
@@ -481,65 +478,71 @@ html[data-theme="dark"] .ux-chat-chip{background:rgba(255,255,255,.08);color:#f2
 .ux-chat-copy.ux-chat-copied{opacity:1}
 @media(hover:none){.ux-chat-copy{opacity:.45}}
 html[data-theme="dark"] .ux-chat-copy{background:rgba(255,255,255,.12);color:#f2ead8}
-/* Mobile: chat is a bottom sheet, never a floating card over the middle of
-   the office. Closed it sits fully below the viewport (0% coverage, no
-   pointer events); open it is full-width, anchored to the bottom edge and
-   capped at 46dvh so the centre of the screen (your avatar) stays visible.
-   #office in the selector outranks style.css and later module sheets. */
+/* Mobile: chat is a bottom sheet that slides up ABOVE the bottom
+   navigation bar, never under it. #controls (ux-av.js) is fixed at
+   bottom: var(--ux-av-vv-gap) + safe-area + 10px and is ~62px tall, so
+   the sheet's bottom edge sits at gap + safe-area + 84px; when the
+   on-screen keyboard opens, --ux-av-vv-gap grows and sheet + nav rise
+   together, keeping the typing input fully visible above both.
+   Closed it sits fully below the viewport (0% coverage, no pointer
+   events). #office in the selector outranks style.css and later sheets. */
 @media (max-width:760px){
   #office #chat-panel{
-    left:0;right:0;width:auto;bottom:0;top:auto;z-index:48;
-    height:min(46vh,420px);height:min(46dvh,420px);
-    max-height:calc(100dvh - 96px);
-    border-radius:22px 22px 0 0;
+    left:calc(8px + env(safe-area-inset-left));
+    right:calc(8px + env(safe-area-inset-right));
+    width:auto;top:auto;z-index:48;
+    bottom:calc(var(--ux-av-vv-gap,0px) + env(safe-area-inset-bottom,0px) + 84px);
+    height:min(54vh,520px);height:min(54dvh,520px);
+    max-height:calc(100dvh - var(--ux-av-vv-gap,0px) - 168px);
+    border-radius:22px;
     box-shadow:0 -12px 40px rgba(20,40,32,.35);
-    transform:translateY(105%);opacity:0;visibility:hidden;pointer-events:none;
+    transform:translateY(calc(100% + 120px));opacity:0;visibility:hidden;pointer-events:none;
     transition:transform .24s ease,opacity .18s ease,visibility 0s linear .24s;
   }
   #office #chat-panel.open{
     transform:none;opacity:1;visibility:visible;pointer-events:auto;
     transition:transform .24s ease,opacity .18s ease,visibility 0s;
   }
-  #office #chat-panel .panel-head{padding:14px 10px 6px 12px;gap:6px}
+  #office #chat-panel .panel-head{padding:10px 10px 4px 12px;gap:6px}
   #office #chat-tabs{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
   #office #chat-tabs::-webkit-scrollbar{display:none}
   #office .chat-tab{min-height:44px;padding:8px 14px;flex:none}
   #office #chat-panel .panel-close{
-    display:grid;place-items:center;width:48px;height:48px;min-width:48px;
+    display:grid;place-items:center;width:44px;height:44px;min-width:44px;
     font-size:17px;background:rgba(23,63,53,.16);color:var(--teal,#173f35);
   }
-  /* chat-plus toolbar: one compact scrolling row instead of two wrapped rows */
-  #office #chat-panel .cp-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:0 10px 6px}
-  #office #chat-panel .cp-toolbar::-webkit-scrollbar{display:none}
-  #office #chat-panel .cp-tbtn{min-height:40px;flex:none;padding:7px 12px}
+  /* chat-plus toolbar: compact wrapped rows, every button fully visible
+     on a 360px screen (no sideways clipping) */
+  #office #chat-panel .cp-toolbar{flex-wrap:wrap;overflow:visible;padding:2px 10px 4px;gap:5px}
+  #office #chat-panel .cp-tbtn{min-height:36px;flex:none;padding:6px 10px;font-size:12px}
   #office #chat-log{padding:4px 12px;gap:7px;overscroll-behavior:contain}
   #office #chat-panel .msg{max-width:92%}
   .ux-chat-quick{padding:5px 10px 2px}
-  .ux-chat-chip{min-height:40px;padding:8px 13px}
+  .ux-chat-chip{min-height:36px;padding:7px 12px}
   .ux-chat-emoji{min-width:44px;padding:7px 9px}
   .ux-chat-typing{padding:1px 14px 3px;min-height:18px}
   .ux-chat-pill{min-height:44px;padding:10px 16px;right:12px}
-  #office #chat-form{padding:7px 10px calc(10px + env(safe-area-inset-bottom));gap:8px}
+  #office #chat-form{padding:7px 10px 10px;gap:8px}
   /* 16px stops iOS Safari zooming the whole office when the input focuses */
   #office #chat-input{min-height:48px;font-size:16px;padding:11px 15px}
   #office #chat-send{width:48px;height:48px}
-  /* chat-plus toast fallback: small, top corner, clear of joystick/controls */
-  body .cp-toast{
-    left:auto;right:calc(68px + env(safe-area-inset-right));
-    top:calc(56px + env(safe-area-inset-top));bottom:auto;
-    transform:translateY(-8px);max-width:min(64vw,268px);
-    padding:9px 13px;border-radius:14px;font-size:13px;text-align:left;
-  }
-  body .cp-toast.show{transform:none}
 }
-/* Short landscape phones: side sheet instead of a stubby bottom sheet */
-@media (max-width:760px) and (orientation:landscape){
+/* Short landscape phones: same above-nav bottom sheet, narrower */
+@media (max-height:500px) and (pointer:coarse){
   #office #chat-panel{
-    left:0;right:auto;width:min(340px,54vw);top:0;bottom:0;height:auto;
-    max-height:none;border-radius:0 20px 20px 0;
-    transform:translateX(-105%);
+    left:calc(8px + env(safe-area-inset-left));right:auto;
+    width:min(430px,calc(100vw - 16px));top:auto;z-index:48;
+    bottom:calc(var(--ux-av-vv-gap,0px) + env(safe-area-inset-bottom,0px) + 84px);
+    height:min(72dvh,430px);
+    max-height:calc(100dvh - var(--ux-av-vv-gap,0px) - 120px);
+    border-radius:22px;
+    transform:translateY(calc(100% + 120px));opacity:0;visibility:hidden;pointer-events:none;
+    transition:transform .24s ease,opacity .18s ease,visibility 0s linear .24s;
   }
-  #office #chat-panel.open{transform:none}
+  #office #chat-panel.open{
+    transform:none;opacity:1;visibility:visible;pointer-events:auto;
+    transition:transform .24s ease,opacity .18s ease,visibility 0s;
+  }
 }
 @media (max-height:500px) and (pointer:coarse){
   #office #chat-panel .panel-close{width:44px;height:44px;min-width:44px}

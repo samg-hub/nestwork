@@ -96,7 +96,7 @@ const ROOM_RE = /^[a-z0-9-]{3,24}$/;
 const SYNC_CHANNELS = new Set([
   "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks", "ux-ping", "ux-focus", "ux-typing", "ux-wave", "ux-beacon",
 ]);
-const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4 };
+const LOOK_RANGES = { skin: 7, hairStyle: 9, hairColor: 11, body: 13, accessory: 8, extra: 5, facialHair: 4, expression: 4, outfitColor: 6, blush: 3 }; // mirror of web/gl/avatar.js
 const LOOK_FIELDS = Object.keys(LOOK_RANGES);
 const byteLen = (s) => Buffer.byteLength(s, "utf8");
 
@@ -137,7 +137,7 @@ const cleanStatus = (raw) => cleanInt(raw, 0, 5, 0);
 const cleanDir = (raw, fallback) => cleanInt(raw, 0, 3, fallback);
 
 function cleanLook(raw, avatar) {
-  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 9), accessory: 0 };
+  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 13), accessory: 0, extra: 0, facialHair: 0, expression: 0, outfitColor: 0, blush: 0 };
   let src = null;
   if (Array.isArray(raw)) {
     src = {};
@@ -644,6 +644,143 @@ async function handleTurn(req, res, roomCode) {
   }
 }
 
+
+// --- Personal music library (mirror of worker /api/music/*) ------------------
+// In-memory store for local dev/QA; production uses the MUSIC_KV namespace.
+// Same auth, limits, privacy scoping and signed playback as the worker.
+const MUSIC_MAX_BYTES = 15 * 1024 * 1024;
+const MUSIC_QUOTA_BYTES = 60 * 1024 * 1024;
+const MUSIC_MAX_TRACKS = 30;
+const MUSIC_PLAY_TTL_MS = 6 * 60 * 60 * 1000;
+const musicStore = new Map(); // key -> {body:Buffer, metadata}
+const musicSecret = crypto.randomBytes(32).toString("hex");
+const musicSign = (profileHash, trackId, exp) =>
+  crypto.createHmac("sha256", musicSecret).update(`${profileHash}.${trackId}.${exp}`).digest("hex");
+
+async function handleMusic(req, res, url) {
+  const json = (status, obj) => {
+    res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(obj));
+  };
+  const pathName = url.pathname;
+  if (pathName.startsWith("/api/music/play/")) {
+    const trackId = pathName.slice("/api/music/play/".length);
+    const profileHash = url.searchParams.get("p") || "";
+    const exp = Number(url.searchParams.get("exp")) || 0;
+    const sig = url.searchParams.get("sig") || "";
+    if (!/^[a-f0-9]{32}$/.test(trackId) || !/^[a-f0-9]{64}$/.test(profileHash)
+        || exp < Date.now() || sig !== musicSign(profileHash, trackId, exp)) {
+      return json(403, { ok: false, error: "playback link expired" });
+    }
+    const entry = musicStore.get(`music:${profileHash}:${trackId}`);
+    if (!entry) return json(404, { ok: false, error: "track not found" });
+    const total = entry.body.length;
+    const type = entry.metadata.type || "audio/mpeg";
+    const m = /^bytes=(\d*)-(\d*)$/.exec((req.headers.range || "").trim());
+    if (m && (m[1] !== "" || m[2] !== "")) {
+      const start = m[1] === "" ? Math.max(0, total - Number(m[2])) : Number(m[1]);
+      const end = m[1] === "" || m[2] === "" ? total - 1 : Math.min(Number(m[2]), total - 1);
+      if (start > end || start >= total) {
+        res.writeHead(416, { "Content-Range": `bytes */${total}` });
+        return res.end();
+      }
+      res.writeHead(206, {
+        "Content-Type": type, "Accept-Ranges": "bytes",
+        "Content-Range": `bytes ${start}-${end}/${total}`,
+        "Content-Length": String(end - start + 1),
+        "Cache-Control": "private, max-age=3600",
+      });
+      return res.end(req.method === "HEAD" ? undefined : entry.body.subarray(start, end + 1));
+    }
+    res.writeHead(200, {
+      "Content-Type": type, "Accept-Ranges": "bytes",
+      "Content-Length": String(total), "Cache-Control": "private, max-age=3600",
+    });
+    return res.end(req.method === "HEAD" ? undefined : entry.body);
+  }
+  if (req.headers["sec-fetch-site"] === "cross-site") return json(403, { ok: false, error: "cross-site" });
+  const now = Date.now();
+  const auth = req.headers.authorization || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return json(401, { ok: false, error: "join the room first" });
+  const hash = Buffer.from(sha256Hex(token));
+  const room = rooms.get("main");
+  const member = room ? joinedClients(room).find((c) => {
+    const stored = Buffer.from(c.state.turnTokenHash || "");
+    return c.state.turnTokenExp > now && stored.length === hash.length &&
+      crypto.timingSafeEqual(stored, hash);
+  }) : null;
+  if (!member) return json(401, { ok: false, error: "join the room first" });
+  const profile = req.headers["x-profile-token"] || "";
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(profile)) return json(400, { ok: false, error: "missing profile token" });
+  const profileHash = sha256Hex("nestwork-music-profile:" + profile);
+  const prefix = `music:${profileHash}:`;
+  const own = () => [...musicStore.entries()].filter(([k]) => k.startsWith(prefix));
+
+  if (pathName === "/api/music/list" && req.method === "GET") {
+    const tracks = own().map(([k, v]) => ({ id: k.slice(prefix.length), ...v.metadata }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return json(200, { ok: true, tracks });
+  }
+  if (pathName === "/api/music/upload" && req.method === "POST") {
+    if (!rateOk(member.state, "musicUpWin", "musicUpCount", 10, 10 * 60 * 1000, now)) {
+      return json(429, { ok: false, error: "too many uploads; wait a few minutes" });
+    }
+    const type = (req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+    const AUDIO_TYPES = new Set(["audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a",
+      "audio/m4a", "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave", "audio/webm"]);
+    if (!AUDIO_TYPES.has(type)) {
+      return json(415, { ok: false, error: "only audio files are allowed (mp3, m4a, ogg, wav, webm)" });
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MUSIC_MAX_BYTES) return json(413, { ok: false, error: "file is larger than 15 MB" });
+      chunks.push(chunk);
+    }
+    const body = Buffer.concat(chunks);
+    if (!body.length) return json(400, { ok: false, error: "empty file" });
+    const mine = own();
+    if (mine.length >= MUSIC_MAX_TRACKS) {
+      return json(409, { ok: false, error: `your library is full (${MUSIC_MAX_TRACKS} tracks); delete one first` });
+    }
+    const used = mine.reduce((s, [, v]) => s + (v.metadata.size || 0), 0);
+    if (used + body.length > MUSIC_QUOTA_BYTES) {
+      return json(409, { ok: false, error: "your library quota (60 MB) is full; delete a track first" });
+    }
+    const title = cleanLabel(url.searchParams.get("title") || "", 80) || "Untitled track";
+    const duration = Math.max(0, Math.min(6 * 3600, Math.round(Number(url.searchParams.get("duration")) || 0)));
+    const trackId = crypto.randomBytes(16).toString("hex");
+    const metadata = { title, size: body.length, type, duration, createdAt: now };
+    musicStore.set(prefix + trackId, { body, metadata });
+    return json(200, { ok: true, track: { id: trackId, ...metadata } });
+  }
+  if (pathName === "/api/music/play-token" && req.method === "POST") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    let data = null;
+    try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch (_) {}
+    const trackId = String(data?.trackId || "");
+    if (!/^[a-f0-9]{32}$/.test(trackId)) return json(400, { ok: false, error: "invalid track" });
+    const entry = musicStore.get(prefix + trackId);
+    if (!entry) return json(404, { ok: false, error: "track not found in your library" });
+    const exp = now + MUSIC_PLAY_TTL_MS;
+    return json(200, {
+      ok: true,
+      url: `/api/music/play/${trackId}?p=${profileHash}&exp=${exp}&sig=${musicSign(profileHash, trackId, exp)}`,
+      title: entry.metadata.title, duration: entry.metadata.duration, expiresAt: exp,
+    });
+  }
+  if (pathName.startsWith("/api/music/track/") && req.method === "DELETE") {
+    const trackId = pathName.slice("/api/music/track/".length);
+    if (!/^[a-f0-9]{32}$/.test(trackId)) return json(400, { ok: false, error: "invalid track" });
+    musicStore.delete(prefix + trackId);
+    return json(200, { ok: true });
+  }
+  return json(404, { ok: false, error: "not found" });
+}
+
 // --- http static + ws upgrade ------------------------------------------------
 const server = http.createServer((req, res) => {
   let urlPath;
@@ -668,6 +805,13 @@ const server = http.createServer((req, res) => {
         res.writeHead(502, { "Content-Type": "application/json" });
       }
       res.end(JSON.stringify({ configured: true, error: "turn unavailable" }));
+    });
+    return;
+  }
+  if (urlPath.startsWith("/api/music/")) {
+    handleMusic(req, res, new URL(req.url, "http://localhost")).catch(() => {
+      if (!res.headersSent) res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "music unavailable" }));
     });
     return;
   }
@@ -735,6 +879,7 @@ server.on("upgrade", (req, socket, head) => {
         pingWin: 0, pingCount: 0, globalWin: 0, globalCount: 0,
         turnTokenHash: "", turnTokenExp: 0, lastTurnToken: 0,
         turnWin: 0, turnCount: 0,
+      musicUpWin: 0, musicUpCount: 0,
       },
     };
     room.clients.add(client);

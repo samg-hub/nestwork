@@ -80,8 +80,6 @@ const CSS = `
     right:calc(8px + env(safe-area-inset-right));width:auto}
   #people-panel{inset-inline-start:calc(8px + env(safe-area-inset-left));
     inset-inline-end:calc(8px + env(safe-area-inset-right));width:auto}
-  #minimap{left:calc(10px + env(safe-area-inset-left))}
-  #toast{max-width:calc(100vw - 32px)}
   .module-panel{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px);
     max-height:calc(100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
   /* Compact topbar: no overlapping pills/icons on narrow screens */
@@ -112,13 +110,9 @@ const CSS = `
     width:152px;max-width:calc(100vw - 168px);padding:6px 8px;border-radius:13px}
   body .ux-av-roster-empty{display:none}
   body .ux-av-roster-list{max-height:92px;overflow-y:auto}
-  body .ux-nav-crumbs{display:none}
   body .ux-nav-cam{max-width:calc(100vw - 76px)}
   body .ux-nav-cam button{padding:4px 7px;font-size:11.5px}
   body .ux-nav-zoom-pct{min-width:40px}
-  /* Minimap above the joystick, clear of the video column */
-  #minimap{left:calc(8px + env(safe-area-inset-left));right:auto;top:auto;
-    bottom:calc(214px + env(safe-area-inset-bottom));width:96px;height:64px}
   #joystick{width:112px;height:112px;bottom:calc(92px + env(safe-area-inset-bottom))}
   /* Interact + AV tools sit left of the dock rail, above the controls */
   #interact-btn{right:calc(68px + env(safe-area-inset-right));
@@ -167,8 +161,6 @@ const CSS = `
   #chat-panel.open{transform:none;opacity:1;pointer-events:auto}
   #chat-panel .only-mobile{display:block}
   #chat-btn.only-mobile-flex{display:flex!important}
-  #minimap{width:96px;height:60px;left:calc(92px + env(safe-area-inset-left));
-    top:calc(88px + env(safe-area-inset-top));bottom:auto;opacity:.94}
   #joystick{width:96px;height:96px;left:calc(14px + env(safe-area-inset-left));
     bottom:calc(76px + env(safe-area-inset-bottom))}
   #interact-btn{width:52px;height:52px;
@@ -223,7 +215,7 @@ export function init(ctx = {}) {
 
   // ---------- 26: collapsible dock ----------
   let dockToggle = null;
-  const dockCollapsed = () => store.get(DOCK_KEY) === "collapsed";
+  const dockCollapsed = () => { const v = store.get(DOCK_KEY); return v ? v === "collapsed" : isSmall(); };
   const applyDock = () => {
     try {
       const dock = $("dock");

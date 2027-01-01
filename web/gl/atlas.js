@@ -270,17 +270,20 @@ function plantSprite(c, w, h, variant, pot) {
   c.fillStyle = 'rgba(255,240,210,0.5)';
   for (let i = 0; i < 5; i++) { circ(c, cx - w * .16 + i * w * .08, potY + h * .16, 4.5); c.fill(); }
   const R = rng(variant ? 31 : 17);
-  c.strokeStyle = '#2e6b45'; c.lineWidth = 7; c.lineCap = 'round';
+  c.strokeStyle = '#2e6b45'; c.lineWidth = Math.max(4, w * .04); c.lineCap = 'round';
+  // Geometry is sized to the sprite box: stems and leaves must stay fully
+  // inside it, otherwise the plant renders with square-cut edges.
   for (let i = 0; i < 7; i++) {
-    const a = -Math.PI / 2 + (i - 3) * 0.42, len = h * (0.42 + R() * 0.22);
-    const tx = cx + Math.cos(a) * len * .75, ty = potY - 14 + Math.sin(a) * len;
+    const a = -Math.PI / 2 + (i - 3) * 0.30, len = h * (0.34 + R() * 0.16);
+    const tx = cx + Math.cos(a) * len * .62, ty = potY - 14 + Math.sin(a) * len;
     line(c, cx, potY - 14, tx, ty);
     for (let k = 0; k < 3; k++) {
       const t = .55 + k * .22, lx = cx + (tx - cx) * t, ly = potY - 14 + (ty - potY + 14) * t;
       c.fillStyle = ['#3e9e6a', '#2f8a58', '#57b57e'][(i + k) % 3];
-      ell(c, lx + (k % 2 ? 15 : -15), ly, 10, 32, a + Math.PI / 2 + (k % 2 ? .65 : -.65)); c.fill();
+      ell(c, lx + (k % 2 ? w * .07 : -w * .07), ly, w * .055, h * .105,
+        a + Math.PI / 2 + (k % 2 ? .65 : -.65)); c.fill();
     }
-    c.fillStyle = '#57b57e'; ell(c, tx, ty, 10, 34, a + Math.PI / 2); c.fill();
+    c.fillStyle = '#57b57e'; ell(c, tx, ty, w * .055, h * .11, a + Math.PI / 2); c.fill();
   }
 }
 function sofaSprite(c, w, h, color, pillow) {
@@ -1211,7 +1214,7 @@ function treeSprite(c, w, h, variant) {
     ell(c, cx, h * .985, w * .17, 12); c.fillStyle = '#54381f'; c.fill();
     const tiers = 5;
     for (let i = 0; i < tiers; i++) {
-      const t = i / (tiers - 1), ty = h * (.10 + t * .52), tw = w * (.16 + t * .36);
+      const t = i / (tiers - 1), ty = h * (.10 + t * .52), tw = w * (.15 + t * .30);
       c.fillStyle = ['#2e6b45', '#35794e', '#2f8a58'][i % 3];
       c.beginPath(); c.moveTo(cx, ty - h * .10);
       c.quadraticCurveTo(cx + tw * .55, ty + h * .03, cx + tw, ty + h * .13);
@@ -1244,13 +1247,13 @@ function treeSprite(c, w, h, variant) {
   const cols = variant === 1
     ? ['#f2a9c0', '#f7c3d4', '#e98cae', '#fbe3ec']
     : ['#3e9e6a', '#2f8a58', '#57b57e', '#2e6b45'];
-  const blobs = [[0, .30, .34], [-.26, .40, .26], [.26, .40, .27], [-.14, .20, .25], [.15, .19, .24], [0, .46, .25]];
+  const blobs = [[0, .34, .27], [-.20, .44, .20], [.20, .44, .21], [-.11, .25, .19], [.12, .24, .18], [0, .50, .20]];
   for (const [bx, by, br] of blobs)
     leafBlob(c, cx + bx * w, h * by, br * w, cols, R);
   // sunlit rim + fruit / blossom accents + falling petals or leaves
   c.strokeStyle = variant === 1 ? 'rgba(255,245,248,0.75)' : 'rgba(255,240,190,0.55)';
   c.lineWidth = 7; c.lineCap = 'round';
-  c.beginPath(); c.arc(cx - w * .05, h * .30, w * .33, Math.PI * 1.08, Math.PI * 1.55); c.stroke();
+  c.beginPath(); c.arc(cx - w * .05, h * .34, w * .27, Math.PI * 1.08, Math.PI * 1.55); c.stroke();
   for (let i = 0; i < 22; i++) {
     const a = R() * Math.PI * 2, d = R() * w * .34;
     circ(c, cx + Math.cos(a) * d, h * .32 + Math.sin(a) * d * .8, variant === 1 ? 6 : 7);
@@ -2272,19 +2275,19 @@ function plantLargeSprite(c, w, h, pot) {
   c.strokeStyle = '#2e6b45'; c.lineCap = 'round';
   const leaves = [];
   for (let i = 0; i < 11; i++) {
-    const a = -Math.PI / 2 + (i - 5) * 0.30;
-    const len = h * (0.46 + R() * 0.30);
-    const tx = cx + Math.cos(a) * len * .78, ty = potY - 16 + Math.sin(a) * len;
-    c.lineWidth = 8;
+    const a = -Math.PI / 2 + (i - 5) * 0.22;
+    const len = h * (0.36 + R() * 0.18);
+    const tx = cx + Math.cos(a) * len * .62, ty = potY - 16 + Math.sin(a) * len;
+    c.lineWidth = Math.max(4, w * .024);
     c.beginPath(); c.moveTo(cx, potY - 14);
     c.quadraticCurveTo(cx + Math.cos(a) * len * .3, potY - 14 + Math.sin(a) * len * .55, tx, ty);
     c.stroke();
-    leaves.push([tx, ty, a, 0.75 + R() * 0.55]);
+    leaves.push([tx, ty, a, 0.55 + R() * 0.35]);
   }
   // monstera-style leaves with slits and veins
   for (const [lx, ly, a, s] of leaves) {
     c.save(); c.translate(lx, ly); c.rotate(a + Math.PI / 2);
-    const lw = 44 * s, lh = 78 * s;
+    const lw = w * .13 * s, lh = h * .187 * s;
     c.fillStyle = ['#2f8a58', '#3e9e6a', '#35794e'][(R() * 3) | 0];
     c.beginPath();
     c.moveTo(0, -lh);
@@ -2814,6 +2817,276 @@ function benchLobby(c, w, h) {
 }
 
 /* ---------------- atlas assembly ---------------- */
+/* --- seat orientation views (night300 rooms wave) ---
+   Every seat used to be painted front-facing, so a sofa on the south
+   side of a table showed its cushions to the viewer instead of its
+   back, and side seats had no profile at all. These painters add the
+   missing views; the renderer picks front/back/side from the nearest
+   table (mirroring Blood's seat_dir) and flips side views for west.
+   Side sofas/benches are painted tall: their rect is vertical
+   (w < h), backrest along the west edge, seat facing east. */
+function sofaBackSprite(c, w, h, color, pillow) {
+  c.fillStyle = '#5a3d24';
+  rr(c, w * .07, h * .88, 14, h * .11, 5); c.fill();
+  rr(c, w * .93 - 14, h * .88, 14, h * .11, 5); c.fill();
+  // the tall back panel is what the viewer sees from behind
+  c.fillStyle = shade(color, 0.78); rr(c, w * .04, h * .10, w * .92, h * .72, 40); c.fill();
+  c.fillStyle = grad(c, 0, h * .04, w, h * .8, shade(color, 1.10), shade(color, 0.92));
+  rr(c, w * .04, h * .05, w * .92, h * .72, 40); c.fill();
+  // cushion tops peeking over the back rail
+  for (let i = 0; i < 3; i++) {
+    c.fillStyle = shade(color, 1.16 + (i % 2) * .04);
+    rr(c, w * (.12 + i * .27), h * .015, w * .24, h * .13, 26); c.fill();
+    c.strokeStyle = 'rgba(0,0,0,0.13)'; c.lineWidth = 3.5;
+    rr(c, w * (.12 + i * .27), h * .015, w * .24, h * .13, 26); c.stroke();
+  }
+  // stitched panel seams + piping on the back
+  c.strokeStyle = 'rgba(255,255,255,0.30)'; c.lineWidth = 3.5; c.setLineDash([9, 7]);
+  for (const sx of [.365, .635]) line(c, w * sx, h * .16, w * sx, h * .68);
+  line(c, w * .10, h * .66, w * .90, h * .66);
+  c.setLineDash([]);
+  c.strokeStyle = 'rgba(0,0,0,0.15)'; c.lineWidth = 4;
+  rr(c, w * .075, h * .13, w * .85, h * .58, 32); c.stroke();
+  // arms wrap around the sides
+  c.fillStyle = shade(color, 0.88);
+  rr(c, w * .005, h * .30, w * .10, h * .58, 30); c.fill();
+  rr(c, w * .895, h * .30, w * .10, h * .58, 30); c.fill();
+  c.fillStyle = shade(color, 1.10);
+  ell(c, w * .055, h * .32, w * .048, h * .06); c.fill();
+  ell(c, w * .945, h * .32, w * .048, h * .06); c.fill();
+  // throw draped over the back, hanging toward the viewer
+  c.fillStyle = pillow;
+  c.beginPath(); c.moveTo(w * .70, h * .06);
+  c.quadraticCurveTo(w * .80, h * .0, w * .88, h * .08);
+  c.lineTo(w * .865, h * .52); c.quadraticCurveTo(w * .79, h * .58, w * .715, h * .50);
+  c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 4.5;
+  line(c, w * .718, h * .20, w * .872, h * .22);
+  line(c, w * .716, h * .34, w * .868, h * .36);
+  c.strokeStyle = 'rgba(255,240,210,0.85)'; c.lineWidth = 3.5; c.lineCap = 'round';
+  for (let i = 0; i < 5; i++)
+    line(c, w * (.725 + i * .032), h * .535, w * (.725 + i * .032), h * .585);
+  // base shadow line
+  c.fillStyle = 'rgba(0,0,0,0.16)'; rr(c, w * .06, h * .78, w * .88, h * .09, 16); c.fill();
+}
+function sofaSideSprite(c, w, h, color, pillow) {
+  // vertical rect: length runs north-south, back on the west edge
+  c.fillStyle = '#5a3d24';
+  rr(c, w * .10, h * .035, 13, h * .045, 5); c.fill();
+  rr(c, w * .10, h * .925, 13, h * .045, 5); c.fill();
+  rr(c, w * .80, h * .925, 13, h * .045, 5); c.fill();
+  // backrest strip along the west side
+  c.fillStyle = shade(color, 0.80); rr(c, w * .03, h * .045, w * .34, h * .91, 34); c.fill();
+  c.fillStyle = grad(c, 0, 0, w, h, shade(color, 1.12), color);
+  rr(c, w * .03, h * .035, w * .34, h * .91, 34); c.fill();
+  for (let i = 0; i < 3; i++) {
+    c.fillStyle = shade(color, 1.06 + (i % 2) * .05);
+    rr(c, w * .09, h * (.075 + i * .305), w * .24, h * .27, 24); c.fill();
+    c.strokeStyle = 'rgba(0,0,0,0.13)'; c.lineWidth = 3.5;
+    rr(c, w * .09, h * (.075 + i * .305), w * .24, h * .27, 24); c.stroke();
+  }
+  // seat cushions east of the backrest
+  for (let i = 0; i < 3; i++) {
+    c.fillStyle = shade(color, 1.14);
+    rr(c, w * .38, h * (.085 + i * .305), w * .50, h * .26, 22); c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.10)';
+    rr(c, w * .80, h * (.085 + i * .305), w * .08, h * .26, 10); c.fill();
+  }
+  // arms at the north and south ends
+  c.fillStyle = shade(color, 0.92);
+  rr(c, w * .05, h * .005, w * .90, h * .075, 26); c.fill();
+  rr(c, w * .05, h * .92, w * .90, h * .075, 26); c.fill();
+  c.fillStyle = shade(color, 1.16);
+  ell(c, w * .82, h * .042, w * .11, h * .030); c.fill();
+  ell(c, w * .82, h * .958, w * .11, h * .030); c.fill();
+  // two pillows against the backrest
+  const pil = (y, col, rot) => {
+    c.save(); c.translate(w * .44, y); c.rotate(rot);
+    c.fillStyle = col; rr(c, -w * .13, -h * .055, w * .26, h * .11, 18); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3.5;
+    rr(c, -w * .10, -h * .042, w * .20, h * .084, 13); c.stroke(); c.restore();
+  };
+  pil(h * .22, pillow, -0.12); pil(h * .78, '#f4e3c2', 0.12);
+}
+function armchairBackSprite(c, w, h, color, pillow, leg) {
+  c.fillStyle = leg || '#5a3d24';
+  rr(c, w * .12, h * .88, 13, h * .11, 5); c.fill();
+  rr(c, w * .88 - 13, h * .88, 13, h * .11, 5); c.fill();
+  c.fillStyle = shade(color, 0.78); rr(c, w * .09, h * .11, w * .82, h * .70, 38); c.fill();
+  c.fillStyle = grad(c, 0, h * .05, w, h * .78, shade(color, 1.10), shade(color, 0.92));
+  rr(c, w * .09, h * .055, w * .82, h * .70, 38); c.fill();
+  c.fillStyle = shade(color, 1.16); rr(c, w * .24, h * .01, w * .52, h * .13, 26); c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.13)'; c.lineWidth = 3.5;
+  rr(c, w * .24, h * .01, w * .52, h * .13, 26); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.30)'; c.lineWidth = 3.5; c.setLineDash([8, 7]);
+  line(c, w * .20, h * .18, w * .20, h * .66);
+  line(c, w * .80, h * .18, w * .80, h * .66);
+  c.setLineDash([]);
+  c.fillStyle = shade(color, 0.88);
+  rr(c, w * .01, h * .32, w * .16, h * .56, 28); c.fill();
+  rr(c, w * .83, h * .32, w * .16, h * .56, 28); c.fill();
+  c.fillStyle = shade(color, 1.10);
+  ell(c, w * .09, h * .34, w * .075, h * .055); c.fill();
+  ell(c, w * .91, h * .34, w * .075, h * .055); c.fill();
+  // throw over one corner of the back
+  c.fillStyle = pillow || '#e07856';
+  c.beginPath(); c.moveTo(w * .60, h * .07);
+  c.quadraticCurveTo(w * .74, h * .01, w * .84, h * .10);
+  c.lineTo(w * .825, h * .46); c.quadraticCurveTo(w * .72, h * .52, w * .615, h * .44);
+  c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 4;
+  line(c, w * .615, h * .22, w * .832, h * .24);
+  line(c, w * .615, h * .34, w * .828, h * .36);
+  c.fillStyle = 'rgba(0,0,0,0.16)'; rr(c, w * .12, h * .76, w * .76, h * .09, 15); c.fill();
+}
+function armchairSideSprite(c, w, h, color, pillow, leg) {
+  // profile facing east: backrest west, seat and arm toward viewer-east
+  c.fillStyle = leg || '#5a3d24';
+  rr(c, w * .14, h * .88, 13, h * .11, 5); c.fill();
+  rr(c, w * .80, h * .88, 13, h * .11, 5); c.fill();
+  // backrest
+  c.fillStyle = shade(color, 0.80); rr(c, w * .06, h * .08, w * .34, h * .72, 34); c.fill();
+  c.fillStyle = grad(c, 0, h * .04, w, h * .8, shade(color, 1.13), color);
+  rr(c, w * .06, h * .04, w * .34, h * .72, 34); c.fill();
+  c.fillStyle = shade(color, 1.06); rr(c, w * .13, h * .12, w * .22, h * .52, 26); c.fill();
+  // seat cushion reaching east
+  c.fillStyle = shade(color, 1.13); rr(c, w * .36, h * .56, w * .56, h * .24, 22); c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.10)'; rr(c, w * .36, h * .74, w * .56, h * .06, 10); c.fill();
+  // near arm in front of the seat
+  c.fillStyle = shade(color, 0.94); rr(c, w * .30, h * .40, w * .62, h * .20, 30); c.fill();
+  c.fillStyle = shade(color, 1.16); ell(c, w * .86, h * .44, w * .10, h * .06); c.fill();
+  // base front
+  c.fillStyle = shade(color, 0.86); rr(c, w * .10, h * .79, w * .82, h * .12, 18); c.fill();
+  // pillow leaning on the backrest
+  c.save(); c.translate(w * .42, h * .44); c.rotate(-0.18);
+  c.fillStyle = pillow || '#e07856'; rr(c, -w * .10, -h * .13, w * .20, h * .26, 18); c.fill();
+  c.strokeStyle = 'rgba(255,240,210,0.65)'; c.lineWidth = 3.5;
+  rr(c, -w * .075, -h * .10, w * .15, h * .20, 13); c.stroke(); c.restore();
+}
+function benchBackSprite(c, w, h, variant) {
+  const wood = variant ? '#a9713d' : '#b9834f', iron = '#3a4a4a';
+  c.strokeStyle = iron; c.lineWidth = 12; c.lineCap = 'round';
+  for (const sx of [.09, .91]) {
+    line(c, w * sx, h * .30, w * sx, h * .96);
+    c.beginPath(); c.arc(w * sx, h * .80, w * .035, 0, Math.PI * 2); c.stroke();
+  }
+  ell(c, w * .09, h * .97, w * .055, 8); c.fillStyle = iron; c.fill();
+  ell(c, w * .91, h * .97, w * .055, 8); c.fill();
+  // back slats fill the view; seat hidden behind them
+  for (let i = 0; i < 4; i++) {
+    const y = h * (.06 + i * .185);
+    c.fillStyle = grad(c, 0, y, w, h * .14, shade(wood, 1.10), shade(wood, 0.94));
+    rr(c, w * .05, y, w * .90, h * .14, 14); c.fill();
+    c.strokeStyle = 'rgba(110,66,30,0.35)'; c.lineWidth = 3;
+    line(c, w * .09, y + h * .07, w * .91, y + h * .07);
+    c.fillStyle = '#5a3d24';
+    circ(c, w * .09, y + h * .07, 5); c.fill(); circ(c, w * .91, y + h * .07, 5); c.fill();
+  }
+  // cushion top peeking over the top slat
+  c.fillStyle = variant ? '#2f8f83' : '#e07856';
+  rr(c, w * .16, h * .005, w * .28, h * .075, 16); c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.14)'; rr(c, w * .05, h * .83, w * .90, h * .06, 10); c.fill();
+}
+function benchSideSprite(c, w, h, variant) {
+  // vertical rect: slats run north-south, back on the west edge
+  const wood = variant ? '#a9713d' : '#b9834f', iron = '#3a4a4a';
+  c.strokeStyle = iron; c.lineWidth = 11; c.lineCap = 'round';
+  for (const sy of [.07, .93]) {
+    line(c, w * .16, h * sy, w * .16, h * (sy + (sy < .5 ? .05 : -.05)));
+    line(c, w * .84, h * sy, w * .84, h * (sy + (sy < .5 ? .05 : -.05)));
+    line(c, w * .16, h * sy, w * .84, h * sy);
+  }
+  // back slats along the west edge
+  for (let i = 0; i < 3; i++) {
+    const x = w * (.04 + i * .13);
+    c.fillStyle = grad(c, x, 0, w * .11, h, shade(wood, 1.12), wood);
+    rr(c, x, h * .04, w * .11, h * .92, 12); c.fill();
+  }
+  // seat slats east of the back
+  for (let i = 0; i < 3; i++) {
+    const x = w * (.46 + i * .17);
+    c.fillStyle = grad(c, x, 0, w * .15, h, shade(wood, 1.16 - i * .05), shade(wood, 1.0 - i * .05));
+    rr(c, x, h * .05, w * .15, h * .90, 12); c.fill();
+  }
+  c.fillStyle = variant ? '#2f8f83' : '#e07856';
+  rr(c, w * .48, h * .14, w * .42, h * .26, 18); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.4)'; c.lineWidth = 3.5;
+  rr(c, w * .52, h * .165, w * .34, h * .21, 14); c.stroke();
+}
+function chairSideSprite(c, w, h, color) {
+  // profile facing east
+  c.strokeStyle = '#3a3f4a'; c.lineWidth = 9; c.lineCap = 'round';
+  for (let i = -2; i <= 2; i++) line(c, w * .46, h * .85, w * .46 + i * w * .15, h * .96 - Math.abs(i) * 4);
+  c.fillStyle = '#2c3038';
+  for (let i = -2; i <= 2; i++) { circ(c, w * .46 + i * w * .15, h * .965 - Math.abs(i) * 4, 9); c.fill(); }
+  c.fillStyle = '#565d6a'; rr(c, w * .42, h * .68, 15, h * .18, 6); c.fill();
+  // backrest on the west side, slightly reclined
+  c.save(); c.translate(w * .24, h * .38); c.rotate(-0.07);
+  c.fillStyle = shade(color, 0.78); rr(c, -w * .17, -h * .34, w * .34, h * .62, w * .16); c.fill();
+  c.fillStyle = grad(c, 0, -h * .36, w, h * .66, shade(color, 1.13), color);
+  rr(c, -w * .15, -h * .36, w * .32, h * .62, w * .15); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 4;
+  rr(c, -w * .08, -h * .28, w * .18, h * .44, w * .09); c.stroke();
+  c.fillStyle = shade(color, 0.9); rr(c, -w * .13, -h * .40, w * .26, h * .075, 13); c.fill();
+  c.restore();
+  // seat reaching east + near armrest
+  c.fillStyle = shade(color, 0.82); ell(c, w * .58, h * .70, w * .34, h * .085); c.fill();
+  c.fillStyle = grad(c, 0, h * .52, w, h * .22, shade(color, 1.16), color);
+  ell(c, w * .58, h * .665, w * .34, h * .09); c.fill();
+  c.strokeStyle = '#3a3f4a'; c.lineWidth = 10;
+  line(c, w * .78, h * .66, w * .78, h * .50);
+  c.fillStyle = '#3a3f4a'; rr(c, w * .52, h * .465, w * .40, 15, 7); c.fill();
+}
+function deskBackSprite(c, w, h, variant) {
+  // desk seen from behind: monitor back to the viewer, user sits north
+  const topY = h * 0.34, topH = h * 0.40;
+  c.fillStyle = '#6e4a2c';
+  rr(c, w * .06, topY + topH - 6, 16, h - topY - topH + 2, 5); c.fill();
+  rr(c, w * .94 - 16, topY + topH - 6, 16, h - topY - topH + 2, 5); c.fill();
+  c.fillStyle = '#8a5f38'; rr(c, w * .06, topY + topH - 4, w * .18, h * .30, 8); c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.18)';
+  rr(c, w * .085, topY + topH + h * .05, w * .13, 6, 3); c.fill();
+  rr(c, w * .085, topY + topH + h * .17, w * .13, 6, 3); c.fill();
+  c.fillStyle = '#7c522e'; rr(c, 4, topY + 14, w - 8, topH, 16); c.fill();
+  c.fillStyle = grad(c, 0, topY, w, topH, '#e8b57e', '#d69c5c');
+  rr(c, 4, topY, w - 8, topH, 16); c.fill();
+  c.strokeStyle = 'rgba(140,90,45,0.35)'; c.lineWidth = 3;
+  for (let i = 1; i < 4; i++) line(c, 14, topY + topH * i / 4, w - 14, topY + topH * i / 4);
+  // monitor back panel + stand + cable
+  const mx = w * (variant ? .34 : .44), mw = w * .40;
+  c.fillStyle = '#3a3f4a'; rr(c, mx + mw * .42, mw * .60, mw * .16, mw * .20, 4); c.fill();
+  ell(c, mx + mw / 2, mw * .84, mw * .26, mw * .055); c.fill();
+  c.fillStyle = grad(c, mx, 0, mw, mw * .66, '#454c5a', '#2c3038');
+  rr(c, mx, 0, mw, mw * .66, 10); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.16)'; c.lineWidth = 3.5;
+  rr(c, mx + 10, 10, mw - 20, mw * .66 - 20, 8); c.stroke();
+  circ(c, mx + mw / 2, mw * .30, 15); c.fillStyle = variant ? '#e07856' : '#2f8f83'; c.fill();
+  circ(c, mx + mw / 2 - 4, mw * .30 - 4, 5); c.fillStyle = 'rgba(255,255,255,0.85)'; c.fill();
+  c.strokeStyle = '#22262f'; c.lineWidth = 6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(mx + mw * .30, mw * .64);
+  c.quadraticCurveTo(mx + mw * .18, topY + topH * .5, mx + mw * .34, topY + topH * .86); c.stroke();
+  // sticky notes on the monitor back, keyboard edge, mug, plant
+  for (let i = 0; i < 2; i++) {
+    c.save(); c.translate(mx + 26 + i * 44, mw * .52); c.rotate(i ? 0.14 : -0.10);
+    c.fillStyle = i ? '#ff9db0' : '#ffd166'; rr(c, -16, -16, 32, 32, 4); c.fill();
+    c.fillStyle = 'rgba(90,70,40,0.55)';
+    c.fillRect(-10, -7, 20, 4.5); c.fillRect(-10, 1, 14, 4.5);
+    c.restore();
+  }
+  c.fillStyle = '#e9e4da'; rr(c, w * .34, topY + topH * .10, w * .32, topH * .20, 7); c.fill();
+  c.fillStyle = variant ? '#2f8f83' : '#e07856';
+  rr(c, w * .10, topY + topH * .42, 26, 30, 6); c.fill();
+  ell(c, w * .10 + 13, topY + topH * .42 + 2, 13, 5); c.fillStyle = '#5a3a22'; c.fill();
+  c.fillStyle = '#c96a45'; rr(c, w * .86, topY + topH * .30, 34, 28, 6); c.fill();
+  c.fillStyle = '#3e9e6a';
+  for (let i = -2; i <= 2; i++) { ell(c, w * .86 + 17 + i * 9, topY + topH * .30 - 10 - (2 - Math.abs(i)) * 6, 8, 16, i * .4); c.fill(); }
+  c.save(); c.translate(w * .70, topY + topH * .62); c.rotate(0.14);
+  c.fillStyle = '#fdfaf2'; rr(c, -w * .08, -topH * .18, w * .16, topH * .38, 4); c.fill();
+  c.fillStyle = 'rgba(100,110,130,0.55)';
+  for (let i = 0; i < 4; i++) c.fillRect(-w * .06, -topH * .10 + i * 11, w * .11, 5);
+  c.restore();
+}
+
 export function buildAtlas() {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE; canvas.height = SIZE;
@@ -2883,8 +3156,7 @@ export function buildAtlas() {
   add('floor_focus2', 192, 192, (g, w, h) => carpet(g, w, h, '#6f8577', 37));
   // v2 floors for the new zones (library, game room, terrace, lounge, studio)
   add('floor_grass', 192, 192, grassFloor);
-  add('floor_deck', 192, 192, deckFloor);
-  add('floor_terrace', 192, 192, deckFloor); // terrace decking (renderer name)
+    add('floor_terrace', 192, 192, deckFloor); // terrace decking (renderer name)
   add('floor_library', 192, 192, herringboneFloor);
   add('floor_game', 192, 192, gameFloor);
   add('floor_lounge', 192, 192, loungeFloor);
@@ -2902,25 +3174,26 @@ export function buildAtlas() {
   add('chair', 168, 222, (g, w, h) => chairSprite(g, w, h, '#3f7d8c'));
   add('chair2', 168, 222, (g, w, h) => chairSprite(g, w, h, '#c98a3c'));
   add('chair_front', 168, 222, (g, w, h) => chairFrontSprite(g, w, h, '#3f7d8c'));
+  add('chair_front2', 168, 222, (g, w, h) => chairFrontSprite(g, w, h, '#c98a3c'));
   add('plant', 168, 242, (g, w, h) => plantSprite(g, w, h, 0));
   add('plant2', 168, 242, (g, w, h) => plantSprite(g, w, h, 1));
-  add('sofa', 384, 233, (g, w, h) => sofaSprite(g, w, h, '#2f7d74', '#e07856'));
-  add('sofa2', 384, 233, (g, w, h) => sofaSprite(g, w, h, '#b8577a', '#2f8f83'));
+  add('sofa', 336, 204, (g, w, h) => sofaSprite(g, w, h, '#2f7d74', '#e07856'));
+  add('sofa2', 336, 204, (g, w, h) => sofaSprite(g, w, h, '#b8577a', '#2f8f83'));
   add('armchair', 224, 238, (g, w, h) => armchair(g, w, h, '#2f7d74'));
-  add('meeting_table', 512, 320, meetingTable);
-  add('whiteboard', 448, 280, whiteboardSprite);
-  add('notice', 368, 283, (g, w, h) => { noticeSprite(g, w, h); noticeExtras(g, w, h); });
+  add('meeting_table', 448, 280, meetingTable);
+  add('whiteboard', 384, 240, whiteboardSprite);
+  add('notice', 320, 246, (g, w, h) => { noticeSprite(g, w, h); noticeExtras(g, w, h); });
   add('coffee', 224, 280, (g, w, h) => { coffeeSprite(g, w, h); coffeeExtras(g, w, h); });
-  add('bookshelf', 320, 320, bookshelfSprite);
+  add('bookshelf', 272, 272, bookshelfSprite);
   add('lamp', 160, 320, lampSprite);
-  add('counter', 512, 284, (g, w, h) => { counterSprite(g, w, h); counterExtras(g, w, h); });
+  add('counter', 448, 248, (g, w, h) => { counterSprite(g, w, h); counterExtras(g, w, h); });
   add('stool', 152, 180, (g, w, h) => stoolSprite(g, w, h, '#c96a45'));
   add('stool2', 152, 180, (g, w, h) => stoolSprite(g, w, h, '#2f8f83'));
-  add('partition', 336, 280, partitionSprite);
+  add('partition', 288, 240, partitionSprite);
   add('window', 336, 280, windowSprite);
   add('round_table', 288, 230, roundTable);
-  add('rug', 448, 336, (g, w, h) => rugSprite(g, w, h, '#7e2a35', '#e8c987'));
-  add('rug2', 448, 336, (g, w, h) => rugSprite(g, w, h, '#1e4d5c', '#e8c987'));
+  add('rug', 320, 240, (g, w, h) => rugSprite(g, w, h, '#7e2a35', '#e8c987'));
+  add('rug2', 320, 240, (g, w, h) => rugSprite(g, w, h, '#1e4d5c', '#e8c987'));
   // Per-room rugs (renderer picks by zone; mapping in the report).
   // Deep bases so every rug contrasts clearly with its room floor.
   add('rug_lobby', 256, 192, rugLobbySprite); // emerald, cream/gold border
@@ -2937,36 +3210,36 @@ export function buildAtlas() {
 
   // v2 object types 17..34 (region name = type name; numbered variants
   // follow the v1 desk/desk2 convention so the renderer can hash-pick)
-  add('tree', 320, 400, (g, w, h) => treeSprite(g, w, h, 0));        // 17
-  add('tree2', 320, 400, (g, w, h) => treeSprite(g, w, h, 1));
-  add('tree3', 300, 420, (g, w, h) => treeSprite(g, w, h, 2));
-  add('pond', 448, 300, pondSprite);                                  // 18
+  add('tree', 288, 360, (g, w, h) => treeSprite(g, w, h, 0));        // 17
+  add('tree2', 288, 360, (g, w, h) => treeSprite(g, w, h, 1));
+  add('tree3', 264, 370, (g, w, h) => treeSprite(g, w, h, 2));
+  add('pond', 384, 256, pondSprite);                                  // 18
   add('bench', 384, 224, (g, w, h) => benchSprite(g, w, h, 0));       // 19
   add('bench2', 384, 224, (g, w, h) => benchSprite(g, w, h, 1));
   add('arcade', 256, 384, (g, w, h) => arcadeSprite(g, w, h, 0));     // 20
   add('arcade2', 256, 384, (g, w, h) => arcadeSprite(g, w, h, 1));
-  add('game_table', 448, 304, gameTableSprite);                       // 21
-  add('piano', 448, 352, pianoSprite);                                // 22
-  add('fountain', 384, 368, fountainSprite);                          // 23
+  add('game_table', 384, 260, gameTableSprite);                       // 21
+  add('piano', 384, 302, pianoSprite);                                // 22
+  add('fountain', 336, 322, fountainSprite);                          // 23
   // 24 window: 'window' above (enriched) + arched variant
-  add('window2', 336, 320, windowArchSprite);
-  add('fireplace', 400, 336, fireplaceSprite);                        // 25
+  add('window2', 280, 266, windowArchSprite);
+  add('fireplace', 352, 296, fireplaceSprite);                        // 25
   add('beanbag', 272, 224, (g, w, h) => beanbagSprite(g, w, h, 0));   // 26
   add('beanbag2', 272, 224, (g, w, h) => beanbagSprite(g, w, h, 1));
   add('beanbag3', 272, 224, (g, w, h) => beanbagSprite(g, w, h, 2));
-  add('pingpong', 512, 304, pingpongSprite);                          // 27
-  add('umbrella', 400, 368, (g, w, h) => umbrellaSprite(g, w, h, 0)); // 28
-  add('umbrella2', 400, 368, (g, w, h) => umbrellaSprite(g, w, h, 1));
-  add('flowerbed', 400, 256, (g, w, h) => flowerbedSprite(g, w, h, 0));  // 29
-  add('flowerbed2', 400, 256, (g, w, h) => flowerbedSprite(g, w, h, 1));
-  add('taskboard', 448, 304, taskboardSprite);                        // 30
-  add('calendar', 320, 368, calendarSprite);                          // 31
-  add('plant_large', 336, 416, plantLargeSprite);                     // 32
-  add('rug_round', 400, 304, (g, w, h) => rugRoundSprite(g, w, h, 0));   // 33
-  add('rug_round2', 400, 304, (g, w, h) => rugRoundSprite(g, w, h, 1));
-  add('path_stone', 320, 256, pathStoneSprite);                       // 34
+  add('pingpong', 448, 266, pingpongSprite);                          // 27
+  add('umbrella', 352, 324, (g, w, h) => umbrellaSprite(g, w, h, 0)); // 28
+  add('umbrella2', 352, 324, (g, w, h) => umbrellaSprite(g, w, h, 1));
+  add('flowerbed', 352, 226, (g, w, h) => flowerbedSprite(g, w, h, 0));  // 29
+  add('flowerbed2', 352, 226, (g, w, h) => flowerbedSprite(g, w, h, 1));
+  add('taskboard', 384, 260, taskboardSprite);                        // 30
+  add('calendar', 272, 313, calendarSprite);                          // 31
+  add('plant_large', 288, 356, plantLargeSprite);                     // 32
+  add('rug_round', 336, 255, (g, w, h) => rugRoundSprite(g, w, h, 0));   // 33
+  add('rug_round2', 336, 255, (g, w, h) => rugRoundSprite(g, w, h, 1));
+  add('path_stone', 256, 205, pathStoneSprite);                       // 34
   // wall decor
-  add('painting', 320, 256, (g, w, h) => paintingSprite(g, w, h, 0));
+  add('painting', 272, 218, (g, w, h) => paintingSprite(g, w, h, 0));
   add('painting2', 256, 320, (g, w, h) => paintingSprite(g, w, h, 1));
   add('wall_clock', 224, 248, wallClockSprite);
 
@@ -2987,6 +3260,25 @@ export function buildAtlas() {
   add('rug_round_lobby', 280, 213, (g, w, h) => rugRoundSprite(g, w, h, 0, '#14532d', '#d4af5f'));
   add('window_arch_lobby', 235, 224, (g, w, h) => windowArchSprite(g, w, h,
     { gold: true, curtain: '#14532d', curtain2: '#1a6b3c' }));
+
+  // Seat orientation views + desk back + workspace rug (rooms wave).
+  // Painted at ~70% like the lobby set so the atlas still packs.
+  add('sofa_back', 269, 163, (g, w, h) => sofaBackSprite(g, w, h, '#2f7d74', '#e07856'));
+  add('sofa_back2', 269, 163, (g, w, h) => sofaBackSprite(g, w, h, '#b8577a', '#2f8f83'));
+  add('sofa_side', 150, 360, (g, w, h) => sofaSideSprite(g, w, h, '#2f7d74', '#e07856'));
+  add('sofa_side2', 150, 360, (g, w, h) => sofaSideSprite(g, w, h, '#b8577a', '#2f8f83'));
+  add('armchair_back', 157, 167, (g, w, h) => armchairBackSprite(g, w, h, '#2f7d74', '#e07856'));
+  add('armchair_side', 157, 167, (g, w, h) => armchairSideSprite(g, w, h, '#2f7d74', '#e07856'));
+  add('bench_back', 269, 157, (g, w, h) => benchBackSprite(g, w, h, 0));
+  add('bench_side', 130, 300, (g, w, h) => benchSideSprite(g, w, h, 0));
+  add('chair_side', 118, 155, (g, w, h) => chairSideSprite(g, w, h, '#3f7d8c'));
+  add('chair_side2', 118, 155, (g, w, h) => chairSideSprite(g, w, h, '#c98a3c'));
+  add('desk_back', 224, 164, (g, w, h) => deskBackSprite(g, w, h, 0));
+  add('desk_back2', 224, 164, (g, w, h) => deskBackSprite(g, w, h, 1));
+  add('sofa_back_lobby', 269, 163, (g, w, h) => sofaBackSprite(g, w, h, '#b85638', '#f4e3c2'));
+  add('armchair_back_lobby', 157, 167, (g, w, h) => armchairBackSprite(g, w, h, '#efe3cc', '#b85638', '#b8863c'));
+  add('armchair_side_lobby', 157, 167, (g, w, h) => armchairSideSprite(g, w, h, '#efe3cc', '#b85638', '#b8863c'));
+  add('rug_work', 256, 192, (g, w, h) => rugSprite(g, w, h, '#274156', '#a8c8e0'));
 
   // avatars
   for (let i = 0; i < 8; i++)

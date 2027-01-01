@@ -42,12 +42,15 @@ function resolveWsUrl(room) {
 function cleanTitle(title) {
   return typeof title === "string" ? title.slice(0, 32) : undefined;
 }
+// Mirror of LOOK_RANGES in web/gl/avatar.js (10 fields, night300).
+const LOOK_RANGES = { skin: 7, hairStyle: 9, hairColor: 11, body: 13, accessory: 8,
+  extra: 5, facialHair: 4, expression: 4, outfitColor: 6, blush: 3 };
 function cleanLook(look) {
   if (!look || typeof look !== "object") return undefined;
   const out = {};
-  for (const k of ["skin", "hairStyle", "hairColor", "body", "accessory"]) {
+  for (const k of Object.keys(LOOK_RANGES)) {
     const v = Number(look[k]);
-    if (Number.isFinite(v)) out[k] = Math.max(0, Math.min(15, Math.round(v)));
+    if (Number.isFinite(v)) out[k] = Math.max(0, Math.min(LOOK_RANGES[k], Math.round(v)));
   }
   return Object.keys(out).length ? out : undefined;
 }

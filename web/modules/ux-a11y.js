@@ -31,8 +31,13 @@ function isVisible(el) {
   if (!el || el.hidden || !document.contains(el)) return false;
   const r = el.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return false;
-  const cs = getComputedStyle(el);
-  return cs.display !== "none" && cs.visibility !== "hidden";
+  // Ancestor-aware: an opacity-0 backdrop (closed customizer) must not
+  // count as a visible modal, or the focus trap steals WASD focus.
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
+  }
+  return true;
 }
 
 let initialized = false;
@@ -570,7 +575,7 @@ function injectStyle() {
 /* 33: text scaling (zoom for panels, font-size for bars and nametags) */
 html.ux-a11y-scaled #chat-panel,html.ux-a11y-scaled #people-panel,
 html.ux-a11y-scaled .modal-card,html.ux-a11y-scaled .module-panel,
-html.ux-a11y-scaled .pop-menu,html.ux-a11y-scaled #toast,
+html.ux-a11y-scaled .pop-menu,
 html.ux-a11y-scaled #interact-prompt,html.ux-a11y-scaled #banner,
 html.ux-a11y-scaled .login-card{zoom:var(--ux-a11y-scale,1)}
 html.ux-a11y-scaled .ctl-label{font-size:calc(11px * var(--ux-a11y-scale,1))}

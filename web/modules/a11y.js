@@ -61,7 +61,6 @@ const STR = {
   zoneNow: (n) => `You are now in ${n}`, joined: (n) => `${n} joined the office`, left: (n) => `${n} left the office`,
   zoom: (n) => `Zoom ${n}%`, skipToOffice: "Skip to office",
   canvasLabel: "Virtual office map; walk with WASD or arrow keys, E to interact, Ctrl+K to search",
-  minimapLabel: "Office minimap",
 };
 
 // Shortcuts: [group, [[keys, description], ...]] - only things actually implemented
@@ -84,7 +83,8 @@ const SHORTCUT_GROUPS = [
   ["Chat & media", [
     [["Enter", "/", "T"], "Focus the chat box"],
     [["M"], "Toggle microphone"],
-    [["V"], "Toggle camera"],
+    [["V"], "Hold to talk (microphone only)"],
+    [["C"], "Toggle camera"],
     [["B"], "Share screen"],
     [["1", "–", "4"], "Quick reactions ❤️ 👍 👏 🎉"],
     [["F"], "Wave 👋"],
@@ -222,12 +222,8 @@ export function init(ctx = {}) {
       gl.setAttribute("aria-label", t().canvasLabel);
       if (!gl.hasAttribute("tabindex")) gl.tabIndex = 0;
     }
-    const mm = $id("minimap");
-    if (mm && !mm.getAttribute("aria-label")) { mm.setAttribute("role", "img"); mm.setAttribute("aria-label", t().minimapLabel); }
     const log = $id("chat-log");
     if (log) { log.setAttribute("role", "log"); log.setAttribute("aria-live", "polite"); log.setAttribute("aria-label", "Chat messages"); }
-    const toastEl = $id("toast");
-    if (toastEl && !toastEl.getAttribute("role")) toastEl.setAttribute("role", "status");
     document.querySelectorAll(".modal").forEach((m) => {
       if (!m.getAttribute("role")) m.setAttribute("role", "dialog");
       m.setAttribute("aria-modal", "true");
@@ -837,7 +833,9 @@ export function init(ctx = {}) {
         break;
       case "KeyH": if (!e.repeat) openHelp(); break;
       case "KeyM": if (!e.repeat) clickBtn("mic-btn"); break;
-      case "KeyV": if (!e.repeat) clickBtn("cam-btn"); break;
+      // KeyV is hold-to-talk (microphone only, ux-av.js); it must never
+      // toggle the camera. Camera shortcut is C.
+      case "KeyC": if (!e.repeat) clickBtn("cam-btn"); break;
       case "KeyB": if (!e.repeat) clickBtn("screen-btn"); break;
       case "KeyP": if (!e.repeat) clickBtn("people-btn"); break;
       case "KeyT":

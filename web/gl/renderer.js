@@ -67,19 +67,19 @@ const OBJ_SPRITE = {
   10: [['bookshelf'], 1.55, 1.02], 11: [['lamp'], 1.65, 1.15],
   12: [['counter'], 1.00, 1.02],
   14: [['stool', 'stool2'], 0.42, 1.10], 15: [['partition'], 1.15, 1.02],
-  17: [['tree', 'tree2', 'plant_large'], 1.70, 1.30],          // tree
+  17: [['tree', 'tree2', 'tree3'], 1.70, 1.30],                // tree
   18: [['pond'], 0.0, 1.0],                                    // pond (flat)
-  19: [['bench'], 0.40, 1.05],                                 // bench
-  20: [['arcade', 'arcade_machine'], 1.15, 1.10],              // arcade
+  19: [['bench', 'bench2'], 0.40, 1.05],                       // bench
+  20: [['arcade', 'arcade2'], 1.15, 1.10],                     // arcade
   21: [['game_table', 'games_table'], 0.55, 1.02],             // game_table
   22: [['piano'], 0.75, 1.05],                                 // piano
   23: [['fountain'], 0.85, 1.05],                              // fountain
-  24: [['window', 'window_glow'], 1.00, 1.00],                 // window
+  24: [['window', 'window2'], 1.00, 1.00],                     // window
   25: [['fireplace'], 1.00, 1.02],                             // fireplace
-  26: [['beanbag'], 0.32, 1.12],                               // beanbag
+  26: [['beanbag', 'beanbag2', 'beanbag3'], 0.32, 1.12],       // beanbag
   27: [['pingpong', 'ping_pong'], 0.55, 1.02],                 // pingpong
-  28: [['umbrella', 'parasol'], 1.45, 1.25],                   // umbrella
-  29: [['flowerbed', 'flowers'], 0.35, 1.05],                  // flowerbed
+  28: [['umbrella', 'umbrella2'], 1.45, 1.25],                 // umbrella
+  29: [['flowerbed', 'flowerbed2'], 0.35, 1.05],               // flowerbed
   30: [['taskboard', 'task_board'], 1.35, 1.00],               // taskboard
   31: [['calendar'], 1.15, 1.00],                              // calendar
   32: [['plant_large', 'plant2', 'plant'], 1.35, 1.20],        // plant_large
@@ -102,16 +102,76 @@ const SWAY = { 3: 0.030, 17: 0.020, 28: 0.015, 32: 0.035 }; // type -> sway rad
 const STATUS_COLOR = [[0.24, 0.86, 0.52], [0.63, 0.42, 1.0], [1.0, 0.35, 0.35]];
 
 // ---- day-cycle palettes: day / dusk / night ----
+// shadowDx/Dy/Len: one coherent sun vector. Day sun is high (short
+// shadows falling east-south-east), dusk sun is low in the west (long
+// shadows stretching east), night shadows are soft and short under
+// interior light. winPool/winTint: window light colour per phase;
+// ceil: interior ceiling-light intensity (off by day, on at night).
 const PHASES = [
   { amb: [1.0, 1.0, 1.0], backTop: [0.42, 0.54, 0.62], backBot: [0.24, 0.32, 0.36],
-    glow: 0.35, pool: 0.55, shadowA: 0.30, shadowDx: 0.05, windowA: 0.10,
+    glow: 0.35, pool: 0.55, shadowA: 0.30, shadowDx: 0.16, shadowDy: 0.10,
+    shadowLen: 1.0, windowA: 0.10, ceil: 0.25,
+    winPool: [0.82, 0.92, 1.0], winPoolA: 0.34, winTint: [0.75, 0.90, 1.0], winTintA: 0.16,
     dustA: 0.50, starA: 0.0, fireflyA: 0.0, sunA: 0.50, vig: 0.75 },
   { amb: [1.04, 0.83, 0.67], backTop: [0.40, 0.23, 0.30], backBot: [0.17, 0.11, 0.17],
-    glow: 1.0, pool: 1.25, shadowA: 0.36, shadowDx: 0.30, windowA: 0.55,
+    glow: 1.0, pool: 1.25, shadowA: 0.36, shadowDx: 0.52, shadowDy: 0.20,
+    shadowLen: 1.85, windowA: 0.55, ceil: 0.85,
+    winPool: [1.0, 0.62, 0.32], winPoolA: 0.50, winTint: [1.0, 0.58, 0.28], winTintA: 0.34,
     dustA: 0.85, starA: 0.25, fireflyA: 0.35, sunA: 0.85, vig: 1.0 },
   { amb: [0.44, 0.50, 0.68], backTop: [0.06, 0.08, 0.16], backBot: [0.03, 0.04, 0.08],
-    glow: 1.7, pool: 1.9, shadowA: 0.20, shadowDx: 0.10, windowA: 0.95,
+    glow: 1.7, pool: 1.9, shadowA: 0.17, shadowDx: 0.07, shadowDy: 0.05,
+    shadowLen: 0.7, windowA: 0.95, ceil: 1.55,
+    winPool: [0.55, 0.68, 1.0], winPoolA: 0.10, winTint: [0.10, 0.16, 0.38], winTintA: 0.52,
     dustA: 0.12, starA: 1.0, fireflyA: 1.0, sunA: 0.55, vig: 1.1 },
+];
+
+// Per-room furniture tint (multiplies seat/desk sprites) and floor
+// warmth at night, so each room keeps its identity after dark and
+// identical furniture stops reading as copy-paste. Index = zone id.
+const ZONE_TINT = [
+  [1.06, 1.0, 0.94], [0.96, 1.04, 1.02], [1.08, 0.96, 0.86], [1.0, 0.96, 1.10],
+  [0.94, 1.06, 0.96], [0.96, 1.0, 1.10], [1.10, 0.94, 0.82], [1, 1, 1],
+  [1.08, 0.94, 0.80], [1.04, 0.90, 1.12], [1.02, 1.04, 0.92], [0.94, 1.02, 1.10],
+  [1.06, 0.94, 1.04], [1.10, 0.94, 0.84],
+];
+const ZONE_WARM = [0.55, 0.3, 0.85, 0.5, 0.5, 0.15, 0.85, 0.4, 0.8, 0.6, 0.2, 0.3, 0.7, 0.85];
+
+// Ceiling pendants: [x, y, r, g, b, radius] over tables/desks. The
+// fixture is drawn above the furniture pass; its pool lands on the
+// floor pass. Colour temperature is the room's lighting identity:
+// workspace cool white, cafe/lounge amber, library warm, game violet.
+const PENDANTS = [
+  [12, 37.4, 1.0, 0.82, 0.52, 3.4], [12, 47.2, 1.0, 0.82, 0.52, 3.0], // lobby
+  [35.5, 4.6, 0.82, 0.90, 1.0, 3.6], [42.5, 4.6, 0.82, 0.90, 1.0, 3.6],
+  [39, 9.3, 0.82, 0.90, 1.0, 3.4], [33.3, 9.3, 0.82, 0.90, 1.0, 2.8], // workspace
+  [56, 5.5, 0.88, 0.96, 0.94, 4.2],                                   // meeting
+  [19.5, 5.6, 1.0, 0.76, 0.46, 3.0], [24.5, 5.6, 1.0, 0.76, 0.46, 3.0],
+  [18.4, 9.4, 1.0, 0.76, 0.46, 3.2],                                  // library
+  [39.2, 19.0, 1.0, 0.72, 0.42, 2.8], [44.9, 17.4, 1.0, 0.72, 0.42, 2.8],
+  [39.6, 24.2, 1.0, 0.72, 0.42, 2.8], [46.2, 23.9, 1.0, 0.70, 0.40, 3.0], // cafe
+  [21.8, 19.6, 1.0, 0.74, 0.48, 3.6], [31, 24.2, 1.0, 0.74, 0.48, 3.0],   // lounge
+  [4.2, 15.8, 0.80, 0.62, 1.0, 3.0], [10.2, 15.8, 0.80, 0.62, 1.0, 3.0],
+  [9.7, 21.9, 0.70, 0.85, 1.0, 3.4],                                  // game
+  [56, 19.2, 0.80, 0.92, 1.0, 4.0],                                   // studio
+  [4, 4.4, 0.86, 0.80, 1.0, 2.6], [11, 4.4, 0.86, 0.80, 1.0, 2.6],     // focus A/B
+  [56, 38.5, 0.88, 0.80, 1.0, 3.6],                                   // focus C
+];
+// Wall decor on north walls: [sprite, x, y, w, h]. Paintings/clock
+// existed in the atlas but were never drawn.
+const DECOR = [
+  ['painting', 60.1, 0.75, 2.0, 1.6], ['wall_clock', 50.0, 0.8, 1.1, 1.2], // meeting
+  ['painting2', 2.2, 0.8, 1.3, 1.6], ['painting2', 9.2, 0.8, 1.3, 1.6],    // focus A/B
+  ['painting', 44.6, 12.7, 2.0, 1.6],                                     // cafe
+  ['painting2', 17.2, 12.7, 1.3, 1.6], ['wall_clock', 34.2, 12.7, 1.1, 1.2], // lounge
+  ['painting', 11.6, 12.7, 2.0, 1.6],                                     // game
+  ['painting2', 60.4, 12.7, 1.3, 1.6],                                    // studio
+  ['painting', 59.6, 28.7, 2.0, 1.6],                                     // focus C
+  ['painting', 3.4, 28.7, 2.0, 1.6], ['painting', 18.6, 28.7, 2.0, 1.6],   // lobby
+];
+// Terrace string lights: spans between poles/trees [x1,y1,x2,y2].
+const STRING_LIGHTS = [
+  [27.5, 32.5, 35.5, 31.8], [35.5, 31.8, 44.5, 32.8],
+  [27.5, 43.0, 35.5, 46.8], [41.0, 43.4, 46.5, 40.0],
 ];
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -223,8 +283,12 @@ export function createRenderer(canvas) {
 
   // ---- customizable avatars (avatar.js, optional) ----
   let buildAvatarCanvas = null;
+  let avatarLookKey = null;
   import('./avatar.js')
-    .then((m) => { if (m && typeof m.buildAvatarCanvas === 'function') buildAvatarCanvas = m.buildAvatarCanvas; })
+    .then((m) => {
+      if (m && typeof m.buildAvatarCanvas === 'function') buildAvatarCanvas = m.buildAvatarCanvas;
+      if (m && typeof m.lookKey === 'function') avatarLookKey = m.lookKey;
+    })
     .catch(() => { /* fallback to built-in models */ });
   const AV_CELL_W = 128, AV_CELL_H = 160, AV_COLS = 8, AV_ROWS = 8;
   const AV_CELLS = AV_COLS * AV_ROWS;
@@ -233,19 +297,39 @@ export function createRenderer(canvas) {
   let avNextCell = 0;
   function lookKey(look) {
     if (look == null) return null;
+    if (avatarLookKey) { try { return avatarLookKey(look); } catch (_) { /* fall through */ } }
     if (typeof look === 'object')
-      return (look.skin | 0) + ',' + (look.hairStyle | 0) + ',' + (look.hairColor | 0) +
-        ',' + (look.body | 0) + ',' + (look.accessory | 0);
+      return ['skin','hairStyle','hairColor','body','accessory','extra','facialHair',
+        'expression','outfitColor','blush'].map((f) => look[f] | 0).join(',');
     return String(look);
   }
-  function avatarRegion(p, dir, frame, sitting, emote) {
+  // opts: {time, speaking, typing}. Frame is fractional (walk phase);
+  // the cache quantizes it to 1/8 steps and buckets time-based idle /
+  // blink / speaking / typing animation so the sprite atlas stays small.
+  function avatarRegion(p, dir, frame, sitting, emote, opts) {
     if (!buildAvatarCanvas || p.look == null) return null;
-    const key = lookKey(p.look) + '|' + dir + '|' + frame + '|' + (sitting ? 1 : 0) + '|' + emote;
+    const frameQ = Math.round((Number(frame) || 0) * 8) / 8;
+    const time = opts && Number.isFinite(opts.time) ? opts.time : 0;
+    const speaking = !!(opts && opts.speaking);
+    const typing = !!(opts && opts.typing) || emote === 4;
+    const idle = frameQ === 0 && emote === 0 && !typing;
+    const blink = idle && dir !== 1 && (time % 3.7) > 3.56;
+    let qTime = time, animKey = '-';
+    if (speaking || typing) {
+      qTime = Math.floor(time * 8) / 8;
+      animKey = (speaking ? 's' : '') + (typing ? 't' : '') + (Math.floor(time * 8) % 8);
+    } else if (idle) {
+      qTime = Math.floor(time * 2) / 2;
+      animKey = 'i' + (Math.floor(time * 2) % 7) + (blink ? 'b' : '');
+    }
+    const key = lookKey(p.look) + '|' + dir + '|' + frameQ + '|' + (sitting ? 1 : 0) +
+      '|' + emote + '|' + animKey;
     let reg = avCache.get(key);
     if (reg) { avCache.delete(key); avCache.set(key, reg); return reg; } // LRU touch
     let cv;
     try {
-      const out = buildAvatarCanvas(p.look, dir, frame, sitting, emote);
+      const out = buildAvatarCanvas(p.look, dir, frameQ, sitting, emote,
+        { time: qTime, speaking, typing, blink });
       cv = out && out.canvas ? out.canvas : out;
     } catch (_) { return null; }
     if (!cv || !cv.width || !cv.height) return null;
@@ -276,6 +360,12 @@ export function createRenderer(canvas) {
     avScratchCtx.drawImage(cv, dx, dy, dw, dh);
     gl.bindTexture(gl.TEXTURE_2D, texAvatar);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, cx, cy, gl.RGBA, gl.UNSIGNED_BYTE, avScratch);
+    // This runs mid-batch (drawPlayer resolves its sprite after the
+    // floor/furniture quads are queued). Restore the batch texture:
+    // leaving texAvatar bound made the pending atlas quads sample the
+    // avatar sheet — pink/yellow avatar slices tiled over the room
+    // whenever a walk frame missed the cache (i.e. while moving).
+    if (curTex) gl.bindTexture(gl.TEXTURE_2D, curTex);
     const AW = AV_COLS * AV_CELL_W, AH = AV_ROWS * AV_CELL_H;
     reg = {
       u0: (cx + dx + 0.5) / AW, v0: (cy + dy + 0.5) / AH,
@@ -302,7 +392,9 @@ export function createRenderer(canvas) {
   let tR = 1, tG = 1, tB = 1;
   const pal = { // interpolated palette, preallocated
     amb: [1, 1, 1], backTop: [0, 0, 0], backBot: [0, 0, 0],
-    glow: 0, pool: 0, shadowA: 0, shadowDx: 0, windowA: 0,
+    glow: 0, pool: 0, shadowA: 0, shadowDx: 0, shadowDy: 0, shadowLen: 1,
+    windowA: 0, ceil: 0, winPool: [1, 1, 1], winPoolA: 0,
+    winTint: [1, 1, 1], winTintA: 0,
     dustA: 0, starA: 0, fireflyA: 0, sunA: 0, vig: 1,
   };
   const zoneGrid = new Int8Array(MAP_W * MAP_H);
@@ -310,7 +402,7 @@ export function createRenderer(canvas) {
   const drawList = []; // pooled Y-sort entries
   const sortByBaseY = (a, b) => a.baseY - b.baseY;
   const lamps = [], fires = [], coffees = [], ponds = [], fountains = [], windows = [];
-  const scratch = { reg: null, x: 0, y: 0, w: 0, h: 0 };
+  const scratch = { reg: null, x: 0, y: 0, w: 0, h: 0, flip: false, rot: 0, tint: null };
   let destroyed = false;
 
   function targetScale() {
@@ -365,6 +457,9 @@ export function createRenderer(canvas) {
   // ---- quad batch (CSS-pixel space), split on texture switch ----
   function flush() {
     if (quadCount <= flushStart) return;
+    // The pending quads belong to curTex; rebind defensively so no
+    // stray bind (avatar texSubImage upload) can corrupt the batch.
+    if (curTex) gl.bindTexture(gl.TEXTURE_2D, curTex);
     const nVerts = (quadCount - flushStart) * 6;
     gl.bufferSubData(gl.ARRAY_BUFFER, flushStart * 6 * FLOATS_PER_VERT * 4,
       verts.subarray(flushStart * 6 * FLOATS_PER_VERT, quadCount * 6 * FLOATS_PER_VERT));
@@ -428,8 +523,25 @@ export function createRenderer(canvas) {
     quadPx(x, y, w, h, reg, r, g, b, a);
     tR = sr; tG = sg; tB = sb;
   }
+  // World quad with per-corner alpha (window light pools): corners
+  // are [x, y, alpha] in order TL, TR, BR, BL of the patch. Emissive.
+  function quadGradW(corners, r, g, b) {
+    if (quadCount >= MAX_QUADS) return;
+    const sr = tR, sg = tG, sb = tB; tR = 1; tG = 1; tB = 1;
+    const px = corners.map(([x, y, a]) => [
+      (x - camX) * scale + cssW / 2, (y - camY) * scale + cssH / 2, a]);
+    vertI = 0;
+    pushVert(px[0][0], px[0][1], WHITE.u0, WHITE.v0, r, g, b, px[0][2]);
+    pushVert(px[1][0], px[1][1], WHITE.u1, WHITE.v0, r, g, b, px[1][2]);
+    pushVert(px[3][0], px[3][1], WHITE.u0, WHITE.v1, r, g, b, px[3][2]);
+    pushVert(px[1][0], px[1][1], WHITE.u1, WHITE.v0, r, g, b, px[1][2]);
+    pushVert(px[2][0], px[2][1], WHITE.u1, WHITE.v1, r, g, b, px[2][2]);
+    pushVert(px[3][0], px[3][1], WHITE.u0, WHITE.v1, r, g, b, px[3][2]);
+    quadCount++;
+    tR = sr; tG = sg; tB = sb;
+  }
   // rotated quad, pivot at bottom-center (avatar tilt, plant sway)
-  function quadRotW(cx, baseY, w, h, reg, rot, r, g, b, a) {
+  function quadRotW(cx, baseY, w, h, reg, rot, r, g, b, a, flipX = false) {
     if (quadCount >= MAX_QUADS || a <= 0.003) return;
     const cos = Math.cos(rot), sin = Math.sin(rot), hw = w / 2;
     const x0 = (cx - hw * cos + h * sin - camX) * scale + cssW / 2;
@@ -440,13 +552,14 @@ export function createRenderer(canvas) {
     const y2 = (baseY - hw * sin - camY) * scale + cssH / 2;
     const x3 = (cx + hw * cos - camX) * scale + cssW / 2;
     const y3 = (baseY + hw * sin - camY) * scale + cssH / 2;
+    const u0 = flipX ? reg.u1 : reg.u0, u1 = flipX ? reg.u0 : reg.u1;
     vertI = 0;
-    pushVert(x0, y0, reg.u0, reg.v0, r, g, b, a);
-    pushVert(x1, y1, reg.u1, reg.v0, r, g, b, a);
-    pushVert(x2, y2, reg.u0, reg.v1, r, g, b, a);
-    pushVert(x1, y1, reg.u1, reg.v0, r, g, b, a);
-    pushVert(x3, y3, reg.u1, reg.v1, r, g, b, a);
-    pushVert(x2, y2, reg.u0, reg.v1, r, g, b, a);
+    pushVert(x0, y0, u0, reg.v0, r, g, b, a);
+    pushVert(x1, y1, u1, reg.v0, r, g, b, a);
+    pushVert(x2, y2, u0, reg.v1, r, g, b, a);
+    pushVert(x1, y1, u1, reg.v0, r, g, b, a);
+    pushVert(x3, y3, u1, reg.v1, r, g, b, a);
+    pushVert(x2, y2, u0, reg.v1, r, g, b, a);
     quadCount++;
   }
   // rotated quad around its center, world units (leaves, hearts)
@@ -477,7 +590,16 @@ export function createRenderer(canvas) {
     }
     pal.glow = lerp(A.glow, B.glow, t); pal.pool = lerp(A.pool, B.pool, t);
     pal.shadowA = lerp(A.shadowA, B.shadowA, t); pal.shadowDx = lerp(A.shadowDx, B.shadowDx, t);
-    pal.windowA = lerp(A.windowA, B.windowA, t); pal.dustA = lerp(A.dustA, B.dustA, t);
+    pal.shadowDy = lerp(A.shadowDy, B.shadowDy, t);
+    pal.shadowLen = lerp(A.shadowLen, B.shadowLen, t);
+    pal.windowA = lerp(A.windowA, B.windowA, t); pal.ceil = lerp(A.ceil, B.ceil, t);
+    pal.winPoolA = lerp(A.winPoolA, B.winPoolA, t);
+    pal.winTintA = lerp(A.winTintA, B.winTintA, t);
+    for (let k = 0; k < 3; k++) {
+      pal.winPool[k] = lerp(A.winPool[k], B.winPool[k], t);
+      pal.winTint[k] = lerp(A.winTint[k], B.winTint[k], t);
+    }
+    pal.dustA = lerp(A.dustA, B.dustA, t);
     pal.starA = lerp(A.starA, B.starA, t); pal.fireflyA = lerp(A.fireflyA, B.fireflyA, t);
     pal.sunA = lerp(A.sunA, B.sunA, t); pal.vig = lerp(A.vig, B.vig, t);
   }
@@ -503,8 +625,9 @@ export function createRenderer(canvas) {
           }
           if (!blocked) {
             quadW(wx, top + 0.10, 1.7, 0.92, R.window, 1, 1, 1, 0.98);
-            if (pal.windowA > 0.05)
-              glowW(wx - 0.25, top - 0.05, 2.2, 1.25, DISC, 1.0, 0.78, 0.45, 0.16 * pal.windowA);
+            if (pal.winTintA > 0.03)
+              glowW(wx + 0.10, top + 0.16, 1.5, 0.80, WHITE,
+                pal.winTint[0], pal.winTint[1], pal.winTint[2], pal.winTintA * 0.9);
           }
         }
       }
@@ -532,35 +655,138 @@ export function createRenderer(canvas) {
   }
 
   // fills scratch with draw rect; returns false if no sprite (fallback)
+  // Facing of a seat, mirroring Blood's seat_dir: toward the nearest
+  // table/counter (gap <= 0.85) or pond/fountain/fireplace (<= 1.8),
+  // dominant axis (0 south, 1 north, 2 west, 3 east). Fallback: a
+  // vertical long seat faces the room centre side, others south.
+  function seatFacing(o, objects) {
+    let best = 1e9, dir = -1;
+    for (const t of objects) {
+      const isTable = t.type === 1 || t.type === 5 || t.type === 12 ||
+        t.type === 21 || t.type === 27;
+      const isFeature = t.type === 18 || t.type === 23 || t.type === 25;
+      if (!isTable && !isFeature) continue;
+      const gx = Math.max(t.x - (o.x + o.w), o.x - (t.x + t.w), 0);
+      const gy = Math.max(t.y - (o.y + o.h), o.y - (t.y + t.h), 0);
+      const gap = Math.hypot(gx, gy);
+      if (gap > (isFeature ? 1.8 : 0.85) || gap >= best) continue;
+      const dx = (t.x + t.w / 2) - (o.x + o.w / 2);
+      const dy = (t.y + t.h / 2) - (o.y + o.h / 2);
+      const cand = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 1 : 0);
+      // A long seat cannot face along its own length (mirrors Blood).
+      if ((o.w > o.h * 1.4 && cand >= 2) || (o.h > o.w * 1.4 && cand < 2)) continue;
+      best = gap;
+      dir = cand;
+    }
+    if (dir >= 0) return dir;
+    if (o.h > o.w * 1.4) return o.x + o.w / 2 < 32 ? 3 : 2;
+    return 0;
+  }
+  function zoneIdAt(x, y) {
+    const cx = clamp(Math.floor(x), 0, MAP_W - 1);
+    const cy = clamp(Math.floor(y), 0, MAP_H - 1);
+    return zoneGrid[cy * MAP_W + cx];
+  }
+
+  // fills scratch with draw rect; returns false if no sprite (fallback)
   function objectDrawRect(o, objects) {
     const spec = objSpec[o.type];
     const lobbyName = lobbySpriteName(o);
     const useLobby = !!(lobbyName && R[lobbyName]);
     if (!spec && !useLobby) return false;
+    const hv = hash2(Math.round(o.x * 13 + o.y * 7), Math.round(o.y * 11 - o.x * 5));
     let name = useLobby ? lobbyName
-      : spec.names.length > 1 &&
-        hash2(Math.round(o.x * 8 + o.y * 3), Math.round(o.y * 8 - o.x)) > 0.5
-        ? spec.names[1] : spec.names[0];
+      : spec.names[Math.min(spec.names.length - 1, (hv * spec.names.length) | 0)];
+    scratch.flip = false; scratch.rot = 0; scratch.tint = null;
+    const zid = zoneIdAt(o.x + o.w / 2, o.y + o.h / 2);
+    // Natural variation: hash flip for asymmetric furniture, small
+    // angle jitter for loose seats, per-room tint for seats/desks.
+    if (o.type === 1 || o.type === 2 || o.type === 4 || o.type === 14 ||
+        o.type === 26) scratch.tint = ZONE_TINT[zid];
+    if ((o.type === 3 || o.type === 17 || o.type === 22 || o.type === 32) && hv > 0.5)
+      scratch.flip = true;
+    const jitter = (hv - 0.5) * 2;
+    if (o.type === 2) scratch.rot = jitter * 0.045;
+    else if (o.type === 14) scratch.rot = jitter * 0.06;
+    else if (o.type === 26) scratch.rot = jitter * 0.11;
+    else if (o.type === 4 && o.w < 1.9) scratch.rot = jitter * 0.028;
     if (!useLobby && o.type === 5 && o.w < 2.3 && R.round_table) name = 'round_table';
-    if (!useLobby && o.type === 4 && o.w < 1.9 && R.armchair) name = 'armchair';
-    if (o.type === 2 && objects && R.chair_front) {
-      for (const t of objects) {
-        if ((t.type === 5 || t.type === 21 || t.type === 27) &&
-            o.y + o.h <= t.y + 0.4 && o.y + o.h > t.y - 1.3 &&
-            o.x + o.w > t.x && o.x < t.x + t.w) { name = 'chair_front'; break; }
+    // --- orientation views: front / back / side by facing ---
+    if (objects && (o.type === 2 || o.type === 4 || o.type === 19)) {
+      const dir = seatFacing(o, objects);
+      const variant = hv > 0.5 ? '2' : '';
+      if (o.type === 2) {
+        if (dir === 0 && R.chair_front) name = 'chair_front';
+        else if (dir === 2 || dir === 3) {
+          if (R['chair_side' + variant]) name = 'chair_side' + variant;
+          scratch.flip = dir === 2;
+        }
+      } else if (o.type === 4 && o.w >= 1.9) { // sofa
+        if (o.h > o.w) { // vertical sofa: profile view
+          const side = useLobby ? 'sofa_side' : 'sofa_side' + variant;
+          if (R[side]) name = side;
+          scratch.flip = dir === 2;
+        } else if (dir === 1) {
+          const back = useLobby ? 'sofa_back_lobby' : 'sofa_back' + variant;
+          if (R[back]) name = back;
+        } else if (useLobby) name = 'sofa_lobby';
+        else name = 'sofa' + variant;
+        if (hv > 0.72 && dir !== 2 && dir !== 3) scratch.flip = true;
+      } else if (o.type === 4) { // armchair
+        if (dir === 1) {
+          const back = useLobby ? 'armchair_back_lobby' : 'armchair_back';
+          if (R[back]) name = back;
+        } else if (dir === 2 || dir === 3) {
+          const side = useLobby ? 'armchair_side_lobby' : 'armchair_side';
+          if (R[side]) name = side;
+          scratch.flip = dir === 2;
+        } else if (useLobby) name = 'armchair_lobby';
+        else if (R.armchair) name = 'armchair';
+      } else if (o.type === 19) { // bench
+        if (o.h > o.w) {
+          if (R.bench_side) name = 'bench_side';
+          scratch.flip = dir === 2;
+        } else if (dir === 1 && R.bench_back) name = 'bench_back';
+        else if (useLobby) name = 'bench_lobby';
       }
     }
-    const reg = R[name];
-    // Lobby sprite with no base spec: fall back to the raw type sizing.
+    // Desk seen from behind when its chair sits on the north side.
+    if (o.type === 1 && objects) {
+      for (const t of objects) {
+        if (t.type === 2 && t.y + t.h <= o.y + 0.35 && t.y + t.h > o.y - 1.4 &&
+            t.x + t.w > o.x && t.x < o.x + o.w) {
+          const back = 'desk_back' + (hv > 0.5 ? '2' : '');
+          if (R[back]) name = back;
+          break;
+        }
+      }
+      if (name === 'desk' || name === 'desk2') scratch.flip = hv > 0.66;
+    }
+    const reg = R[name] || R[spec ? spec.names[0] : name];
+    if (!reg) return false;
     const raw = OBJ_SPRITE[o.type];
     const wScale = spec ? spec.wScale : raw ? raw[2] : 1;
     const extraH = spec ? spec.extraH : raw ? raw[1] : 0;
-    const dw = Math.max(o.w, 0.3) * wScale;
-    let dh = dw * reg.aspect;
-    dh = clamp(dh, Math.max(o.h * 0.80, 0.3), o.h + extraH);
+    let dw = Math.max(o.w, 0.3) * wScale;
+    let dh = clamp(dw * reg.aspect, Math.max(o.h * 0.80, 0.3), o.h + extraH);
+    // Vertical sofa/bench: the profile sprite spans the whole rect.
+    if ((o.type === 4 || o.type === 19) && o.h > o.w * 1.4) {
+      dw = o.w * 1.18; dh = o.h * 1.04;
+      scratch.y = o.y + o.h - dh;
+      scratch.x = o.x + o.w / 2 - dw / 2;
+      scratch.reg = reg; scratch.w = dw; scratch.h = dh;
+      return true;
+    }
+    // Windows on the east/west walls are tall narrow rects: draw the
+    // window sprite squeezed into the wall, not sprawling on the floor.
+    if (o.type === 24 && o.h > o.w) { dw = o.w * 2.4; dh = o.h * 0.92; }
+    if (o.type === 24 && o.y > 48) dh = Math.min(dh, 1.15); // south wall
     scratch.reg = reg;
     scratch.x = o.x + o.w / 2 - dw / 2;
     scratch.y = o.y + o.h - dh;
+    // A few desk chairs sit pulled out / pushed in unevenly.
+    if (o.type === 2 && hv > 0.78) scratch.y += 0.13;
+    else if (o.type === 2 && hv < 0.14) scratch.y -= 0.07;
     scratch.w = dw; scratch.h = dh;
     return true;
   }
@@ -679,8 +905,8 @@ export function createRenderer(canvas) {
     // soft shadow (two layers on higher quality), offset by sun angle
     const shA = pal.shadowA * (sitting ? 0.85 : 1);
     if (quality > 0)
-      quadW(x - 0.52 + pal.shadowDx, y - 0.02, 1.04, 0.44, DISC, 0.10, 0.06, 0.04, shA * 0.45);
-    quadW(x - 0.40 + pal.shadowDx * 0.6, y + 0.02, 0.80, 0.34, DISC, 0.10, 0.06, 0.04, shA);
+      quadW(x - 0.52 + pal.shadowDx, y - 0.02 + pal.shadowDy, 1.04 * pal.shadowLen, 0.44, DISC, 0.10, 0.06, 0.04, shA * 0.45);
+    quadW(x - 0.40 + pal.shadowDx * 0.6, y + 0.02 + pal.shadowDy * 0.6, 0.80, 0.34, DISC, 0.10, 0.06, 0.04, shA);
     // rings: me / near / focus / speaking
     if (p.speaking) {
       const cyc = frac(time * 1.4 + x * 0.1);
@@ -718,10 +944,12 @@ export function createRenderer(canvas) {
       quadW(x + sitDx + spread - 0.13 - fwdA, feetY - 0.10 - liftB - bounce, 0.27, 0.17, DISC, 0.22, 0.18, 0.22, 0.95);
     }
     // body: custom avatar if available, else built-in model
-    const frame = moving ? (((phase / (Math.PI / 2)) | 0) & 3)
-      : dancing ? (((time * 6) | 0) & 3)
-      : waving ? (((time * 4) | 0) & 1) : 0;
-    const custom = avatarRegion(p, dir, frame, sitting, emote);
+    // Fractional frame: smooth walk/dance/wave interpolation in avatar.js.
+    const frame = moving ? ((phase / (Math.PI / 2)) % 4 + 4) % 4
+      : dancing ? (time * 6) % 4
+      : waving ? (time * 4) % 2 : 0;
+    const custom = avatarRegion(p, dir, frame, sitting, emote,
+      { time, speaking: !!p.speaking, typing: !!p.typing });
     let bw = 0.94, bh = 1.30;
     if (custom) { bw = 0.98; bh = clamp(bw * custom.aspect, 1.02, 1.48); }
     // Seated body is narrower and drawn 0.16 higher so the chair back
@@ -1072,6 +1300,10 @@ export function createRenderer(canvas) {
       const t = 0.985 + hash2(tx2, ty2) * 0.03;
       let tr = t * st.tint[0], tg = t * st.tint[1], tb = t * st.tint[2];
       if (zid === 9 && ((tx2 + ty2) & 1)) { tr *= 1.10; tg *= 0.94; tb *= 1.12; } // game checker
+      { // warm rooms stay warm after dark, cool rooms go blue
+        const nightMix = clamp(phaseVal - 0.6, 0, 1) * ZONE_WARM[zid];
+        tr *= 1 + nightMix * 0.30; tg *= 1 + nightMix * 0.12; tb *= 1 - nightMix * 0.10;
+      }
       if (zid === 8 && (ty2 & 1)) { tr *= 0.96; tg *= 0.95; }                    // library rows
       const span = st.span;
       const du = (reg.u1 - reg.u0) / span, dv = (reg.v1 - reg.v0) / span;
@@ -1092,8 +1324,10 @@ export function createRenderer(canvas) {
       glowW(ix, iy + ih - lw, iw, lw, WHITE, c[0], c[1], c[2], ia);
       glowW(ix, iy, lw, ih, WHITE, c[0], c[1], c[2], ia);
       glowW(ix + iw - lw, iy, lw, ih, WHITE, c[0], c[1], c[2], ia);
-      glowW(z.x + z.w / 2 - z.w * 0.42, z.y + z.h / 2 - z.h * 0.42, z.w * 0.84, z.h * 0.84,
+      glowW(z.x + z.w * 0.08, z.y + z.h * 0.08, z.w * 0.55, z.h * 0.55,
         DISC, st.light[0], st.light[1], st.light[2], st.lightA * pal.pool);
+      glowW(z.x + z.w * 0.42, z.y + z.h * 0.42, z.w * 0.52, z.h * 0.52,
+        DISC, st.light[0], st.light[1], st.light[2], st.lightA * 0.8 * pal.pool);
     }
 
     // ---- classify visible objects ----
@@ -1116,23 +1350,6 @@ export function createRenderer(canvas) {
       else if (o.type === 24) windows.push(o);
       if (!FLAT_TYPES[o.type]) pushEntry(0, o, null, o.y + o.h);
     }
-    // lamp / fire light pools on the floor (under furniture)
-    for (const o of lamps) {
-      const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
-      glowW(o.x + o.w / 2 - 2.1, o.y + o.h - 1.55, 4.2, 3.1, DISC,
-        1.0, 0.78, 0.46, 0.13 * pal.pool * flick);
-    }
-    for (const o of fires) {
-      const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7) * Math.sin(time * 3.7 + o.y);
-      glowW(o.x + o.w / 2 - 2.4, o.y + o.h - 1.8, 4.8, 3.6, DISC,
-        1.0, 0.58, 0.28, 0.16 * pal.pool * flick);
-    }
-    for (const o of windows) {
-      if (pal.windowA > 0.05)
-        glowW(o.x - 0.4, o.y - 0.7, o.w + 0.8, o.h + 1.3, DISC,
-          1.0, 0.80, 0.50, 0.20 * pal.windowA);
-    }
-
     // ---- flat objects (rugs, door mats, pond, round rug, path) ----
     for (const o of objects) {
       if (!FLAT_TYPES[o.type] || !inView(o.x, o.y, o.w, o.h, 1)) continue;
@@ -1144,7 +1361,8 @@ export function createRenderer(canvas) {
         const zid = zoneGrid[cy * MAP_W + cx];
         const rugName = { 0: 'rug_lobby', 1: 'rug_meeting', 2: 'rug_cafe',
           3: 'rug_focus', 4: 'rug_focus', 6: 'rug_cafe', 8: 'rug_library',
-          9: 'rug_game', 11: 'rug_studio', 12: 'rug_focus', 13: 'rug_lounge' }[zid]
+          5: 'rug_work', 9: 'rug_game', 11: 'rug_studio', 12: 'rug_focus',
+          13: 'rug_lounge' }[zid]
           || (hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5 ? 'rug2' : 'rug');
         const reg = U(rugName) || U('rug');
         quadW(o.x - 0.04, o.y + 0.05, o.w + 0.08, o.h, ROUNDED, 0.08, 0.05, 0.04, 0.28);
@@ -1155,25 +1373,96 @@ export function createRenderer(canvas) {
         // Flat lobby variant (type 33 rug_round -> rug_round_lobby),
         // falling back to the base sprite if the atlas lacks it.
         const lobbyName = o.type === 33 ? lobbySpriteName(o) : null;
+        const flatNames = objSpec[o.type] ? objSpec[o.type].names : [];
         const reg = (lobbyName && R[lobbyName]) ||
-          (objSpec[o.type] && R[objSpec[o.type].names[0]]);
+          (o.type === 33 && R.rug_round2 &&
+            hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5
+            ? R.rug_round2 : flatNames.length ? R[flatNames[0]] : null);
         if (reg) quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.98);
         else drawFallbackObject(o, time);
       }
     }
 
+    // ---- light pools on the floor (over rugs, under furniture) ----
+    // Window light: a parallelogram patch slanting in from each
+    // window along the sun vector, split into panes by mullion bars.
+    // Day = pale sky light, dusk = long warm west light, night =
+    // faint moonlight. Windows blocked by shelves/boards cast none.
+    if (pal.winPoolA > 0.02) {
+      for (const o of windows) {
+        let nx = 0, ny = 1, wall = 'n'; // inward normal
+        if (o.y > 48) { ny = -1; wall = 's'; }
+        else if (o.x < 1) { nx = 1; ny = 0; wall = 'w'; }
+        else if (o.x > 62) { nx = -1; ny = 0; wall = 'e'; }
+        else if (o.y > 20) { wall = 'i'; } // interior arch (lobby)
+        let blocked = false;
+        for (const t of objects) {
+          if ((t.type === 6 || t.type === 7 || t.type === 10 || t.type === 20 ||
+               t.type === 22 || t.type === 25 || t.type === 30 || t.type === 31) &&
+              t.x < o.x + o.w + 0.3 && t.x + t.w > o.x - 0.3 &&
+              t.y < o.y + o.h + 1.0 && t.y + t.h > o.y - 0.3) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        const duskW = clamp(1 - Math.abs(phaseVal - 1), 0, 1);
+        const wallF = wall === 'w' ? 0.75 + duskW * 0.65
+          : wall === 'e' ? 0.9 - duskW * 0.55
+          : wall === 's' ? 1.05 : wall === 'i' ? 0.85 : 0.8;
+        const len = (2.6 + duskW * 2.6) * (wall === 'w' ? 1 + duskW * 0.4 : 1);
+        const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+        const txv = ny !== 0 ? 1 : 0, tyv = ny !== 0 ? 0 : 1; // tangent
+        const half = (ny !== 0 ? o.w : o.h) / 2 * 0.92;
+        const slantX = pal.shadowDx * 2.4, slantY = pal.shadowDy * 1.2;
+        const a0 = pal.winPoolA * wallF;
+        for (let pane = 0; pane < 3; pane++) {
+          const t0 = -half + (pane * 2 * half) / 3 + 0.07;
+          const t1 = -half + ((pane + 1) * 2 * half) / 3 - 0.07;
+          const bx0 = cx + txv * t0, by0 = cy + tyv * t0;
+          const bx1 = cx + txv * t1, by1 = cy + tyv * t1;
+          quadGradW([
+            [bx0, by0, a0], [bx1, by1, a0],
+            [bx1 + nx * len + slantX, by1 + ny * len + slantY, 0],
+            [bx0 + nx * len + slantX, by0 + ny * len + slantY, 0],
+          ], pal.winPool[0], pal.winPool[1], pal.winPool[2]);
+        }
+      }
+    }
+    // Ceiling pendant pools (interior light takes over at dusk/night)
+    if (pal.ceil > 0.03) {
+      for (const [px2, py2, pr, pg, pb, prad] of PENDANTS) {
+        if (!inView(px2 - prad, py2 - prad, prad * 2, prad * 2, 1)) continue;
+        glowW(px2 - prad, py2 - prad * 0.72, prad * 2, prad * 1.44, DISC,
+          pr, pg, pb, 0.085 * pal.ceil);
+        glowW(px2 - prad * 0.55, py2 - prad * 0.4, prad * 1.1, prad * 0.8, DISC,
+          pr, pg, pb, 0.07 * pal.ceil);
+      }
+    }
+    // Lamp pools: nearly off by day, the main warm source at night.
+    for (const o of lamps) {
+      if (o.w < 0.35) continue; // desk lamps get a small glow instead
+      const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
+      glowW(o.x + o.w / 2 - 2.1, o.y + o.h - 1.55, 4.2, 3.1, DISC,
+        1.0, 0.78, 0.46, 0.028 * pal.pool * pal.ceil * flick);
+    }
+    for (const o of fires) {
+      const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7) * Math.sin(time * 3.7 + o.y);
+      glowW(o.x + o.w / 2 - 2.4, o.y + o.h - 1.8, 4.8, 3.6, DISC,
+        1.0, 0.58, 0.28, 0.045 * pal.pool * pal.ceil * flick);
+    }
+
     // ---- soft shadows under furniture / walls ----
     for (const o of objects) {
       if (FLAT_TYPES[o.type] || !inView(o.x, o.y, o.w, o.h, 1.5)) continue;
-      const dx = pal.shadowDx * 0.5;
+      const dx = pal.shadowDx * 0.55, dy = pal.shadowDy * 0.55;
+      const tall = o.type === 10 || o.type === 17 || o.type === 32 || o.type === 20;
+      const stretch = 1 + (pal.shadowLen - 1) * (tall ? 0.55 : 0.3);
       if (o.type === 0) {
-        quadW(o.x - 0.05 + dx, o.y + o.h - 0.06, o.w + 0.10, 0.34, DISC, 0.10, 0.06, 0.04, pal.shadowA * 0.65);
+        quadW(o.x - 0.05 + dx, o.y + o.h - 0.06 + dy, o.w + 0.10, 0.34, DISC, 0.10, 0.06, 0.04, pal.shadowA * 0.65);
       } else if (o.type !== 6 && o.type !== 7 && o.type !== 13 && o.type !== 24 &&
                  o.type !== 30 && o.type !== 31) {
         if (quality > 0)
-          quadW(o.x - o.w * 0.14 + dx, o.y + o.h - Math.min(o.h, 1) * 0.50,
-            o.w * 1.28, Math.min(o.h, 1.1) * 0.78, DISC, 0.10, 0.06, 0.04, pal.shadowA * 0.42);
-        quadW(o.x - o.w * 0.06 + dx * 0.6, o.y + o.h - Math.min(o.h, 1) * 0.42,
+          quadW(o.x - o.w * 0.14 + dx, o.y + o.h - Math.min(o.h, 1) * 0.50 + dy,
+            o.w * 1.28 * stretch, Math.min(o.h, 1.1) * 0.78, DISC, 0.10, 0.06, 0.04, pal.shadowA * 0.42);
+        quadW(o.x - o.w * 0.06 + dx * 0.6, o.y + o.h - Math.min(o.h, 1) * 0.42 + dy * 0.6,
           o.w * 1.12, Math.min(o.h, 1.1) * 0.62, DISC, 0.10, 0.06, 0.04, pal.shadowA);
       }
     }
@@ -1248,25 +1537,73 @@ export function createRenderer(canvas) {
           const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7);
           glowW(d.x - d.w * 0.5, d.y - d.h * 0.2, d.w * 2.0, d.h * 1.1, DISC,
             1.0, 0.56, 0.26, 0.22 * pal.glow * flick);
-        } else if (o.type === 13 && pal.windowA > 0.1) { // TV glow at night
-          glowW(d.x - d.w * 0.3, d.y - d.h * 0.15, d.w * 1.6, d.h * 1.0, DISC,
-            0.55, 0.75, 1.0, 0.13 * pal.windowA * (0.8 + 0.2 * Math.sin(time * 3.1 + o.x)));
+        } else if (o.type === 1 && pal.windowA > 0.25) { // monitor glow at dusk/night
+          glowW(d.x + d.w * 0.22, d.y - d.h * 0.12, d.w * 0.56, d.h * 0.62, DISC,
+            0.55, 0.78, 1.0, 0.16 * pal.windowA * (0.9 + 0.1 * Math.sin(time * 2.7 + o.x * 3)));
         } else if (o.type === 20) { // arcade screen glow
           glowW(d.x - d.w * 0.35, d.y - d.h * 0.1, d.w * 1.7, d.h * 0.95, DISC,
             0.45, 0.75, 1.0, (0.08 + 0.14 * pal.windowA) * (0.85 + 0.15 * Math.sin(time * 4.3 + o.y)));
         }
         const sway = SWAY[o.type];
-        if (sway && quality > 0) {
-          const rot = Math.sin(time * 1.15 + o.x * 1.37 + o.y * 0.9) * sway;
-          quadRotW(d.x + d.w / 2, d.y + d.h, d.w, d.h, d.reg, rot, 1, 1, 1, 1);
+        const tint = d.tint || [1, 1, 1];
+        if ((sway && quality > 0) || d.rot) {
+          const rot = d.rot + (sway && quality > 0
+            ? Math.sin(time * 1.15 + o.x * 1.37 + o.y * 0.9) * sway : 0);
+          quadRotW(d.x + d.w / 2, d.y + d.h, d.w, d.h, d.reg, rot,
+            tint[0], tint[1], tint[2], 1, d.flip);
         } else {
-          quadW(d.x, d.y, d.w, d.h, d.reg, 1, 1, 1, 1);
+          quadW(d.x, d.y, d.w, d.h, d.reg, tint[0], tint[1], tint[2], 1, d.flip);
         }
-        if (o.type === 24 && pal.windowA > 0.05) // lit window at dusk/night
-          glowW(d.x + d.w * 0.08, d.y + d.h * 0.10, d.w * 0.84, d.h * 0.78, WHITE,
-            1.0, 0.80, 0.48, 0.34 * pal.windowA);
+        if (o.type === 24 && pal.winTintA > 0.03) {
+          // Sky through the glass: pale by day, orange at dusk, deep
+          // blue at night (the old code lit windows warm at night,
+          // as if the outdoors were a lamp).
+          glowW(d.x + d.w * 0.07, d.y + d.h * 0.08, d.w * 0.86, d.h * 0.80, WHITE,
+            pal.winTint[0], pal.winTint[1], pal.winTint[2], pal.winTintA);
+          if (pal.windowA > 0.4) // interior reflection on the glass
+            glowW(d.x + d.w * 0.18, d.y + d.h * 0.30, d.w * 0.30, d.h * 0.34, DISC,
+              1.0, 0.78, 0.46, 0.14 * pal.windowA);
+        }
       } else {
         drawFallbackObject(o, time);
+      }
+    }
+
+    // ---- wall decor, pendant fixtures, terrace string lights ----
+    for (const [name, dx2, dy2, dw2, dh2] of DECOR) {
+      if (!R[name] || !inView(dx2, dy2, dw2, dh2, 1)) continue;
+      quadW(dx2, dy2, dw2, dh2, R[name], 1, 1, 1, 0.98);
+      if (pal.ceil > 0.4) // picture light wash at dusk/night
+        glowW(dx2 - 0.3, dy2 - 0.2, dw2 + 0.6, dh2 + 0.5, DISC,
+          1.0, 0.80, 0.50, 0.10 * pal.ceil);
+    }
+    if (pal.ceil > 0.05) {
+      for (const [px2, py2, pr, pg, pb] of PENDANTS) {
+        if (!inView(px2 - 1, py2 - 1.6, 2, 2.6, 1)) continue;
+        // cord rising north, shade, warm bulb
+        glowW(px2 - 0.018, py2 - 1.05, 0.036, 0.85, WHITE, 0.16, 0.14, 0.12, 0.85);
+        quadW(px2 - 0.30, py2 - 0.30, 0.60, 0.30, DISC, 0.20, 0.18, 0.16, 0.96);
+        glowW(px2 - 0.34, py2 - 0.34, 0.68, 0.44, DISC, pr, pg, pb, 0.30 * pal.ceil);
+        glowW(px2 - 0.09, py2 - 0.13, 0.18, 0.18, DOT, 1.0, 0.90, 0.70,
+          Math.min(1, 0.55 * pal.ceil));
+      }
+    }
+    if (pal.windowA > 0.12) {
+      for (const [x1, y1, x2, y2] of STRING_LIGHTS) {
+        if (!inView(Math.min(x1, x2), Math.min(y1, y2) - 1,
+            Math.abs(x2 - x1), Math.abs(y2 - y1) + 2, 1)) continue;
+        const bulbs = 14;
+        for (let i = 0; i <= bulbs; i++) {
+          const t = i / bulbs;
+          const bx = lerp(x1, x2, t);
+          const by = lerp(y1, y2, t) + Math.sin(t * Math.PI) * 0.55;
+          const warm = i % 3 !== 2;
+          glowW(bx - 0.16, by - 0.16, 0.32, 0.32, DISC,
+            warm ? 1.0 : 0.65, warm ? 0.76 : 0.85, warm ? 0.42 : 1.0,
+            0.34 * pal.windowA);
+          glowW(bx - 0.045, by - 0.045, 0.09, 0.09, DOT,
+            1.0, 0.88, 0.66, 0.95 * pal.windowA);
+        }
       }
     }
 

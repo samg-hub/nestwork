@@ -38,6 +38,10 @@ const TURN_NEGATIVE_CACHE_MS = 60 * 1000; // upstream failure: do not hammer Clo
 const TURN_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // join token that unlocks /api/turn
 const TURN_PER_10MIN = 20; // credential fetches per joined user
 const TURN_GLOBAL_PER_MIN = 600; // credential fetches per room, all users
+const MUSIC_MAX_BYTES = 15 * 1024 * 1024; // per uploaded track
+const MUSIC_QUOTA_BYTES = 60 * 1024 * 1024; // per profile library
+const MUSIC_MAX_TRACKS = 30; // per profile library
+const MUSIC_PLAY_TTL_MS = 6 * 60 * 60 * 1000; // signed playback URL lifetime
 const TURN_TOKEN_INTERVAL_MS = 10000; // min gap between token rotations
 const BOARD_PER_SECOND = 45;
 const SYNC_PER_SECOND = 4;
@@ -49,7 +53,7 @@ const SYNC_CHANNELS = new Set([
   "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks", "ux-ping", "ux-focus", "ux-typing", "ux-wave", "ux-beacon",
 ]);
 // look field ranges (avatar-customizer contract)
-const LOOK_RANGES = { skin: 5, hairStyle: 5, hairColor: 7, body: 9, accessory: 4 };
+const LOOK_RANGES = { skin: 7, hairStyle: 9, hairColor: 11, body: 13, accessory: 8, extra: 5, facialHair: 4, expression: 4, outfitColor: 6, blush: 3 }; // mirror of web/gl/avatar.js
 const LOOK_FIELDS = Object.keys(LOOK_RANGES);
 const encoder = new TextEncoder();
 const byteLen = (s) => encoder.encode(s).length;
@@ -114,10 +118,10 @@ const cleanAvatar = (raw) => cleanInt(raw, 0, 7, 0);
 const cleanStatus = (raw) => cleanInt(raw, 0, 5, 0);
 const cleanDir = (raw, fallback) => cleanInt(raw, 0, 3, fallback);
 
-// Sanitize look: plain object or [skin,hairStyle,hairColor,body,accessory].
+// Sanitize look: plain object or field array in LOOK_RANGES order (10 fields).
 // Invalid/missing fields fall back to defaults (body defaults to avatar).
 function cleanLook(raw, avatar) {
-  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 9), accessory: 0 };
+  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 13), accessory: 0, extra: 0, facialHair: 0, expression: 0, outfitColor: 0, blush: 0 };
   let src = null;
   if (Array.isArray(raw)) {
     src = {};
@@ -283,8 +287,229 @@ export class OfficeRoom {
     }
   }
 
+  // ---- Personal music library (upload / list / delete / play) ----------
+  // Each profile owns a private library in KV (MUSIC_KV). Identity is an
+  // unguessable profile token generated in the browser and kept there;
+  // the server only ever sees and stores its SHA-256 hash, so a display
+  // name alone can never list or delete someone else's tracks. Every
+  // endpoint except signed playback also requires the in-room join token
+  // (same check as /api/turn). Playback URLs are HMAC-signed and expire,
+  // so the library is not enumerable; anyone holding a live signed URL
+  // (shared through the room's music sync while a track plays) can hear
+  // that one track until the signature expires.
+  async musicMember(request) {
+    if (request.headers.get("sec-fetch-site") === "cross-site") return { error: 403 };
+    const now = Date.now();
+    const auth = request.headers.get("authorization") || "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return { error: 401 };
+    const hash = await sha256Hex(token);
+    const member = this.joinedSockets().find(
+      (e) => e.state.turnTokenExp > now && timingSafeEqual(e.state.turnTokenHash || "", hash),
+    );
+    return member ? { member, now } : { error: 401 };
+  }
+
+  async musicProfileHash(request) {
+    const profile = request.headers.get("x-profile-token") || "";
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(profile)) return null;
+    return sha256Hex("nestwork-music-profile:" + profile);
+  }
+
+  async musicSecret() {
+    if (this._musicSecret) return this._musicSecret;
+    let secret = null;
+    try { secret = await this.ctx.storage.get("music-signing-secret"); } catch (_) {}
+    if (!secret) {
+      secret = newTurnToken() + newTurnToken();
+      try { await this.ctx.storage.put("music-signing-secret", secret); } catch (_) {}
+    }
+    this._musicSecret = secret;
+    return secret;
+  }
+
+  async musicSign(profileHash, trackId, exp) {
+    const secret = await this.musicSecret();
+    const key = await crypto.subtle.importKey(
+      "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+    );
+    const sig = await crypto.subtle.sign(
+      "HMAC", key, encoder.encode(`${profileHash}.${trackId}.${exp}`),
+    );
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  musicJson(status, obj) {
+    return Response.json(obj, { status, headers: { "Cache-Control": "no-store" } });
+  }
+
+  async musicApi(request, url) {
+    const kv = this.env?.MUSIC_KV;
+    const path = url.pathname;
+    // Signed playback: no join token (an <audio> element cannot send one),
+    // the HMAC signature + expiry is the credential.
+    if (path.startsWith("/api/music/play/")) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return this.musicJson(405, { ok: false, error: "method not allowed" });
+      }
+      if (!kv) return this.musicJson(503, { ok: false, error: "music storage is not configured" });
+      const trackId = path.slice("/api/music/play/".length);
+      const profileHash = url.searchParams.get("p") || "";
+      const exp = Number(url.searchParams.get("exp")) || 0;
+      const sig = url.searchParams.get("sig") || "";
+      if (!/^[a-f0-9]{32}$/.test(trackId) || !/^[a-f0-9]{64}$/.test(profileHash)
+          || exp < Date.now() || !/^[a-f0-9]{64}$/.test(sig)) {
+        return this.musicJson(403, { ok: false, error: "playback link expired" });
+      }
+      const expected = await this.musicSign(profileHash, trackId, exp);
+      if (!timingSafeEqual(expected, sig)) {
+        return this.musicJson(403, { ok: false, error: "playback link expired" });
+      }
+      const { value, metadata } = await kv.getWithMetadata(
+        `music:${profileHash}:${trackId}`, { type: "arrayBuffer" },
+      );
+      if (!value) return this.musicJson(404, { ok: false, error: "track not found" });
+      const total = value.byteLength;
+      const type = metadata?.type || "audio/mpeg";
+      const range = request.headers.get("range") || "";
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (m && (m[1] !== "" || m[2] !== "")) {
+        let start = m[1] === "" ? Math.max(0, total - Number(m[2])) : Number(m[1]);
+        let end = m[1] === "" || m[2] === "" ? total - 1 : Math.min(Number(m[2]), total - 1);
+        if (start > end || start >= total) {
+          return new Response(null, {
+            status: 416, headers: { "Content-Range": `bytes */${total}` },
+          });
+        }
+        return new Response(request.method === "HEAD" ? null : value.slice(start, end + 1), {
+          status: 206,
+          headers: {
+            "Content-Type": type, "Accept-Ranges": "bytes",
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": String(end - start + 1),
+            "Cache-Control": "private, max-age=3600",
+          },
+        });
+      }
+      return new Response(request.method === "HEAD" ? null : value, {
+        headers: {
+          "Content-Type": type, "Accept-Ranges": "bytes",
+          "Content-Length": String(total),
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    }
+
+    const auth = await this.musicMember(request);
+    if (auth.error) {
+      return this.musicJson(auth.error, {
+        ok: false, error: auth.error === 403 ? "cross-site" : "join the room first",
+      });
+    }
+    if (!kv) return this.musicJson(503, { ok: false, error: "music storage is not configured" });
+    const profileHash = await this.musicProfileHash(request);
+    if (!profileHash) return this.musicJson(400, { ok: false, error: "missing profile token" });
+    const prefix = `music:${profileHash}:`;
+    const { member, now } = auth;
+
+    if (path === "/api/music/list" && request.method === "GET") {
+      const listed = await kv.list({ prefix, limit: 100 });
+      const tracks = listed.keys.map((k) => ({
+        id: k.name.slice(prefix.length),
+        title: k.metadata?.title || "Untitled track",
+        size: k.metadata?.size || 0,
+        type: k.metadata?.type || "",
+        duration: k.metadata?.duration || 0,
+        createdAt: k.metadata?.createdAt || 0,
+      })).sort((a, b) => b.createdAt - a.createdAt);
+      return this.musicJson(200, { ok: true, tracks });
+    }
+
+    if (path === "/api/music/upload" && request.method === "POST") {
+      if (!this.rateOk(member.state, "musicUpWin", "musicUpCount", 10, 10 * 60 * 1000, now)) {
+        this.save(member.ws, member.state);
+        return this.musicJson(429, { ok: false, error: "too many uploads; wait a few minutes" });
+      }
+      this.save(member.ws, member.state);
+      const type = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const AUDIO_TYPES = new Set([
+        "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a",
+        "audio/ogg", "audio/wav", "audio/x-wav", "audio/wave", "audio/webm",
+      ]);
+      if (!AUDIO_TYPES.has(type)) {
+        return this.musicJson(415, {
+          ok: false, error: "only audio files are allowed (mp3, m4a, ogg, wav, webm)",
+        });
+      }
+      const declared = Number(request.headers.get("content-length")) || 0;
+      if (declared > MUSIC_MAX_BYTES) {
+        return this.musicJson(413, { ok: false, error: "file is larger than 15 MB" });
+      }
+      const listed = await kv.list({ prefix, limit: 100 });
+      const used = listed.keys.reduce((sum, k) => sum + (k.metadata?.size || 0), 0);
+      if (listed.keys.length >= MUSIC_MAX_TRACKS) {
+        return this.musicJson(409, {
+          ok: false, error: `your library is full (${MUSIC_MAX_TRACKS} tracks); delete one first`,
+        });
+      }
+      const body = await request.arrayBuffer();
+      if (!body.byteLength) return this.musicJson(400, { ok: false, error: "empty file" });
+      if (body.byteLength > MUSIC_MAX_BYTES) {
+        return this.musicJson(413, { ok: false, error: "file is larger than 15 MB" });
+      }
+      if (used + body.byteLength > MUSIC_QUOTA_BYTES) {
+        return this.musicJson(409, {
+          ok: false, error: "your library quota (60 MB) is full; delete a track first",
+        });
+      }
+      const title = cleanLabel(url.searchParams.get("title") || "", 80) || "Untitled track";
+      const duration = clamp(Math.round(Number(url.searchParams.get("duration")) || 0), 0, 6 * 3600);
+      const trackId = [...crypto.getRandomValues(new Uint8Array(16))]
+        .map((b) => b.toString(16).padStart(2, "0")).join("");
+      const metadata = { title, size: body.byteLength, type, duration, createdAt: now };
+      await kv.put(prefix + trackId, body, { metadata });
+      return this.musicJson(200, { ok: true, track: { id: trackId, ...metadata } });
+    }
+
+    if (path === "/api/music/play-token" && request.method === "POST") {
+      const data = await request.json().catch(() => null);
+      const trackId = String(data?.trackId || "");
+      if (!/^[a-f0-9]{32}$/.test(trackId)) {
+        return this.musicJson(400, { ok: false, error: "invalid track" });
+      }
+      // Only the owner can mint a playback link for their own track.
+      const { value, metadata } = await kv.getWithMetadata(prefix + trackId, { type: "arrayBuffer" });
+      if (!value) return this.musicJson(404, { ok: false, error: "track not found in your library" });
+      const exp = now + MUSIC_PLAY_TTL_MS;
+      const sig = await this.musicSign(profileHash, trackId, exp);
+      return this.musicJson(200, {
+        ok: true,
+        url: `/api/music/play/${trackId}?p=${profileHash}&exp=${exp}&sig=${sig}`,
+        title: metadata?.title || "Untitled track",
+        duration: metadata?.duration || 0,
+        expiresAt: exp,
+      });
+    }
+
+    if (path.startsWith("/api/music/track/") && request.method === "DELETE") {
+      const trackId = path.slice("/api/music/track/".length);
+      if (!/^[a-f0-9]{32}$/.test(trackId)) {
+        return this.musicJson(400, { ok: false, error: "invalid track" });
+      }
+      // The key is scoped to the caller's profile hash: deleting someone
+      // else's track is impossible, it simply is not under this prefix.
+      await kv.delete(prefix + trackId);
+      return this.musicJson(200, { ok: true });
+    }
+
+    return this.musicJson(404, { ok: false, error: "not found" });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/music/")) {
+      return this.musicApi(request, url);
+    }
     if (url.pathname === "/api/turn") {
       if (request.method !== "GET") {
         return Response.json({ ok: false, error: "method not allowed" }, { status: 405 });
@@ -337,6 +562,7 @@ export class OfficeRoom {
       globalWin: 0, globalCount: 0,
       turnTokenHash: "", turnTokenExp: 0, lastTurnToken: 0,
       turnWin: 0, turnCount: 0,
+      musicUpWin: 0, musicUpCount: 0,
     });
     return new Response(null, { status: 101, webSocket: client });
   }

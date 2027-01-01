@@ -1,7 +1,6 @@
 // Nestwork UX 6-10: navigation and map helpers.
 //   6. Quick-travel menu listing every area, one click walks there.
-//   7. Back-to-lobby button plus a recent-area breadcrumb trail.
-//   8. Interactive minimap: click to walk there, hover shows the area name.
+//   7. Recent-area tracking for the quick-travel menu.
 //   9. Edge indicators pointing to off-screen teammates.
 //  10. Camera recenter + zoom reset with a live zoom percentage.
 // Self-contained: injects its own CSS (ux-nav- prefix), English-only strings,
@@ -78,21 +77,9 @@ function lsSet(key, value) {
 }
 
 const CSS = `
-.ux-nav-crumbs{position:fixed;left:12px;top:calc(58px + env(safe-area-inset-top));z-index:19;
-  display:flex;align-items:center;gap:4px;max-width:min(48vw,520px);overflow-x:auto;scrollbar-width:none;
-  padding:4px 6px;border-radius:999px;background:var(--glass,rgba(255,250,240,.92));
-  box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18));font:inherit}
-.ux-nav-crumbs::-webkit-scrollbar{display:none}
-.ux-nav-crumbs[hidden],.ux-nav-menu[hidden],.ux-nav-cam[hidden],.ux-nav-tip[hidden]{display:none!important}
-.ux-nav-crumb{flex:none;display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;
-  font-size:12.5px;font-weight:700;color:var(--ink,#22302b);background:transparent;border:0;cursor:pointer;
-  white-space:nowrap;transition:background .13s,transform .13s}
-.ux-nav-crumb:hover{background:rgba(42,157,143,.16);transform:translateY(-1px)}
-.ux-nav-crumb.ux-nav-here{background:var(--gold,#e9c46a);color:var(--teal,#173f35)}
-.ux-nav-home{font-weight:900}
-.ux-nav-sep{flex:none;color:var(--ink-soft,#5c6b64);font-size:11px;font-weight:800}
+.ux-nav-menu[hidden],.ux-nav-cam[hidden],.ux-nav-tip[hidden]{display:none!important}
 .ux-nav-menu{position:fixed;right:66px;top:calc(58px + env(safe-area-inset-top));z-index:36;
-  width:min(300px,calc(100vw - 84px));max-height:min(78dvh,620px);display:flex;flex-direction:column;
+  width:min(300px,calc(100vw - 84px));max-height:min(calc(100dvh - 380px),620px);display:flex;flex-direction:column;
   background:var(--glass,rgba(255,250,240,.95));border-radius:18px;
   box-shadow:var(--shadow,0 14px 36px rgba(0,0,0,.25));padding:14px;font:inherit;
   animation:ux-nav-rise .2s ease}
@@ -124,7 +111,7 @@ const CSS = `
   display:flex;flex-direction:column;gap:7px;font-size:12.5px;color:var(--ink-soft,#5c6b64)}
 .ux-nav-toggle{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;color:var(--ink,#22302b)}
 .ux-nav-toggle input{width:16px;height:16px;accent-color:var(--mint,#2a9d8f);cursor:pointer}
-.ux-nav-cam{position:fixed;z-index:16;display:flex;align-items:center;gap:2px;padding:4px;
+.ux-nav-cam{position:fixed;right:72px;bottom:96px;z-index:16;display:flex;align-items:center;gap:2px;padding:4px;
   border-radius:999px;background:var(--glass,rgba(255,250,240,.92));
   box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18));font:inherit}
 .ux-nav-cam button{border:0;background:transparent;cursor:pointer;font:inherit;color:var(--ink,#22302b);
@@ -155,49 +142,41 @@ const CSS = `
 @media(max-width:760px){
   /* Mobile top declutter: by default only the essentials stay on screen -
      a small logo, the current area, a compact connection dot, smaller
-     top buttons, and one clear "Map & more" toggle. The full breadcrumb,
-     the "You can hear" roster, the minimap and the Recenter/zoom pill
-     start collapsed and expand together from that toggle. The minimap
-     keeps the spot ux-mobile gave it; this only shows/hides it. */
+     top buttons, and one clear "Map & more" toggle. The "You can hear"
+     roster and the Recenter/zoom pill start collapsed and expand
+     together from that toggle. */
   #topbar{padding:calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
     6px calc(8px + env(safe-area-inset-left));gap:4px}
   .top-start{flex:1 1 auto;min-width:0;gap:4px}
   .top-end{flex:none;gap:4px}
-  #topbar .logo{flex:none;font-size:13px;padding:4px 9px;white-space:nowrap}
+  #topbar .logo{flex:none;font-size:14px;padding:5px 10px;white-space:nowrap}
   #topbar #zone-badge{display:inline-block;flex:0 1 auto;min-width:0;max-width:96px;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;padding:4px 8px}
   #topbar #conn-badge{position:relative;flex:none;gap:0;padding:7px 8px}
   /* Dot-only visually; the label stays available to assistive tech. */
   #topbar #conn-badge span{position:absolute!important;width:1px;height:1px;overflow:hidden;
     clip:rect(0 0 0 0);white-space:nowrap}
-  #topbar .icon-btn{width:32px;height:32px;font-size:14px;flex:none}
+  #topbar .icon-btn{width:40px;height:40px;font-size:16px;flex:none}
   .ux-nav-top-toggle{position:fixed;z-index:22;display:inline-flex;align-items:center;gap:6px;
-    left:calc(96px + env(safe-area-inset-left));top:calc(48px + env(safe-area-inset-top));
-    height:32px;padding:0 12px;border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
+    left:calc(96px + env(safe-area-inset-left));top:calc(58px + env(safe-area-inset-top));
+    height:40px;padding:0 14px;border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
     background:var(--glass-dark,#173f35);color:#fff7ea;font:inherit;font-size:12.5px;font-weight:800;
     box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18))}
   .ux-nav-top-toggle[hidden]{display:none!important}
   body.ux-nav-top-open .ux-nav-top-toggle{background:var(--gold,#e9c46a);color:var(--teal,#173f35)}
-  body:not(.ux-nav-top-open) .ux-nav-crumbs,
   body:not(.ux-nav-top-open) .ux-nav-cam,
-  body:not(.ux-nav-top-open) .ux-av-roster,
-  body:not(.ux-nav-top-open) #minimap{display:none!important}
+  body:not(.ux-nav-top-open) .ux-av-roster{display:none!important}
+  .ux-nav-cam{right:calc(68px + env(safe-area-inset-right));left:auto;
+    top:calc(214px + env(safe-area-inset-top));bottom:auto}
   /* Expanded: a tidy column right of the video tiles, clear of the dock
      rail on the right; nothing overlaps and the centre stays visible. */
-  body.ux-nav-top-open .ux-nav-crumbs{display:flex;
-    left:calc(96px + env(safe-area-inset-left));top:calc(86px + env(safe-area-inset-top));
-    max-width:calc(100vw - 164px - env(safe-area-inset-left) - env(safe-area-inset-right))}
-  body.ux-nav-top-open .ux-av-roster{top:calc(124px + env(safe-area-inset-top));
+  body.ux-nav-top-open   body.ux-nav-top-open .ux-av-roster{top:calc(86px + env(safe-area-inset-top));
     inset-inline-start:calc(96px + env(safe-area-inset-left))}
   .ux-nav-menu{right:8px;left:8px;width:auto;top:calc(52px + env(safe-area-inset-top))}
-  .ux-nav-crumb{padding:4px 9px;font-size:12px}
-}
+  }
 @media(max-width:760px) and (orientation:landscape) and (max-height:500px){
-  /* Landscape: ux-mobile parks the minimap top-left, so the expanded
-     breadcrumb/roster column moves right of it instead of over it. */
-  body.ux-nav-top-open .ux-nav-crumbs{left:calc(196px + env(safe-area-inset-left));
-    max-width:calc(100vw - 264px - env(safe-area-inset-left) - env(safe-area-inset-right))}
-  body.ux-nav-top-open .ux-av-roster{inset-inline-start:calc(196px + env(safe-area-inset-left))}
+  /* Landscape: the expanded roster moves right of the video column. */
+  body.ux-nav-top-open   body.ux-nav-top-open .ux-av-roster{inset-inline-start:calc(196px + env(safe-area-inset-left))}
 }
 `;
 
@@ -244,10 +223,6 @@ export function init(ctx = {}) {
     return node;
   };
 
-  const crumbs = el("nav", "ux-nav-crumbs");
-  crumbs.setAttribute("aria-label", "Recent areas");
-  crumbs.hidden = true;
-
   const menu = el("section", "ux-nav-menu");
   menu.setAttribute("aria-label", "Quick travel");
   menu.hidden = true;
@@ -262,7 +237,7 @@ export function init(ctx = {}) {
   tip.hidden = true;
 
   // Mobile top declutter toggle (CSS shows it only on small screens):
-  // breadcrumb + hearing roster + minimap + Recenter start collapsed and
+  // hearing roster + Recenter start collapsed and
   // expand together from this one button. Always starts collapsed.
   const topToggle = el("button", "ux-nav-top-toggle");
   topToggle.type = "button";
@@ -279,13 +254,12 @@ export function init(ctx = {}) {
       : "Show the map, areas and who you can hear";
     topToggle.setAttribute("aria-label", topToggle.title);
     if (!topOpen) tip.hidden = true;
-    // The minimap just appeared/disappeared: re-glue the Recenter pill.
-    safe(() => requestAnimationFrame(() => placeCam()));
+
   }
   topToggle.addEventListener("click", () => setTopOpen(!topOpen));
   setTopOpen(false);
 
-  for (const node of [edgeLayer, crumbs, cam, menu, tip, topToggle]) {
+  for (const node of [edgeLayer, cam, menu, tip, topToggle]) {
     safe(() => host()?.appendChild(node));
   }
 
@@ -354,7 +328,7 @@ export function init(ctx = {}) {
     });
   }
 
-  // ---- 7. back-to-lobby + breadcrumb --------------------------------------
+  // ---- 7. recent-area tracking (zone logic only) --------------------------
   function noteZone(id) {
     if (!Number.isInteger(id) || id < 0 || id > 13) return;
     if (id === currentZone) return;
@@ -364,38 +338,8 @@ export function init(ctx = {}) {
       trail = trail.slice(-6);
       lsSet(LS.trail, JSON.stringify(trail));
     }
-    renderCrumbs();
     if (menuOpen) updateMenuMeta();
   }
-  function renderCrumbs() {
-    safe(() => {
-      crumbs.textContent = "";
-      const home = el("button", "ux-nav-crumb ux-nav-home", "\u{1F3E0} Lobby");
-      home.type = "button";
-      home.title = currentZone === 0
-        ? "You are in the Lobby - walk to its center"
-        : "Back to the Lobby";
-      if (currentZone === 0) home.classList.add("ux-nav-here");
-      home.addEventListener("click", () => goToZone(0));
-      crumbs.appendChild(home);
-      // The home button already represents a leading Lobby in the trail.
-      const chips = trail[0] === 0 ? trail.slice(1) : trail.slice();
-      for (const id of chips) {
-        crumbs.appendChild(el("span", "ux-nav-sep", "\u203A"));
-        const chip = el("button", "ux-nav-crumb", `${ZONE_ICONS[id] || ""} ${zoneName(id)}`);
-        chip.type = "button";
-        chip.title = id === currentZone ? `You are in ${zoneName(id)}` : `Walk back to ${zoneName(id)}`;
-        if (id === currentZone) {
-          chip.classList.add("ux-nav-here");
-          chip.setAttribute("aria-current", "true");
-        }
-        chip.addEventListener("click", () => goToZone(id));
-        crumbs.appendChild(chip);
-      }
-      crumbs.scrollLeft = crumbs.scrollWidth;
-    });
-  }
-
   // ---- 6. quick-travel menu ------------------------------------------------
   const menuHead = el("div", "ux-nav-menu-head");
   const headText = el("div");
@@ -430,7 +374,7 @@ export function init(ctx = {}) {
   });
   toggleLabel.append(edgeToggle, el("span", null, "Show off-screen teammates at the screen edge"));
   foot.append(toggleLabel,
-    el("span", null, "Tip: click the minimap to walk anywhere, or press T for this menu."));
+    el("span", null, "Tip: press T for this menu, or click the floor to walk there."));
   menu.append(menuHead, search, list, foot);
 
   function renderMenuList() {
@@ -595,79 +539,6 @@ export function init(ctx = {}) {
     if (data && finite(data.zoom)) { safe(() => { S.zoom = clamp(data.zoom, ZOOM_MIN, ZOOM_MAX); }); renderZoom(); }
   }));
 
-  // Keep the camera pill glued to the minimap (above it on desktop,
-  // below it on small screens where the minimap sits near the top).
-  let camPosKey = "";
-  function placeCam() {
-    safe(() => {
-      const mm = $("minimap");
-      const rect = mm?.getBoundingClientRect?.();
-      let left, top;
-      if (rect && rect.width > 0) {
-        left = clamp(rect.right - cam.offsetWidth, 8, window.innerWidth - cam.offsetWidth - 8);
-        top = rect.top > window.innerHeight / 2
-          ? rect.top - cam.offsetHeight - 8
-          : rect.bottom + 8;
-      } else {
-        left = window.innerWidth - cam.offsetWidth - 12;
-        top = window.innerHeight - 232;
-      }
-      top = clamp(top, 56, window.innerHeight - cam.offsetHeight - 8);
-      const key = `${Math.round(left)}:${Math.round(top)}`;
-      if (key !== camPosKey) {
-        camPosKey = key;
-        cam.style.left = `${left}px`;
-        cam.style.top = `${top}px`;
-      }
-    });
-  }
-
-  // ---- 8. interactive minimap ----------------------------------------------
-  let minimapBound = null;
-  function bindMinimap() {
-    const mm = safe(() => $("minimap"));
-    if (!mm || mm === minimapBound) return;
-    minimapBound = mm;
-    safe(() => {
-      mm.style.cursor = "pointer";
-      mm.title = "Click to walk there";
-    });
-    const toWorld = (e) => {
-      const rect = mm.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      const m = me();
-      const mapW = finite(m?.mapW) && m.mapW > 0 ? m.mapW : MAP_W;
-      const mapH = finite(m?.mapH) && m.mapH > 0 ? m.mapH : MAP_H;
-      return {
-        x: clamp(((e.clientX - rect.left) / rect.width) * mapW, 0.5, mapW - 0.5),
-        y: clamp(((e.clientY - rect.top) / rect.height) * mapH, 0.5, mapH - 0.5),
-      };
-    };
-    mm.addEventListener("pointermove", (e) => {
-      safe(() => {
-        const p = toWorld(e);
-        const zone = p ? zoneAt(p.x, p.y) : null;
-        if (!zone) { tip.hidden = true; return; }
-        tip.textContent = `${ZONE_ICONS[zone.id] || ""} ${zoneName(zone.id)}${zone.private ? " \u00B7 private" : ""} - click to walk`;
-        tip.hidden = false;
-        const w = tip.offsetWidth, h = tip.offsetHeight;
-        tip.style.left = `${clamp(e.clientX - w / 2, 8, window.innerWidth - w - 8)}px`;
-        tip.style.top = `${clamp(e.clientY - h - 14, 8, window.innerHeight - h - 8)}px`;
-      });
-    });
-    mm.addEventListener("pointerleave", () => { tip.hidden = true; });
-    mm.addEventListener("click", (e) => {
-      safe(() => {
-        const p = toWorld(e);
-        if (!p) return;
-        const zone = zoneAt(p.x, p.y);
-        if (walkTo(p.x, p.y, zone ? `Walking to ${zoneName(zone.id)}` : "Walking there")) {
-          pulse(e.clientX, e.clientY);
-        }
-      });
-    });
-  }
-
   // ---- 9. edge indicators ----------------------------------------------------
   function clearEdgeChips() {
     for (const chip of edgeChips.values()) safe(() => chip.remove());
@@ -777,16 +648,12 @@ export function init(ctx = {}) {
   // ---- lifecycle -------------------------------------------------------------
   function setInOffice(on) {
     inOffice = !!on;
-    crumbs.hidden = !inOffice;
     cam.hidden = !inOffice;
     topToggle.hidden = !inOffice;
     if (dockBtn?.classList?.contains("ux-nav-fallback-btn")) dockBtn.hidden = !inOffice;
     if (!inOffice) { setMenu(false); setTopOpen(false); clearEdgeChips(); tip.hidden = true; }
     if (inOffice) {
-      bindMinimap();
-      renderCrumbs();
-      renderZoom();
-      placeCam();
+        renderZoom();
       if (!zoomRestored) {
         zoomRestored = true;
         const saved = Number(lsGet(LS.zoom));
@@ -808,8 +675,6 @@ export function init(ctx = {}) {
     if (!inOffice && (S.inOffice || S.joined)) setInOffice(true);
     if (!inOffice) return;
     if (scene && Number.isInteger(scene.zone)) noteZone(scene.zone);
-    bindMinimap();
-    placeCam();
     renderZoom();
     // Persist wheel zoom too, so the preferred zoom survives a reload.
     const z = currentZoom();
@@ -820,7 +685,7 @@ export function init(ctx = {}) {
     if (menuOpen) updateMenuMeta();
     refreshEdges();
   }));
-  const onResize = () => { placeCam(); refreshEdges(); };
+  const onResize = () => { renderZoom(); if (inOffice) refreshEdges(); };
   window.addEventListener("resize", onResize);
   disposers.push(() => window.removeEventListener("resize", onResize));
 
@@ -828,7 +693,6 @@ export function init(ctx = {}) {
   if (S.inOffice || S.joined) setInOffice(true);
   const m0 = me();
   if (m0 && Number.isInteger(m0.zone)) noteZone(m0.zone);
-  renderCrumbs();
   renderZoom();
 
   return {
@@ -842,7 +706,7 @@ export function init(ctx = {}) {
       for (const dispose of disposers) safe(dispose);
       clearEdgeChips();
       setTopOpen(false);
-      for (const node of [crumbs, menu, cam, edgeLayer, tip, topToggle]) safe(() => node.remove());
+      for (const node of [menu, cam, edgeLayer, tip, topToggle]) safe(() => node.remove());
       if (dockBtn?.classList?.contains("ux-nav-fallback-btn")) safe(() => dockBtn.remove());
     },
   };

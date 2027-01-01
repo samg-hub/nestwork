@@ -212,16 +212,9 @@ export function init(ctx = {}) {
 
   // ───── notifications ─────
   let toastEl = null, toastTimer = null;
-  function ownToast(msg) {
-    if (!toastEl) {
-      toastEl = el("div", "cp-toast");
-      toastEl.setAttribute("role", "status");
-      document.body.appendChild(toastEl);
-    }
-    toastEl.textContent = msg;
-    toastEl.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3200);
+  function ownToast(_msg) {
+    // Toast notifications were removed at the owner's request (spam).
+    // Mentions/replies still badge the chat; nothing pops up.
   }
   // Alerts about other people (mention/reply/voice): fully suppressed in DND
   function alertUser(msg) {
@@ -240,7 +233,7 @@ export function init(ctx = {}) {
     const st = el("style");
     st.id = "cp-style";
     st.textContent = `
-.cp-toolbar{display:flex;gap:6px;padding:0 12px 8px;flex-wrap:wrap;direction:ltr}
+.cp-toolbar{display:flex;gap:5px;padding:2px 12px 4px;flex-wrap:wrap;direction:ltr;flex:0 1 auto;min-height:0;overflow-y:auto}
 .cp-tbtn{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;font-size:12.5px;font-weight:800;
   background:rgba(23,63,53,.09);color:var(--teal,#173f35);border:1px solid transparent;transition:all .13s;max-width:100%}
 .cp-tbtn:hover{background:rgba(42,157,143,.2)}
@@ -307,12 +300,7 @@ export function init(ctx = {}) {
 .cp-poprow{display:flex;gap:6px}
 .cp-poprow button{flex:1;padding:8px;border-radius:11px;font-weight:900;font-size:13.5px;background:rgba(23,63,53,.1)}
 .cp-poprow button.cp-primary{background:var(--mint,#2a9d8f);color:#fff}
-.cp-toast{position:fixed;bottom:112px;left:50%;transform:translate(-50%,16px);z-index:80;max-width:92vw;direction:ltr;
-  padding:10px 20px;border-radius:999px;background:var(--glass-dark,rgba(23,63,53,.92));color:#fff7ea;font-weight:700;
-  font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:all .2s;text-align:center}
-.cp-toast.show{opacity:1;transform:translate(-50%,0)}
 body.cp-dnd #labels .bubble{display:none!important}
-body.cp-dnd #toast{display:none!important}
 `;
     document.head.appendChild(st);
   }

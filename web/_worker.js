@@ -13,7 +13,7 @@ const ROOM_RE = /^[a-z0-9-]{3,24}$/;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/ws" || url.pathname === "/api/turn") {
+    if (url.pathname === "/ws" || url.pathname === "/api/turn" || url.pathname.startsWith("/api/music/")) {
       const room = "main"; // one shared room: legacy ?room= codes land here too
       if (!env.ROOM) {
         if (url.pathname === "/api/turn") {

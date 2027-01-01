@@ -114,12 +114,6 @@ const CSS = `
   .ux-feedback-btn{min-height:44px;padding:9px 15px}
   .ux-feedback-error-close{width:44px;height:44px;margin:-7px -7px 0 0;font-size:14px}
   /* App #toast/#banner fallbacks (normally bridged into the queue above) */
-  #office #toast{
-    left:auto;right:calc(68px + env(safe-area-inset-right));transform:none;
-    top:calc(56px + env(safe-area-inset-top));bottom:auto;
-    max-width:min(64vw,268px);padding:9px 13px;border-radius:14px;
-    font-size:13px;text-align:left;
-  }
   #office #banner{
     left:8px;right:8px;transform:none;max-width:none;
     top:calc(56px + env(safe-area-inset-top));
@@ -128,18 +122,18 @@ const CSS = `
   /* Panels: bottom sheets anchored to the bottom edge, capped so the
      centre of the screen stays visible; closed panels stay hidden. */
   #office #people-panel{
-    top:auto;bottom:0;left:0;right:0;width:auto;z-index:48;
-    max-height:min(46vh,440px);max-height:min(46dvh,440px);
-    border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(20,40,32,.35);
+    top:auto;bottom:calc(86px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto;z-index:48;
+    max-height:min(52vh,480px);max-height:min(52dvh,480px);
+    border-radius:22px;box-shadow:0 -12px 40px rgba(20,40,32,.35);
   }
   #office #people-panel .panel-head{padding:14px 10px 4px 16px}
   #office #people-list{padding:2px 8px calc(12px + env(safe-area-inset-bottom));overscroll-behavior:contain}
   #office #people-list li{min-height:52px}
   #office #people-list .p-actions button{width:44px;height:44px}
   #office .module-panel{
-    top:auto;bottom:0;left:0;right:0;width:auto;max-width:none;z-index:48;
-    max-height:min(48vh,480px);max-height:min(48dvh,480px);
-    border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(20,40,32,.35);
+    top:auto;bottom:calc(86px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto;max-width:none;z-index:48;
+    max-height:min(54vh,500px);max-height:min(54dvh,500px);
+    border-radius:22px;box-shadow:0 -12px 40px rgba(20,40,32,.35);
     padding:18px 16px calc(16px + env(safe-area-inset-bottom));
     overscroll-behavior:contain;
   }
@@ -241,7 +235,7 @@ export function init(ctx = {}) {
   toastStack.setAttribute("aria-label", "Notifications");
   const errorStack = h("div", "ux-feedback-errors");
   errorStack.setAttribute("aria-label", "Problems that need attention");
-  document.body.append(toastStack, errorStack);
+  document.body.append(errorStack); // toast stack intentionally not mounted
   disposers.push(() => { toastStack.remove(); errorStack.remove(); });
 
   const inOffice = () => !!S.inOffice || !(byId("office")?.hidden ?? true);
@@ -288,7 +282,14 @@ export function init(ctx = {}) {
     return o;
   }
 
-  function pushToast(input, opts) {
+  function pushToast(_input, _opts) {
+    // Toast notifications were removed at the owner's request: they spammed
+    // the office. Every toast path (ctx.toast, queue API, captured app
+    // toasts) ends here and stays silent. Essential problems still surface
+    // as error cards below; everything else is shown inline.
+    return null;
+  }
+  function pushToastDisabled(input, opts) {
     const o = normalizeToast(input, opts);
     if (!o) return null;
     // Dedupe: a repeat of the same message bumps a counter instead of stacking.
@@ -680,9 +681,11 @@ export function init(ctx = {}) {
       if (el.hidden) return;
       const text = (el.textContent || "").trim();
       if (!text) return;
-      el.hidden = true; // replaced by the human error card below
-      if (/connection|server|reconnect/i.test(text)) scheduleConnectionCard();
-      else pushToast(text, { kind: "warn" });
+      if (/connection|server|reconnect/i.test(text)) {
+        el.hidden = true; // replaced by the human error card below
+        scheduleConnectionCard();
+      }
+      // Other banners (e.g. rendering problem) stay visible as-is.
     };
     bannerObserver = new MutationObserver(capture);
     bannerObserver.observe(el, { attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true, subtree: true });

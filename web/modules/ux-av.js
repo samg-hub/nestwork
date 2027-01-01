@@ -38,6 +38,9 @@ export function init(ctx = {}) {
 .ux-av-roster-chev{font-size:11px;color:var(--ink-soft,#5a6b63);transition:transform .15s}
 .ux-av-roster.ux-av-collapsed .ux-av-roster-chev{transform:rotate(-90deg)}
 .ux-av-roster.ux-av-collapsed .ux-av-roster-body{display:none}
+.ux-av-roster.ux-av-empty{width:auto;max-width:200px;padding:5px 10px;border-radius:999px}
+.ux-av-roster.ux-av-empty .ux-av-roster-body,.ux-av-roster.ux-av-empty .ux-av-roster-chev{display:none}
+.ux-av-roster.ux-av-empty .ux-av-roster-title{font-size:12px}
 .ux-av-roster-mic{font-size:11px;font-weight:700;color:var(--ink-soft,#5a6b63);margin:2px 0 5px}
 .ux-av-roster-mic.ux-av-live{color:#1c7a4d}
 .ux-av-roster-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
@@ -48,8 +51,22 @@ export function init(ctx = {}) {
 .ux-av-roster-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ux-av-roster-dist{flex:none;font-size:11px;font-weight:800;color:var(--ink-soft,#5a6b63);font-variant-numeric:tabular-nums}
 .ux-av-roster-empty{font-size:12px;font-weight:600;color:var(--ink-soft,#5a6b63);line-height:1.45}
-.ux-av-toolbar{position:absolute;inset-inline-end:72px;bottom:236px;z-index:23;display:flex;flex-direction:column;gap:4px;
-  padding:6px;border-radius:18px;background:var(--glass-dark,rgba(23,63,53,.88));box-shadow:var(--shadow,0 10px 34px rgba(20,40,32,.28))}
+.ux-av-toolbar{position:absolute;inset-inline-end:72px;bottom:148px;z-index:23;display:flex;flex-direction:column;gap:4px;
+  align-items:flex-end}
+.ux-av-toolbar .ux-av-tool{display:none}
+.ux-av-toolbar .ux-av-toolbar-toggle{display:flex;order:4;width:44px;height:44px;padding:0;border-radius:50%;
+  align-items:center;justify-content:center;background:var(--glass-dark,rgba(23,63,53,.88));
+  box-shadow:var(--shadow,0 10px 34px rgba(20,40,32,.28))}
+.ux-av-toolbar .ux-av-toolbar-toggle span{display:none}
+.ux-av-toolbar.ux-av-open{padding:6px;border-radius:18px;align-items:stretch;
+  background:var(--glass-dark,rgba(23,63,53,.88));box-shadow:var(--shadow,0 10px 34px rgba(20,40,32,.28))}
+.ux-av-toolbar.ux-av-open .ux-av-tool{display:flex;justify-content:flex-start}
+.ux-av-toolbar.ux-av-open .ux-av-ptt{order:1}
+.ux-av-toolbar.ux-av-open .ux-av-mic-test{order:2}
+.ux-av-toolbar.ux-av-open .ux-av-cam-preview{order:3}
+.ux-av-toolbar.ux-av-open .ux-av-toolbar-toggle{width:auto;height:36px;border-radius:12px;padding:8px 10px;
+  justify-content:flex-start;background:transparent;box-shadow:none}
+.ux-av-toolbar.ux-av-open .ux-av-toolbar-toggle span{display:inline}
 .ux-av-tool{display:flex;align-items:center;gap:8px;border:0;cursor:pointer;font:inherit;color:#fff7ea;background:transparent;
   font-size:12.5px;font-weight:800;padding:8px 12px;border-radius:12px;text-align:start;white-space:nowrap;
   transition:background .13s;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -414,6 +431,7 @@ export function init(ctx = {}) {
           : "Your mic is off";
         rosterMic.classList.toggle("ux-av-live", micOn && rows.length > 0);
         rosterEmpty.hidden = rows.length > 0;
+        roster.classList.toggle("ux-av-empty", rows.length === 0);
         rosterList.textContent = "";
         for (const r of rows.slice(0, 8)) {
           const li = el("li", "ux-av-roster-row");
@@ -733,8 +751,11 @@ export function init(ctx = {}) {
     }
     async function pttStart() {
       if (ptt) return;
+      // Push-to-talk touches the microphone ONLY: it never requests,
+      // starts, enables or stops the camera, whatever state it is in.
       const wasOn = !!rtc?.micOn;
-      ptt = { wasOn, live: false };
+      const hadTrack = rtc?.micTrack?.readyState === "live";
+      ptt = { wasOn, hadTrack, live: false };
       pttPaint();
       try {
         if (rtc?.micTrack?.readyState === "live") {
@@ -755,7 +776,8 @@ export function init(ctx = {}) {
         }
       } catch (_) { ptt = null; pttPaint(); return; }
       if (!ptt) { // released while the mic was still opening: stop it at once
-        if (!wasOn) pttReleaseMic();
+        if (!wasOn && !hadTrack) pttReleaseMic();
+        else if (!wasOn) rtc?.setMicEnabled?.(false);
         pttPaint();
         return;
       }
@@ -765,10 +787,13 @@ export function init(ctx = {}) {
     }
     function pttEnd() {
       if (!ptt) return;
-      const { wasOn } = ptt;
+      const { wasOn, hadTrack } = ptt;
       ptt = null;
-      // Restore the state from before the press: PTT never surprises an open mic.
-      if (!wasOn) pttReleaseMic();
+      // Restore the exact state from before the press: a mic PTT opened is
+      // fully stopped, a pre-existing muted track goes back to muted, an
+      // already-open mic stays open. Camera is never touched.
+      if (!wasOn && !hadTrack) pttReleaseMic();
+      else if (!wasOn) rtc?.setMicEnabled?.(false);
       pttPaint();
       kickOwnLoop();
     }

@@ -1,6 +1,10 @@
-// Nestwork — in-office fun (agent 10): multiplayer tic-tac-toe and Connect Four
-// over the "game" sync channel, a procedural WebAudio music corner over the
-// "music" sync channel, and a wishing fountain.
+// Nestwork — in-office fun: multiplayer tic-tac-toe, Connect Four, Ludo
+// (2-4 players, bots can fill seats) and Backgammon over the "game" sync
+// channel (one table at a time, whole-state snapshots with seq numbers),
+// a procedural WebAudio music corner over the "music" sync channel, and a
+// wishing fountain. Ludo/Backgammon rules + boards live in ludo.js and
+// backgammon.js (pure logic, tested by tools/games-test.mjs); their CSS is
+// in games.css, linked below relative to this module.
 // Winner logic mirrors Blood (office_ttt_winner / office_c4_winner): if the
 // Blood functions are available they are first self-tested against known
 // boards and only used on a full match; otherwise the equivalent JS below
@@ -8,6 +12,17 @@
 // Connect Four encoding for Blood: three u32 words (lo, mid, hi) hold the
 // 42 cells x 2 bits = 84 bits; cell index = col * 6 + row (row 0 at the
 // bottom), cells 0..15 in lo, 16..31 in mid, 32..41 in hi.
+
+import {
+  LUDO_SEATS, createLudo, ludoSeatsFor, ludoLegalMoves, applyLudoRoll,
+  applyLudoMove, applyLudoLeave, chooseLudoBotMove, sanitizeLudo,
+  renderLudoBoard, describeLudoMove, ludoFinished, ludoProgressScore,
+} from "./ludo.js";
+import {
+  BG_PLAYERS, createBackgammon, bgLegalMoves, applyBgRoll, applyBgMove,
+  applyBgLeave, chooseBgBotSequence, sanitizeBackgammon, renderBgBoard,
+  describeBgMove, bgPipCount,
+} from "./backgammon.js";
 
 export const TTT_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -337,7 +352,9 @@ export function init(ctx = {}) {
   let botLevel = Math.max(0, Math.min(2, store.get("nestwork-bot-level", 2) | 0));
   let B = null;               // bot game (local only)
   let botTimer = null, botToken = 0;
-  let M = { playing: false, mood: "calm", by: null, byName: "", startedAt: 0, seed: 1, seq: 0 };
+  let M = { playing: false, kind: "mood", mood: "calm", trackId: "", trackTitle: "",
+    trackUrl: "", trackDuration: 0, paused: false, offset: 0,
+    by: null, byName: "", startedAt: 0, seed: 1, seq: 0 };
   let selectedMood = "calm";
   const musicLocal = { listen: true, volume: store.get("nestwork-music-vol", 0.7), pending: false };
   let wishes = store.get("nestwork-wishes", []);
@@ -346,8 +363,24 @@ export function init(ctx = {}) {
   const toastedKeys = new Set();
   const toastOnce = (key, msg) => { if (!toastedKeys.has(key)) { toastedKeys.add(key); toast(msg); } };
 
-  const KIND_NAME = { ttt: "tic-tac-toe", c4: "Connect Four" };
+  const KIND_NAME = { ttt: "tic-tac-toe", c4: "Connect Four", ludo: "Ludo", bg: "Backgammon" };
+  const isTableKind = (kind) => kind === "ludo" || kind === "bg";
   const emptyBoard = (kind) => new Array(kind === "ttt" ? 9 : 42).fill(0);
+  // Ludo/Backgammon "table" (online snapshot in G, or solo-vs-bots in T).
+  let T = null;               // solo table session (local only)
+  let ludoBotCount = Math.max(1, Math.min(3, store.get("nestwork-ludo-bots", 3) | 0));
+  let bgSelected = null;      // selected from-point in backgammon
+  let bgUndoStack = [];       // snapshots of my sub-moves this turn
+  let tableTimer = null, tableToken = 0;
+  let lastAnimKey = "";       // seq of last animated table state
+  let prevTableState = null;  // state before the latest one (slide animation)
+  let prevTableKind = "";
+  const tableOf = () => (mode === "online" ? (G && isTableKind(G.kind) ? G : null)
+    : (T && T.kind === kindSel ? T : null));
+  const myTableIndex = (tbl) => !tbl || !Array.isArray(tbl.players) ? -1
+    : tbl.players.findIndex((p) => String(p.id) === String(myId()) ||
+        (tbl === T && p.id === "me"));
+  const tableNames = (tbl) => (tbl?.players || []).map((p) => p.name);
   const myMark = () => (!G ? 0 : String(G.hostId) === String(myId()) ? 1
     : String(G.guestId) === String(myId()) ? 2 : 0);
   const inviteExpired = () => G && G.phase === "invite" && Date.now() - (G.ts || 0) > 10 * 60 * 1000;
@@ -397,6 +430,7 @@ export function init(ctx = {}) {
 .hg-cell-c4.p2{background:radial-gradient(circle at 35% 30%,#ffe9a8,var(--gold,#e9c46a) 65%)}
 .hg-cell-c4.win{outline:3px solid #fff;outline-offset:-3px;animation:hg-pop .45s}
 .hg-cell-c4.drop{animation:hg-drop .38s cubic-bezier(.3,1.4,.6,1)}
+.hg-cell-c4.ghost{box-shadow:inset 0 0 0 4px rgba(244,162,89,.85)}
 @keyframes hg-drop{from{transform:translateY(-320%)}to{transform:none}}
 .hg-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px}
 .hg-btn{padding:11px 18px;border-radius:14px;font-weight:800;font-size:15px;background:var(--cream,#f7ecd9);color:var(--teal,#173f35)}
@@ -420,6 +454,20 @@ export function init(ctx = {}) {
 .hg-eq i:nth-child(2){animation-delay:.18s}.hg-eq i:nth-child(3){animation-delay:.36s}.hg-eq i:nth-child(4){animation-delay:.1s}
 @keyframes hg-eq{from{height:5px}to{height:18px}}
 .hg-range{width:min(220px,60vw);accent-color:var(--mint,#2a9d8f)}
+.hg-lib-title{margin:20px 0 4px;font-size:16px;font-weight:900;color:var(--teal,#173f35)}
+.hg-lib-error{margin:8px 0;padding:10px 14px;border-radius:12px;background:#fde8e7;color:#a52a26;
+  font-size:13.5px;font-weight:700;line-height:1.6}
+.hg-tracks{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.hg-track{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;
+  background:#fffdf7;border:2px solid #e3d5ba;flex-wrap:wrap}
+.hg-track.on{border-color:var(--mint,#2a9d8f);background:#e2f2ec}
+.hg-track-main{flex:1 1 160px;min-width:0;display:flex;flex-direction:column}
+.hg-track-main b{color:var(--teal,#173f35);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hg-track-main span{font-size:12px;color:var(--ink-soft,#5a6b63)}
+.hg-track-btn{padding:8px 12px;font-size:13px}
+.hg-upload-label{cursor:pointer;display:inline-block}
+.hg-upload-bar{height:8px;border-radius:999px;background:rgba(23,63,53,.14);overflow:hidden;margin:6px 0 10px}
+.hg-upload-bar i{display:block;height:100%;background:var(--mint,#2a9d8f);transition:width .2s}
 .hg-fountain{position:relative;text-align:center;padding:10px 0 2px;overflow:hidden}
 .hg-fountain-art{font-size:92px;line-height:1.15;filter:drop-shadow(0 10px 16px rgba(31,92,77,.3))}
 .hg-coin{position:absolute;left:50%;top:6px;font-size:30px;opacity:0;pointer-events:none}
@@ -456,6 +504,16 @@ export function init(ctx = {}) {
   .hg-card,.hg-cell-ttt.win,.hg-cell-c4.win,.hg-cell-c4.drop,.hg-eq i{animation:none!important}
 }`;
   document.head.appendChild(style);
+  // Ludo/Backgammon board styles live in games.css next to this module
+  // (build-web.sh copies web/modules wholesale, so no index.html edit).
+  if (!document.getElementById("hg-games-css")) {
+    const link = document.createElement("link");
+    link.id = "hg-games-css";
+    link.rel = "stylesheet";
+    try { link.href = new URL("./games.css", import.meta.url).href; }
+    catch (_) { link.href = "modules/games.css"; }
+    document.head.appendChild(link);
+  }
 
   // ---- Panel skeleton ----
   const overlay = document.createElement("div");
@@ -548,19 +606,96 @@ export function init(ctx = {}) {
   // ---- Games pane ----
   function renderGames() {
     const el = pane("games");
+    const tbl = tableOf();
+    const card = overlay.querySelector(".hg-card");
+    if (card) card.classList.toggle("hg-wide",
+      isTableKind(kindSel) || !!(G && isTableKind(G.kind) && mode === "online"));
     const seg = `<div class="hg-seg" role="tablist" aria-label="Opponent type">
-      <button data-act="mode" data-mode="online" class="${mode === "online" ? "on" : ""}">👥 Two players</button>
-      <button data-act="mode" data-mode="bot" class="${mode === "bot" ? "on" : ""}">🤖 Solo vs bot</button>
+      <button data-act="mode" data-mode="online" class="${mode === "online" ? "on" : ""}">👥 With teammates</button>
+      <button data-act="mode" data-mode="bot" class="${mode === "bot" ? "on" : ""}">🤖 Solo vs bots</button>
     </div>`;
-    el.innerHTML = seg + (mode === "online" ? onlineHTML() : botHTML());
+    el.innerHTML = seg + (tbl && tbl.phase !== "idle" ? tableHTML(tbl)
+      : mode === "online" ? onlineHTML() : botHTML());
+    scheduleTableBots();
   }
+  const KIND_CARDS = [
+    { kind: "ludo", icon: "🎲", name: "Ludo", desc: "Race 4 tokens home. Capture rivals, hide on safe stars.", meta: "2-4 players · bots can fill seats" },
+    { kind: "bg", icon: "♟️", name: "Backgammon", desc: "Roll, hit blots, build primes, bear off first.", meta: "2 players · gammon counts double" },
+    { kind: "ttt", icon: "✕○", name: "Tic-tac-toe", desc: "Three in a row wins. A one-minute classic.", meta: "2 players" },
+    { kind: "c4", icon: "🔴🟡", name: "Connect Four", desc: "Drop discs, connect four before your rival.", meta: "2 players" },
+  ];
   function kindSeg() {
-    return `<div class="hg-seg" aria-label="Choose a game">
-      <button data-act="kind" data-kind="ttt" class="${kindSel === "ttt" ? "on" : ""}">✕○ Tic-tac-toe</button>
-      <button data-act="kind" data-kind="c4" class="${kindSel === "c4" ? "on" : ""}">🔴🟡 Connect Four</button>
+    return `<div class="hg-kind-grid" role="radiogroup" aria-label="Choose a game">
+      ${KIND_CARDS.map((c) => `<button class="hg-kind-card${kindSel === c.kind ? " on" : ""}"
+        data-act="kind" data-kind="${c.kind}" role="radio" aria-checked="${kindSel === c.kind}">
+        <span class="hg-kind-icon">${c.icon}</span><b>${c.name}</b>
+        <span>${c.desc}</span><span class="hg-kind-meta">${c.meta}</span></button>`).join("")}
     </div>`;
+  }
+  const HOWTO = {
+    ludo: `<ul>
+      <li>Roll a <b>6</b> to bring a token out of your yard onto the track.</li>
+      <li>Race around the board, up your colored home column, and land
+        <b>exactly</b> on the center to finish a token. First to finish all 4 wins.</li>
+      <li>Land on a rival token to <b>capture</b> it back to its yard — unless it sits
+        on a ★ safe square or a colored start square.</li>
+      <li>Rolling a 6, capturing, or bringing a token home grants an <b>extra roll</b>.
+        Three 6s in a row forfeits the turn.</li>
+      <li>Tap a glowing token, or use the move buttons under the board.</li></ul>`,
+    bg: `<ul>
+      <li>Move your 15 checkers around the board toward your home (bottom-right),
+        then bear them off. First to bear off all 15 wins.</li>
+      <li>Each die is a separate move; <b>doubles</b> give four moves. You must use
+        both dice when you can (the higher one if only one fits).</li>
+      <li>A point with 2+ opposing checkers is blocked. Land on a single opposing
+        checker (a blot) to <b>hit</b> it onto the bar; it must re-enter before
+        anything else moves.</li>
+      <li>Bear off only when all your checkers are home; exact roll, or higher
+        only from your highest occupied point.</li>
+      <li>Win with the loser having borne off none = <b>gammon</b> (2 points);
+        loser still on the bar or in your home = <b>backgammon</b> (3 points).</li>
+      <li>Tap a glowing checker, then a highlighted point — or use the move buttons.
+        Undo works within your turn.</li></ul>`,
+    ttt: `<ul><li>Take turns placing ✕ and ○. First to make a row, column or
+      diagonal of three wins.</li></ul>`,
+    c4: `<ul><li>Drop discs into columns. First to connect four discs horizontally,
+      vertically or diagonally wins.</li></ul>`,
+  };
+  const howtoHTML = (kind) =>
+    `<details class="hg-howto"><summary>📖 How to play ${KIND_NAME[kind]}</summary>${HOWTO[kind]}</details>`;
+  function confettiHTML() {
+    if (reducedMotion()) return "";
+    const colors = ["#ef6461", "#f4a259", "#e9c46a", "#2a9d8f", "#3e7bfa"];
+    const bits = Array.from({ length: 26 }, (_, i) =>
+      `<i style="left:${(hash01(99, i) * 96).toFixed(1)}%;background:${colors[i % colors.length]};
+        animation-delay:${(hash01(7, i) * 0.5).toFixed(2)}s"></i>`).join("");
+    return `<div class="hg-confetti" aria-hidden="true">${bits}</div>`;
+  }
+  const DIE_PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function dieHTML(value, cls = "") {
+    const pips = DIE_PIPS[value] || [];
+    const cells = Array.from({ length: 9 }, (_, i) =>
+      `<i class="${pips.includes(i) ? `on${value === 1 ? " red" : ""}` : ""}"></i>`).join("");
+    return `<span class="hg-die ${cls}" role="img" aria-label="Die showing ${value || "nothing yet"}">${cells}</span>`;
   }
   function createFormHTML(note = "") {
+    if (isTableKind(kindSel)) {
+      const offline = myId() == null;
+      const peers = peersList();
+      return `${note ? `<p class="hg-sub">${note}</p>` : ""}
+        ${kindSeg()}
+        <div class="hg-actions">
+          <button class="hg-btn primary" data-act="create-table" ${offline ? "disabled" : ""}>
+            ${kindSel === "ludo" ? "🎲 Open a Ludo table (2-4 players)" : "♟️ Open a Backgammon table"}</button>
+        </div>
+        <p class="hg-sub">${offline
+          ? "You need to be connected to the office for table games; try solo vs bots meanwhile 🤖"
+          : kindSel === "ludo"
+            ? `Teammates join your table from the 🎲 dock button; you start when 2-4 are seated${peers.length ? "" : " (nobody else is online — bots can fill the seats)"}.`
+            : `One teammate joins your table from the 🎲 dock button, then you start.${peers.length ? "" : " Nobody else is online — you can add a bot instead."}`}</p>
+        ${howtoHTML(kindSel)}`;
+    }
     const peers = peersList();
     if (inviteToSel && !peers.some((p) => String(p.id) === String(inviteToSel))) inviteToSel = "";
     const opts = [`<option value="">🌐 Open invite (anyone can join)</option>`]
@@ -581,7 +716,8 @@ export function init(ctx = {}) {
         ? "You need to be connected to the office for two-player games; try the bot meanwhile 🤖"
         : peers.length
           ? "Send the invite; your teammate accepts it from the 🎲 dock button or the game table."
-          : "Nobody else is online right now; leave an open invite or warm up against the bot 🤖"}</p>`;
+          : "Nobody else is online right now; leave an open invite or warm up against the bot 🤖"}</p>
+      ${howtoHTML(kindSel)}`;
   }
   function onlineHTML() {
     const me = myId(), mark = myMark();
@@ -659,12 +795,25 @@ export function init(ctx = {}) {
           <button class="hg-btn warn" data-act="end-game">End game</button>`;
       }
     }
-    return `<p class="hg-status">${status}</p>${scores}
+    return `${G.phase === "done" && mark && G.winner === mark ? confettiHTML() : ""}
+      <p class="hg-status" aria-live="polite">${status}</p>${scores}
       ${boardHTML(G.kind, G.board, { winLine: G.winLine, lastMove: G.lastMove, interactive })}
       ${actions ? `<div class="hg-actions">${actions}</div>` : ""}
       ${!mark ? `<p class="hg-sub">A two-player game is in progress; you can send an invite once it ends.</p>` : ""}`;
   }
   function botHTML() {
+    if (isTableKind(kindSel)) {
+      const botSeg = kindSel === "ludo" ? `<div class="hg-row"><span class="hg-label">Bot opponents:</span>
+        <div class="hg-seg" style="flex:1;margin:0">
+          ${[1, 2, 3].map((n) => `<button data-act="ludo-bots" data-n="${n}"
+            class="${ludoBotCount === n ? "on" : ""}">${n} bot${n > 1 ? "s" : ""}</button>`).join("")}
+        </div></div>` : "";
+      return `${kindSeg()}${botSeg}
+        <div class="hg-actions"><button class="hg-btn primary" data-act="table-solo-start">
+          ${kindSel === "ludo" ? "🎲 Play Ludo vs bots" : "♟️ Play Backgammon vs the bot"}</button></div>
+        <p class="hg-sub">Solo friendly, no connection needed. Scores carry across rounds.</p>
+        ${howtoHTML(kindSel)}`;
+    }
     const levelSeg = `<div class="hg-row"><span class="hg-label">Bot level:</span>
       <div class="hg-seg" style="flex:1;margin:0">
         ${["Easy 🌱", "Medium ⚖️", "Hard 🔥"].map((n, i) =>
@@ -682,7 +831,8 @@ export function init(ctx = {}) {
     else if (B.winner === B.botMark) status = "🤖 The bot wins; one more round?";
     else if (B.thinking) status = "🤖 The bot is thinking…";
     else status = myTurn ? "🫵 Your turn" : "⏳ Bot's turn";
-    return `<p class="hg-status">${status}</p>
+    return `${B.winner === B.myMark ? confettiHTML() : ""}
+      <p class="hg-status" aria-live="polite">${status}</p>
       <div class="hg-scores">
         ${chipHTML(myName(), B.scores.me, B.myMark === 1 ? "#ef6461" : "#e9c46a", myTurn, B.kind === "ttt" ? (B.myMark === 1 ? "✕" : "○") : (B.myMark === 1 ? "red" : "yellow"))}
         ${chipHTML("Bot", B.scores.bot, B.botMark === 1 ? "#ef6461" : "#e9c46a", !B.winner && B.turn === B.botMark, B.kind === "ttt" ? (B.botMark === 1 ? "✕" : "○") : (B.botMark === 1 ? "red" : "yellow"))}
@@ -785,6 +935,525 @@ export function init(ctx = {}) {
     maybeBotMove();
   }
 
+  // ---- Ludo / Backgammon tables ----
+  // One table at a time on the "game" sync channel, same whole-snapshot
+  // pattern as tic-tac-toe: {kind, phase: invite(lobby)|playing|done|idle,
+  // players:[{id,name,bot,seat,left}], state, scores:[], round, hostId}.
+  // Solo-vs-bots tables (T) use the identical shape locally. The host's
+  // client drives bot turns online; everyone else just renders snapshots.
+  const TABLE_MAX = { ludo: 4, bg: 2 };
+  const BOT_NAMES = ["Bot Ruby", "Bot Sage", "Bot Amber", "Bot Sky"];
+  const cloneJSON = (v) => JSON.parse(JSON.stringify(v));
+  const tableExpired = (tbl) => tbl && tbl.phase === "invite" &&
+    Date.now() - (tbl.ts || 0) > 10 * 60 * 1000;
+  const isOnlineTable = (tbl) => !!tbl && tbl !== T && !!G && tbl.gameId === G.gameId;
+  const canDriveTable = (tbl) => tbl === T || String(tbl.hostId) === String(myId());
+
+  function commitTable(tbl, patch = {}) {
+    // Score a finished game exactly once.
+    const st = tbl.state;
+    if (tbl.phase === "playing" && st && st.phase === "done" && st.winner >= 0 && !tbl.scored) {
+      tbl.phase = "done";
+      tbl.scored = true;
+      const points = tbl.kind === "bg"
+        ? { win: 1, gammon: 2, backgammon: 3, forfeit: 1 }[st.result] || 1 : 1;
+      tbl.scores = [...(tbl.scores || [])];
+      tbl.scores[st.winner] = (tbl.scores[st.winner] || 0) + points;
+      patch = { ...patch, phase: "done", scored: true, scores: tbl.scores };
+      const mine = myTableIndex(tbl) === st.winner;
+      sfx(mine ? "win" : "lose");
+      if (isOnlineTable(tbl)) {
+        toast(mine ? `🎉 You win at ${KIND_NAME[tbl.kind]}!`
+          : `🏆 ${tableNames(tbl)[st.winner]} wins at ${KIND_NAME[tbl.kind]}`);
+      }
+    }
+    if (isOnlineTable(tbl)) {
+      pushGame({ state: tbl.state, players: tbl.players, ...patch });
+    } else {
+      T = { ...tbl, ...patch, seq: (tbl.seq || 0) + 1, ts: Date.now() };
+      if (isOpen() && tab === "games") renderGames();
+    }
+    scheduleTableBots();
+  }
+  function snapshotPrev(tbl) {
+    prevTableState = tbl.state ? cloneJSON(tbl.state) : null;
+    prevTableKind = tbl.kind;
+  }
+
+  function createTable() {
+    if (myId() == null) { toast("You need to be connected for table games; try solo vs bots 🤖"); return; }
+    G = {
+      v: 1, gameId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      kind: kindSel, phase: "invite",
+      hostId: myId(), hostName: myName(), guestId: null, guestName: "",
+      inviteTo: null, inviteToName: "",
+      players: [{ id: myId(), name: myName(), bot: false, seat: 0, left: false }],
+      state: null, scores: [0], round: 1, scored: false,
+      turn: 1, starter: 1, board: [], winner: 0, winLine: [], lastMove: -1,
+      rematchReq: null, msg: "", seq: 1, ts: Date.now(),
+    };
+    opponentLeft = false;
+    sendSync("game", G);
+    sfx("ding");
+    toast(kindSel === "ludo"
+      ? "🎲 Ludo table open — teammates can join from the 🎲 dock button"
+      : "♟️ Backgammon table open — a teammate can join from the 🎲 dock button");
+    if (isOpen() && tab === "games") renderGames();
+    updateBadge();
+  }
+  function joinTable() {
+    const tbl = tableOf();
+    if (!tbl || tbl.phase !== "invite" || tableExpired(tbl) || myId() == null) return;
+    if (tbl.players.length >= TABLE_MAX[tbl.kind]) { toast("That table is full"); return; }
+    if (myTableIndex(tbl) >= 0) return;
+    tbl.players = [...tbl.players,
+      { id: myId(), name: myName(), bot: false, seat: tbl.players.length, left: false }];
+    tbl.scores = [...(tbl.scores || []), 0];
+    sfx("ding");
+    commitTable(tbl, { players: tbl.players, scores: tbl.scores });
+    toast(`🪑 You took a seat at the ${KIND_NAME[tbl.kind]} table`);
+  }
+  function addTableBot() {
+    const tbl = tableOf();
+    if (!tbl || tbl.phase !== "invite" || !canDriveTable(tbl)) return;
+    if (tbl.players.length >= TABLE_MAX[tbl.kind]) return;
+    const botIdx = tbl.players.filter((p) => p.bot).length;
+    tbl.players = [...tbl.players, { id: `bot-${tbl.gameId || "solo"}-${botIdx}`,
+      name: BOT_NAMES[botIdx % BOT_NAMES.length], bot: true,
+      seat: tbl.players.length, left: false }];
+    tbl.scores = [...(tbl.scores || []), 0];
+    commitTable(tbl, { players: tbl.players, scores: tbl.scores });
+  }
+  function leaveSeat() {
+    const tbl = tableOf();
+    const me = myTableIndex(tbl);
+    if (!tbl || me < 0 || tbl.phase !== "invite") return;
+    if (String(tbl.hostId) === String(myId())) { endTable(); return; }
+    tbl.players = tbl.players.filter((_, i) => i !== me);
+    tbl.scores = (tbl.scores || []).filter((_, i) => i !== me);
+    commitTable(tbl, { players: tbl.players, scores: tbl.scores });
+  }
+  function startTable(force = false) {
+    const tbl = tableOf();
+    if (!tbl || tbl.phase !== "invite" || (!force && !canDriveTable(tbl))) return;
+    if (tbl.players.length < 2) { toast("You need at least 2 players to start"); return; }
+    if (tbl.kind === "ludo") {
+      const seats = ludoSeatsFor(tbl.players.length);
+      tbl.players = tbl.players.map((p, i) => ({ ...p, seat: seats[i], left: false }));
+      tbl.state = createLudo(tbl.players.length);
+    } else {
+      tbl.players = tbl.players.map((p, i) => ({ ...p, seat: i, left: false }));
+      tbl.state = createBackgammon(0);
+    }
+    tbl.phase = "playing";
+    tbl.scored = false;
+    bgSelected = null; bgUndoStack = [];
+    prevTableState = null;
+    sfx("ding");
+    commitTable(tbl, { phase: "playing", players: tbl.players, state: tbl.state, scored: false });
+    toast(`🎮 ${KIND_NAME[tbl.kind]} started — ${tableNames(tbl)[tbl.state.turn]} rolls first`);
+  }
+  function soloStartTable() {
+    const players = [{ id: "me", name: myName(), bot: false, seat: 0, left: false }];
+    const bots = kindSel === "ludo" ? ludoBotCount : 1;
+    for (let i = 0; i < bots; i++) {
+      players.push({ id: `bot-${i}`, name: BOT_NAMES[i % BOT_NAMES.length],
+        bot: true, seat: i + 1, left: false });
+    }
+    T = { v: 1, gameId: `solo-${Date.now().toString(36)}`, kind: kindSel,
+      phase: "invite", hostId: "me", players, state: null,
+      scores: players.map(() => 0), round: 1, scored: false, seq: 1, ts: Date.now() };
+    startTable();
+  }
+  function endTable(msg) {
+    const tbl = tableOf();
+    if (!tbl) return;
+    tableToken++;
+    if (mode === "bot") { T = null; renderGames(); return; }
+    pushGame({ phase: "idle", state: null, players: [], rematchReq: null,
+      msg: msg || `The ${KIND_NAME[tbl.kind]} table has closed.` });
+  }
+  function rematchTable() {
+    const tbl = tableOf();
+    if (!tbl || tbl.phase !== "done" || myTableIndex(tbl) < 0) return;
+    let players = tbl.players.filter((p) => !p.left);
+    const scores = (tbl.scores || []).filter((_, i) => !tbl.players[i].left);
+    // Refill empty seats with bots so a rematch is always possible.
+    while (players.length < 2) {
+      const botIdx = players.filter((p) => p.bot).length;
+      players.push({ id: `bot-${tbl.gameId}-${botIdx}-${tbl.round}`,
+        name: BOT_NAMES[botIdx % BOT_NAMES.length], bot: true, seat: players.length, left: false });
+      scores.push(0);
+    }
+    tbl.players = players;
+    tbl.scores = scores;
+    tbl.round = (tbl.round || 1) + 1;
+    if (mode === "online" && !players.some((p) => String(p.id) === String(tbl.hostId))) {
+      tbl.hostId = myId(); tbl.hostName = myName();
+    }
+    tbl.phase = "invite";
+    startTable(true); // any seated player may start the rematch
+    // Rotate who rolls first each round.
+    const first = (tbl.round - 1) % tbl.players.length;
+    if (first !== 0 && tbl.state) {
+      tbl.state.turn = tbl.kind === "bg" ? first % 2 : first;
+      commitTable(tbl, { state: tbl.state, round: tbl.round, hostId: tbl.hostId });
+    } else {
+      commitTable(tbl, { round: tbl.round, hostId: tbl.hostId });
+    }
+  }
+  function leaveTable() {
+    const tbl = tableOf();
+    const me = myTableIndex(tbl);
+    if (!tbl || me < 0) return;
+    if (tbl.phase === "invite") { leaveSeat(); return; }
+    if (tbl.phase !== "playing") return;
+    snapshotPrev(tbl);
+    tbl.players = tbl.players.map((p, i) => i === me ? { ...p, left: true } : p);
+    if (tbl.kind === "ludo") applyLudoLeave(tbl.state, me);
+    else applyBgLeave(tbl.state, me);
+    commitTable(tbl, { players: tbl.players });
+    toast("👋 You left the table; you can keep watching");
+  }
+  function skipTableTurn() {
+    const tbl = tableOf();
+    if (!tbl || tbl.phase !== "playing" || !canDriveTable(tbl)) return;
+    const st = tbl.state;
+    if (tbl.players[st.turn]?.bot) return;
+    snapshotPrev(tbl);
+    if (tbl.kind === "ludo") {
+      st.phase = "roll"; st.dice = 0; st.sixStreak = 0; st.lastEvent = "skipped";
+      for (let k = 1; k <= st.players.length; k++) {
+        const i = (st.turn + k) % st.players.length;
+        if (!st.players[i].left) { st.turn = i; break; }
+      }
+    } else {
+      st.phase = "roll"; st.diceLeft = []; st.lastEvent = "skipped";
+      st.turn = 1 - st.turn;
+    }
+    bgSelected = null; bgUndoStack = [];
+    commitTable(tbl, {});
+  }
+
+  const rollDie = () => 1 + ((Math.random() * 6) | 0);
+  function rollTable() {
+    const tbl = tableOf();
+    if (!tbl || tbl.phase !== "playing") return;
+    const st = tbl.state;
+    if (st.phase !== "roll" || myTableIndex(tbl) !== st.turn) return;
+    snapshotPrev(tbl);
+    bgSelected = null; bgUndoStack = [];
+    if (tbl.kind === "ludo") applyLudoRoll(st, rollDie());
+    else applyBgRoll(st, rollDie(), rollDie());
+    sfx("dice");
+    if (st.lastEvent === "no-move" || st.lastEvent === "three-sixes") sfx("lose");
+    commitTable(tbl, {});
+  }
+  function ludoMoveTable(tokenIdx) {
+    const tbl = tableOf();
+    if (!tbl || tbl.kind !== "ludo" || tbl.phase !== "playing") return;
+    if (myTableIndex(tbl) !== tbl.state.turn) return;
+    snapshotPrev(tbl);
+    const res = applyLudoMove(tbl.state, tokenIdx);
+    if (!res.ok) return;
+    sfx(res.captured?.length ? "capture" : res.to === 56 ? "win"
+      : res.from === -1 ? "enter" : "move");
+    commitTable(tbl, {});
+  }
+  function bgMoveTable(move) {
+    const tbl = tableOf();
+    if (!tbl || tbl.kind !== "bg" || tbl.phase !== "playing") return;
+    if (myTableIndex(tbl) !== tbl.state.turn) return;
+    snapshotPrev(tbl);
+    bgUndoStack.push(cloneJSON(tbl.state));
+    const res = applyBgMove(tbl.state, move);
+    if (!res.ok) { bgUndoStack.pop(); return; }
+    bgSelected = null;
+    sfx(res.hit ? "capture" : move.to === 24 ? "enter" : "move");
+    if (tbl.state.phase === "roll" || tbl.state.phase === "done") bgUndoStack = [];
+    commitTable(tbl, {});
+  }
+  function bgSelectPoint(point) {
+    const tbl = tableOf();
+    if (!tbl || tbl.kind !== "bg" || tbl.phase !== "playing") return;
+    const st = tbl.state;
+    if (st.phase !== "move" || myTableIndex(tbl) !== st.turn) return;
+    const legal = bgLegalMoves(st);
+    // Tapping a destination completes the move; tapping a source selects it.
+    if (bgSelected != null) {
+      const dest = legal.filter((m) => m.from === bgSelected && m.to === point);
+      if (dest.length) { bgMoveTable(dest[0]); return; }
+    }
+    if (legal.some((m) => m.from === point)) {
+      bgSelected = bgSelected === point ? null : point;
+      // One legal destination: play it straight away.
+      const dests = legal.filter((m) => m.from === point);
+      if (bgSelected != null && new Set(dests.map((m) => m.to)).size === 1) {
+        bgMoveTable(dests[0]); return;
+      }
+      renderGames();
+    }
+  }
+  function undoBgMove() {
+    const tbl = tableOf();
+    if (!tbl || tbl.kind !== "bg" || !bgUndoStack.length) return;
+    if (myTableIndex(tbl) !== tbl.state.turn) return;
+    snapshotPrev(tbl);
+    tbl.state = bgUndoStack.pop();
+    bgSelected = null;
+    sfx("move2");
+    commitTable(tbl, { state: tbl.state });
+  }
+
+  // Bot driver: one visible step at a time so spectators can follow.
+  function scheduleTableBots() {
+    clearTimeout(tableTimer);
+    const candidates = [G && isTableKind(G.kind) ? G : null, T].filter(Boolean);
+    const tbl = candidates.find((c) => c.phase === "playing" && c.state &&
+      c.state.phase !== "done" && canDriveTable(c) && c.players[c.state.turn]?.bot);
+    if (!tbl) return;
+    const current = tbl.players[tbl.state.turn];
+    if (!current || !current.bot) return;
+    const token = ++tableToken;
+    const gameId = tbl.gameId;
+    tableTimer = setTimeout(() => {
+      if (token !== tableToken) return;
+      const live = tbl === T ? T : G;
+      if (!live || live.gameId !== gameId || live.phase !== "playing") return;
+      const st = live.state;
+      if (!live.players[st.turn]?.bot) return;
+      snapshotPrev(live);
+      if (live.kind === "ludo") {
+        if (st.phase === "roll") { applyLudoRoll(st, rollDie()); sfx("dice"); }
+        else {
+          const pick = chooseLudoBotMove(st, st.turn, st.dice);
+          const res = applyLudoMove(st, pick);
+          if (res.ok) sfx(res.captured?.length ? "capture" : "move2");
+        }
+      } else {
+        if (st.phase === "roll") { applyBgRoll(st, rollDie(), rollDie()); sfx("dice"); }
+        else {
+          const seq = chooseBgBotSequence(st);
+          if (seq.length) {
+            const res = applyBgMove(st, seq[0]);
+            if (res.ok) sfx(res.hit ? "capture" : "move2");
+          }
+        }
+      }
+      commitTable(live, {});
+    }, reducedMotion() ? 300 : 780);
+  }
+
+  function tableEventText(tbl) {
+    const st = tbl.state;
+    if (!st || !st.lastEvent) return "";
+    const names = tableNames(tbl);
+    const lm = st.lastMove;
+    if (tbl.kind === "ludo") {
+      switch (st.lastEvent) {
+        case "capture": return `⚔️ ${names[lm.player]} captured ${lm.captured.map((c) => names[c.player]).join(", ")} — extra roll!`;
+        case "extra-turn": return `✨ ${names[lm.player]} rolls again`;
+        case "three-sixes": return `🚫 Three 6s in a row — ${names[(st.turn + st.players.length - 1) % st.players.length]} forfeits the turn`;
+        case "no-move": return `😬 No legal move — turn passes`;
+        case "no-move-six": return `😬 No legal move, but a 6 earns another roll`;
+        case "left": return `👋 A player left the table`;
+        case "skipped": return `⏭️ Turn skipped by the host`;
+        case "win": return `🏆 ${names[st.winner]} brought all four tokens home!`;
+        case "win-forfeit": return `🏆 ${names[st.winner]} wins — everyone else left`;
+        default: return "";
+      }
+    }
+    switch (st.lastEvent) {
+      case "hit": return `⚔️ ${names[lm.player]} hit a blot — it's on the bar!`;
+      case "doubles": return `🎲 Doubles! ${names[st.turn]} gets four moves`;
+      case "no-move": return `😬 No legal move — turn passes`;
+      case "skipped": return `⏭️ Turn skipped by the host`;
+      case "gammon": return `🏆 Gammon! ${names[st.winner]} wins 2 points`;
+      case "backgammon": return `🏆 Backgammon! ${names[st.winner]} wins 3 points`;
+      case "win": return `🏆 ${names[st.winner]} bore off all 15 checkers!`;
+      case "forfeit": return `🏆 ${names[st.winner]} wins by forfeit`;
+      default: return "";
+    }
+  }
+
+  function tablePlayersHTML(tbl) {
+    const st = tbl.state;
+    const me = myTableIndex(tbl);
+    return `<div class="hg-players">${tbl.players.map((p, i) => {
+      const isTurn = tbl.phase === "playing" && st && st.turn === i;
+      let dot, small;
+      if (tbl.kind === "ludo") {
+        const seat = LUDO_SEATS[p.seat ?? i] || LUDO_SEATS[0];
+        dot = seat.color;
+        const sp = st?.players[i];
+        small = sp ? `🏠 ${ludoFinished(sp)}/4 home · ⚔️ ${sp.captures} · ★ ${tbl.scores?.[i] || 0}` : `★ ${tbl.scores?.[i] || 0}`;
+        const pct = sp ? Math.round((ludoProgressScore(sp) / 224) * 100) : 0;
+        return `<span class="hg-player${isTurn ? " turn" : ""}${p.left ? " left" : ""}">
+          <span class="hg-dot" style="background:${dot}"></span>${esc(p.name)}${i === me ? " (you)" : ""}${p.left ? " 👋" : ""}
+          <small>${small}</small>
+          <span class="hg-progress"><i style="width:${pct}%;background:${dot}"></i></span></span>`;
+      }
+      dot = BG_PLAYERS[i].color;
+      small = st ? `🏁 ${st.off[i]}/15 off · bar ${st.bar[i]} · ${bgPipCount(st, i)} pips · ★ ${tbl.scores?.[i] || 0}`
+        : `★ ${tbl.scores?.[i] || 0}`;
+      return `<span class="hg-player${isTurn ? " turn" : ""}${p.left ? " left" : ""}">
+        <span class="hg-dot" style="background:${dot}"></span>${esc(p.name)}${i === me ? " (you)" : ""}${p.left ? " 👋" : ""}
+        <small>${small}</small></span>`;
+    }).join("")}</div>`;
+  }
+
+  function tableLobbyHTML(tbl) {
+    const me = myTableIndex(tbl);
+    const max = TABLE_MAX[tbl.kind];
+    const seatsPreview = tbl.kind === "ludo" ? ludoSeatsFor(Math.max(2, tbl.players.length)) : [0, 1];
+    const expired = tableExpired(tbl);
+    const rows = Array.from({ length: max }, (_, i) => {
+      const p = tbl.players[i];
+      const color = tbl.kind === "ludo"
+        ? LUDO_SEATS[seatsPreview[i] ?? i].color : BG_PLAYERS[i].color;
+      if (!p) return `<div class="hg-lobby-seat empty"><span class="hg-dot" style="background:${color}"></span>
+        Empty seat<span class="hg-seat-tag">waiting…</span></div>`;
+      return `<div class="hg-lobby-seat"><span class="hg-dot" style="background:${color}"></span>
+        ${esc(p.name)}${i === me ? " (you)" : ""}
+        <span class="hg-seat-tag">${String(p.id) === String(tbl.hostId) ? "host" : p.bot ? "bot" : "player"}</span></div>`;
+    }).join("");
+    let actions = "";
+    if (expired) {
+      actions = `<p class="hg-turn-banner">⏰ This table invite expired</p>
+        <div class="hg-actions">
+          ${me >= 0 ? `<button class="hg-btn warn" data-act="table-end">Close table</button>` : ""}
+          <button class="hg-btn primary" data-act="create-table">Open a new ${KIND_NAME[tbl.kind]} table</button>
+        </div>`;
+    } else if (canDriveTable(tbl) && mode === "online") {
+      const ready = tbl.players.length >= 2;
+      actions = `<div class="hg-actions">
+          <button class="hg-btn primary" data-act="table-start" ${ready ? "" : "disabled"}>
+            ▶ Start ${KIND_NAME[tbl.kind]} (${tbl.players.length}/${max} seated)</button>
+          ${tbl.players.length < max ? `<button class="hg-btn" data-act="table-add-bot">🤖 Add a bot</button>` : ""}
+          <button class="hg-btn warn" data-act="table-end">Close table</button>
+        </div>
+        <p class="hg-sub">${ready ? "Everyone seated? Start when ready — latecomers can spectate."
+          : "Waiting for teammates to join from the 🎲 dock button, or add bots to fill seats."}</p>`;
+    } else if (me >= 0) {
+      actions = `<p class="hg-sub">You're seated. ${esc(tbl.hostName || "The host")} starts the game.</p>
+        <div class="hg-actions"><button class="hg-btn" data-act="table-leave-seat">Leave seat</button></div>`;
+    } else if (tbl.players.length < max) {
+      actions = `<div class="hg-actions">
+          <button class="hg-btn primary" data-act="table-join">🪑 Take a seat</button></div>
+        <p class="hg-sub">${esc(tbl.hostName || "A teammate")} opened this table; join before it starts.</p>`;
+    } else {
+      actions = `<p class="hg-sub">This table is full; you can spectate once it starts.</p>`;
+    }
+    return `<p class="hg-turn-banner">${tbl.kind === "ludo" ? "🎲" : "♟️"} ${KIND_NAME[tbl.kind]} table · round ${tbl.round || 1}</p>
+      <div class="hg-lobby-list">${rows}</div>${actions}${howtoHTML(tbl.kind)}`;
+  }
+
+  function tableHTML(tbl) {
+    if (tbl.phase === "invite") return tableLobbyHTML(tbl);
+    const st = tbl.state;
+    const names = tableNames(tbl);
+    const me = myTableIndex(tbl);
+    const myTurn = tbl.phase === "playing" && me === st.turn;
+    const animKey = `${tbl.gameId}:${tbl.seq || 0}:${tbl.phase}`;
+    const animate = animKey !== lastAnimKey;
+    const prev = animate && prevTableKind === tbl.kind ? prevTableState : null;
+    lastAnimKey = animKey;
+
+    let banner = "";
+    if (tbl.phase === "done") {
+      banner = me === st.winner ? "🎉 You win! Well played"
+        : `🏆 ${esc(names[st.winner])} wins${tbl.kind === "bg" && st.result === "gammon" ? " a gammon" : tbl.kind === "bg" && st.result === "backgammon" ? " a backgammon" : ""}`;
+    } else if (myTurn) {
+      banner = st.phase === "roll" ? "🫵 Your turn — roll the dice" : "🫵 Your move";
+    } else if (tbl.players[st.turn]?.bot) {
+      banner = `🤖 ${esc(names[st.turn])} is playing…`;
+    } else if (me >= 0) {
+      banner = `⏳ ${esc(names[st.turn])}'s turn`;
+    } else {
+      banner = `👀 Spectating — ${esc(names[st.turn])} to move`;
+    }
+    const event = tableEventText(tbl);
+
+    let board = "", controls = "";
+    if (tbl.kind === "ludo") {
+      const legal = myTurn && st.phase === "move"
+        ? new Set(ludoLegalMoves(st, st.turn, st.dice)) : new Set();
+      board = renderLudoBoard(st, { legal, myTurn, prev });
+      const diceRow = `<div class="hg-dice-row">${dieHTML(st.dice, animate && st.dice ? "tumble" : "")}
+        ${myTurn && st.phase === "roll"
+          ? `<button class="hg-btn primary hg-roll-btn" data-act="table-roll">🎲 Roll</button>` : ""}</div>`;
+      const moveList = myTurn && st.phase === "move"
+        ? `<div class="hg-move-list">${[...legal].map((ti) =>
+            `<button class="hg-move-btn" data-act="ludo-move" data-token="${ti}">
+              ${esc(describeLudoMove(st, st.turn, ti, st.dice, names))}</button>`).join("")}</div>`
+        : "";
+      controls = diceRow + moveList;
+    } else {
+      const legal = myTurn && st.phase === "move" ? bgLegalMoves(st) : [];
+      board = renderBgBoard(st, { flip: me === 1, legal, selected: bgSelected, myTurn, prev });
+      let diceRow = "";
+      if (st.dice[0]) {
+        const total = st.dice[0] === st.dice[1] ? 4 : 2;
+        const left = [...st.diceLeft];
+        const faces = Array.from({ length: total }, () => st.dice[0] === st.dice[1] ? st.dice[0] : null);
+        if (total === 2) { faces[0] = st.dice[0]; faces[1] = st.dice[1]; }
+        diceRow = `<div class="hg-dice-row"><span class="hg-dice">${faces.map((f) => {
+          const idx = left.indexOf(f);
+          const spent = idx < 0;
+          if (!spent) left.splice(idx, 1);
+          return dieHTML(f, `${animate ? "tumble" : ""}${spent ? " spent" : ""}`);
+        }).join("")}</span>
+        ${myTurn && st.phase === "roll"
+          ? `<button class="hg-btn primary hg-roll-btn" data-act="table-roll">🎲 Roll dice</button>` : ""}</div>`;
+      } else if (myTurn && st.phase === "roll") {
+        diceRow = `<div class="hg-dice-row">
+          <button class="hg-btn primary hg-roll-btn" data-act="table-roll">🎲 Roll dice</button></div>`;
+      }
+      const moveList = myTurn && st.phase === "move"
+        ? `<div class="hg-move-list">${legal
+            .filter((m) => bgSelected == null || m.from === bgSelected)
+            .map((m) => `<button class="hg-move-btn" data-act="bg-move"
+              data-from="${m.from}" data-to="${m.to}" data-die="${m.die}">
+              ${esc(describeBgMove(st, m))}</button>`).join("")}</div>`
+        : "";
+      controls = diceRow + moveList;
+    }
+
+    let actions = "";
+    if (tbl.phase === "done") {
+      actions = `<div class="hg-actions">
+        ${me >= 0 ? `<button class="hg-btn primary" data-act="table-rematch">🔁 Play again (round ${(tbl.round || 1) + 1})</button>` : ""}
+        ${mode === "bot"
+          ? `<button class="hg-btn" data-act="table-solo-clear">Change opponents</button>`
+          : me >= 0 ? `<button class="hg-btn" data-act="table-end">Close table</button>` : ""}
+      </div>
+      ${tbl.kind === "ludo" && st.places?.length
+        ? `<p class="hg-sub">Final places: ${st.places.map((pi, i) => `${i + 1}. ${esc(names[pi])}`).join(" · ")}</p>` : ""}`;
+    } else {
+      const bits = [];
+      if (tbl.kind === "bg" && myTurn && bgUndoStack.length) {
+        bits.push(`<button class="hg-btn" data-act="bg-undo">↩ Undo move</button>`);
+      }
+      if (mode === "online" && canDriveTable(tbl) && !tbl.players[st.turn]?.bot &&
+          st.turn !== me) {
+        bits.push(`<button class="hg-btn" data-act="table-skip">⏭️ Skip ${esc(names[st.turn])}'s turn</button>`);
+      }
+      if (me >= 0 && !tbl.players[me].left) {
+        bits.push(`<button class="hg-btn warn" data-act="table-leave">Leave table</button>`);
+      }
+      if (mode === "bot") bits.push(`<button class="hg-btn" data-act="table-solo-clear">Quit game</button>`);
+      if (bits.length) actions = `<div class="hg-actions">${bits.join("")}</div>`;
+    }
+    return `${tbl.phase === "done" && me === st.winner ? confettiHTML() : ""}
+      <p class="hg-turn-banner" aria-live="polite">${banner}</p>
+      ${event ? `<p class="hg-event">${esc(event)}</p>` : ""}
+      ${tablePlayersHTML(tbl)}${board}${controls}${actions}
+      <p class="hg-sub">${tbl.kind === "ludo"
+        ? "★ safe squares · capture sends rivals back to their yard · exact roll to finish"
+        : "Your home board is bottom-right · hit blots to the bar · bear off all 15 to win"}</p>
+      ${howtoHTML(tbl.kind)}`;
+  }
+
   // ---- Bot actions ----
   function startBot() {
     botToken++;
@@ -847,14 +1516,34 @@ export function init(ctx = {}) {
   // ---- Receiving game sync ----
   function sanitizeGame(d) {
     if (!d || typeof d !== "object" || d.v !== 1) return null;
-    if (!["ttt", "c4"].includes(d.kind)) return null;
+    if (!["ttt", "c4", "ludo", "bg"].includes(d.kind)) return null;
     if (!["invite", "playing", "done", "idle"].includes(d.phase)) return null;
+    const num = (v, dflt = 0) => (Number.isFinite(+v) ? +v : dflt);
+    if (isTableKind(d.kind)) {
+      const players = (Array.isArray(d.players) ? d.players : []).slice(0, 4)
+        .filter((p) => p && p.id != null)
+        .map((p) => ({ id: p.id, name: String(p.name || "Teammate").slice(0, 32),
+          bot: !!p.bot, seat: [0, 1, 2, 3].includes(p.seat) ? p.seat : 0, left: !!p.left }));
+      let state = null;
+      if (d.state != null) {
+        state = d.kind === "ludo" ? sanitizeLudo(d.state) : sanitizeBackgammon(d.state);
+        if (!state && d.phase !== "idle") return null; // impossible board: ignore
+      }
+      return { ...d, players, state, board: [],
+        hostName: String(d.hostName || "Teammate").slice(0, 32),
+        guestName: "", inviteToName: "",
+        msg: String(d.msg || "").slice(0, 120),
+        scores: Array.isArray(d.scores)
+          ? d.scores.slice(0, 4).map((v) => Math.max(0, num(v))) : players.map(() => 0),
+        round: Math.max(1, num(d.round, 1)), scored: !!d.scored,
+        turn: 1, starter: 1, winner: 0, winLine: [], lastMove: -1,
+        seq: num(d.seq), ts: num(d.ts) };
+    }
     const len = d.kind === "ttt" ? 9 : 42;
     const board = Array.from({ length: len }, (_, i) => {
       const v = Array.isArray(d.board) ? d.board[i] : 0;
       return v === 1 || v === 2 ? v : 0;
     });
-    const num = (v, dflt = 0) => (Number.isFinite(+v) ? +v : dflt);
     return { ...d, board,
       hostName: String(d.hostName || "Teammate").slice(0, 32),
       guestName: String(d.guestName || "").slice(0, 32),
@@ -874,16 +1563,49 @@ export function init(ctx = {}) {
     if (G && incoming.gameId !== G.gameId && G.phase === "playing" &&
         incoming.ts < (G.ts || 0)) return; // stale welcome state must not cover a live game
     const prev = G;
+    if (prev && incoming.gameId === prev.gameId && prev.state) {
+      prevTableState = cloneJSON(prev.state);
+      prevTableKind = prev.kind;
+    }
     G = incoming;
     const mark = myMark();
+    if (isTableKind(G.kind)) {
+      const meIdx = G.players.findIndex((p) => String(p.id) === String(myId()));
+      if (G.phase === "invite" && !tableExpired(G) && meIdx < 0 &&
+          G.players.length < TABLE_MAX[G.kind]) {
+        toastOnce(`table-invite:${G.gameId}`,
+          `${G.kind === "ludo" ? "🎲" : "♟️"} ${G.hostName} opened a ${KIND_NAME[G.kind]} table — take a seat from the 🎲 dock button`);
+        sfx("ding");
+      }
+      if (prev && prev.phase === "invite" && G.phase === "invite" &&
+          String(G.hostId) === String(myId()) && G.players.length > (prev.players?.length || 0)) {
+        const joined = G.players[G.players.length - 1];
+        toastOnce(`table-join:${G.gameId}:${G.players.length}`,
+          `🪑 ${joined.name} joined your ${KIND_NAME[G.kind]} table (${G.players.length}/${TABLE_MAX[G.kind]})`);
+        sfx("ding");
+      }
+      if (G.phase === "playing" && meIdx >= 0 && G.state?.turn === meIdx &&
+          prev?.state?.turn !== meIdx && (!isOpen() || tab !== "games")) {
+        toastOnce(`table-turn:${G.gameId}:${G.seq}`,
+          `🫵 Your turn at the ${KIND_NAME[G.kind]} table`);
+        sfx("ding");
+      }
+      if (prev && prev.phase === "playing" && G.phase === "done" && meIdx >= 0 &&
+          (!isOpen() || tab !== "games")) {
+        toast(G.state?.winner === meIdx ? `🎉 You win at ${KIND_NAME[G.kind]}!`
+          : `🏆 ${G.players[G.state?.winner]?.name || "Someone"} wins at ${KIND_NAME[G.kind]}`);
+      }
+      scheduleTableBots();
+      if (G.kind === "bg" && G.state?.turn !== meIdx) { bgSelected = null; bgUndoStack = []; }
+    }
     if (mark) opponentLeft = false;
-    if (G.phase === "invite" && !inviteExpired() && String(G.hostId) !== String(myId()) &&
+    if (!isTableKind(G.kind) && G.phase === "invite" && !inviteExpired() && String(G.hostId) !== String(myId()) &&
         (G.inviteTo == null || String(G.inviteTo) === String(myId()))) {
       toastOnce(`invite:${G.gameId}`,
         `🎮 ${G.hostName} invited you to ${KIND_NAME[G.kind]}; accept it from the 🎲 dock button`);
       sfx("ding");
     }
-    if (prev && prev.phase === "invite" && G.phase === "playing" &&
+    if (!isTableKind(G.kind) && prev && prev.phase === "invite" && G.phase === "playing" &&
         String(G.hostId) === String(myId())) {
       toastOnce(`accept:${G.gameId}`, `✅ ${G.guestName} accepted your invite; game on!`);
       sfx("ding");
@@ -963,6 +1685,13 @@ export function init(ctx = {}) {
     else if (name === "win") seq([72, 76, 79, 84], 0.12, "triangle", 0.11);
     else if (name === "lose") seq([67, 64, 60], 0.14, "triangle", 0.09);
     else if (name === "draw") seq([69, 69], 0.16, "sine", 0.08);
+    else if (name === "dice") {
+      noiseBurst(t, 0.07, 0.1, "bandpass", 2400);
+      noiseBurst(t + 0.09, 0.07, 0.09, "bandpass", 1900);
+      noiseBurst(t + 0.19, 0.1, 0.11, "bandpass", 2600);
+    }
+    else if (name === "capture") seq([76, 69, 57], 0.09, "square", 0.055);
+    else if (name === "enter") seq([64, 72, 79], 0.08, "triangle", 0.09);
     else if (name === "splash") {
       noiseBurst(t, 0.55, 0.12, "lowpass", 1100);
       seq([88, 93], 0.13, "sine", 0.06);
@@ -1048,6 +1777,7 @@ export function init(ctx = {}) {
     stopRain();
   }
   function tryStartMusicAudio() {
+    if (M.kind === "track") { stopScheduler(); applyTrackPlayback(); return; }
     if (!M.playing || !musicLocal.listen) { stopScheduler(); return; }
     if (!ensureAudio()) return;
     if (AC.state === "running") {
@@ -1068,11 +1798,291 @@ export function init(ctx = {}) {
       } catch (_) {}
     }
   }
+
+  // ---- Personal music library -------------------------------------------
+  // Your uploads belong to this browser profile: an unguessable token is
+  // generated once and kept in localStorage; the server stores only its
+  // hash. Nobody else can list, delete or mint playback links for your
+  // tracks. Playing one shares a signed, expiring URL with the room.
+  const lib = { tracks: null, loading: false, error: "", uploading: "", progress: 0, busyId: "" };
+  let trackAudio = null;
+  function profileToken() {
+    let token = store.get("nestwork-music-profile", "");
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token || "")) {
+      const bytes = new Uint8Array(32);
+      (window.crypto || {}).getRandomValues?.(bytes);
+      token = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+      store.set("nestwork-music-profile", token);
+    }
+    return token;
+  }
+  async function musicApi(path, opts = {}) {
+    const join = net.getTurnToken?.() || await net.requestTurnToken?.().catch(() => null);
+    const headers = { ...(opts.headers || {}), "X-Profile-Token": profileToken() };
+    if (join) headers.Authorization = `Bearer ${join}`;
+    const res = await fetch(path, { ...opts, headers });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `request failed (${res.status})`);
+    }
+    return data;
+  }
+  async function loadLibrary(force = false) {
+    if (lib.loading || (lib.tracks && !force)) return;
+    lib.loading = true; lib.error = "";
+    try {
+      const data = await musicApi("/api/music/list");
+      const listed = data.tracks || [];
+      const fresh = (lib.tracks || []).filter((x) =>
+        Date.now() - (x.createdAt || 0) < 120000 && !listed.some((y) => y.id === x.id));
+      lib.tracks = [...fresh, ...listed];
+    } catch (err) {
+      lib.error = String(err?.message || err);
+      if (!lib.tracks) lib.tracks = [];
+    } finally {
+      lib.loading = false;
+      if (isOpen() && tab === "music") renderMusic();
+    }
+  }
+  function trackDuration(file) {
+    return new Promise((resolve) => {
+      try {
+        const url = URL.createObjectURL(file);
+        const probe = new Audio();
+        probe.preload = "metadata";
+        probe.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(Math.round(probe.duration) || 0); };
+        probe.onerror = () => { URL.revokeObjectURL(url); resolve(0); };
+        probe.src = url;
+      } catch (_) { resolve(0); }
+    });
+  }
+  async function uploadTrack(file) {
+    if (!file || lib.uploading) return;
+    const AUDIO_RE = /\.(mp3|m4a|ogg|wav|webm)$/i;
+    if (!/^audio\//.test(file.type || "") && !AUDIO_RE.test(file.name || "")) {
+      lib.error = "only audio files are allowed (mp3, m4a, ogg, wav, webm)";
+      renderMusic(); return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      lib.error = "file is larger than 15 MB";
+      renderMusic(); return;
+    }
+    lib.error = ""; lib.uploading = file.name || "track"; lib.progress = 0;
+    renderMusic();
+    try {
+      const duration = await trackDuration(file);
+      const title = (file.name || "Untitled track").replace(/\.[^.]+$/, "").slice(0, 80);
+      const join = net.getTurnToken?.() || await net.requestTurnToken?.().catch(() => null);
+      const type = /^audio\//.test(file.type || "") ? file.type
+        : /\.m4a$/i.test(file.name) ? "audio/mp4"
+        : /\.ogg$/i.test(file.name) ? "audio/ogg"
+        : /\.wav$/i.test(file.name) ? "audio/wav"
+        : /\.webm$/i.test(file.name) ? "audio/webm" : "audio/mpeg";
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `/api/music/upload?title=${encodeURIComponent(title)}&duration=${duration}`);
+        xhr.setRequestHeader("Content-Type", type);
+        xhr.setRequestHeader("X-Profile-Token", profileToken());
+        if (join) xhr.setRequestHeader("Authorization", `Bearer ${join}`);
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            lib.progress = Math.round((e.loaded / e.total) * 100);
+            const bar = overlay.querySelector(".hg-upload-bar i");
+            if (bar) bar.style.width = `${lib.progress}%`;
+            const pct = overlay.querySelector(".hg-upload-pct");
+            if (pct) pct.textContent = `${lib.progress}%`;
+          }
+        };
+        xhr.onload = () => {
+          let data = null;
+          try { data = JSON.parse(xhr.responseText); } catch (_) {}
+          if (xhr.status >= 200 && xhr.status < 300 && data?.ok) resolve(data);
+          else reject(new Error(data?.error || `upload failed (${xhr.status})`));
+        };
+        xhr.onerror = () => reject(new Error("upload failed; check your connection"));
+        xhr.send(file);
+      });
+      lib.uploading = "";
+      // KV list reads are eventually consistent; show the new track at once.
+      if (data.track) {
+        lib.tracks = [data.track, ...(lib.tracks || []).filter((x) => x.id !== data.track.id)];
+        renderMusic();
+      }
+      loadLibrary(true);
+    } catch (err) {
+      lib.uploading = "";
+      lib.error = String(err?.message || err);
+      renderMusic();
+    }
+  }
+  async function deleteTrack(id) {
+    if (lib.busyId) return;
+    lib.busyId = id; lib.error = ""; renderMusic();
+    try {
+      await musicApi(`/api/music/track/${id}`, { method: "DELETE" });
+      lib.tracks = (lib.tracks || []).filter((t) => t.id !== id);
+      if (M.kind === "track" && M.trackId === id && M.playing) stopMusic();
+    } catch (err) {
+      lib.error = String(err?.message || err);
+    } finally {
+      lib.busyId = "";
+      renderMusic();
+    }
+  }
+  async function playTrack(id) {
+    if (lib.busyId) return;
+    lib.busyId = id; lib.error = ""; renderMusic();
+    try {
+      let data = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          data = await musicApi("/api/music/play-token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ trackId: id }),
+          });
+          break;
+        } catch (err) {
+          // A just-uploaded track may need a few seconds to become readable.
+          if (!/not found/.test(String(err?.message || err)) || attempt === 5) throw err;
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      }
+      M = { playing: true, kind: "track", mood: selectedMood,
+        trackId: id, trackTitle: data.title, trackUrl: data.url,
+        trackDuration: data.duration || 0, paused: false, offset: 0,
+        by: myId(), byName: myName(), startedAt: Date.now(),
+        seed: (Math.random() * 1e9) | 0,
+        seq: Math.max(Date.now(), (M.seq || 0) + 1) };
+      sendSync("music", M);
+      musicLocal.listen = true;
+      stopScheduler();
+      applyTrackPlayback();
+    } catch (err) {
+      lib.error = String(err?.message || err);
+    } finally {
+      lib.busyId = "";
+      renderMusic();
+    }
+  }
+  function pauseTrack() {
+    if (M.kind !== "track" || !M.playing || M.paused) return;
+    const offset = Math.max(0, (Date.now() - M.startedAt) / 1000 + (M.offset || 0));
+    M = { ...M, paused: true, offset, by: myId(), byName: myName(),
+      seq: Math.max(Date.now(), (M.seq || 0) + 1) };
+    sendSync("music", M);
+    applyTrackPlayback();
+    renderMusic();
+  }
+  function resumeTrack() {
+    if (M.kind !== "track" || !M.playing || !M.paused) return;
+    M = { ...M, paused: false, startedAt: Date.now(), by: myId(), byName: myName(),
+      seq: Math.max(Date.now(), (M.seq || 0) + 1) };
+    sendSync("music", M);
+    musicLocal.listen = true;
+    applyTrackPlayback();
+    renderMusic();
+  }
+  function trackPosition() {
+    if (M.kind !== "track" || !M.playing) return 0;
+    if (M.paused) return M.offset || 0;
+    return Math.max(0, (Date.now() - M.startedAt) / 1000 + (M.offset || 0));
+  }
+  function applyTrackPlayback() {
+    const active = M.kind === "track" && M.playing && M.trackUrl;
+    if (!active) {
+      if (trackAudio) { try { trackAudio.pause(); } catch (_) {} }
+      return;
+    }
+    if (M.trackDuration && trackPosition() >= M.trackDuration + 2) {
+      // Already over (late joiner / owner left): stay quiet.
+      if (trackAudio) { try { trackAudio.pause(); } catch (_) {} }
+      return;
+    }
+    if (!trackAudio) {
+      trackAudio = new Audio();
+      trackAudio.preload = "auto";
+      trackAudio.addEventListener("ended", () => {
+        if (M.kind === "track" && M.playing && String(M.by) === String(myId())) stopMusic();
+        else if (isOpen() && tab === "music") renderMusic();
+      });
+      trackAudio.addEventListener("error", () => {
+        if (isOpen() && tab === "music") renderMusic();
+      });
+    }
+    trackAudio.volume = musicLocal.listen ? Math.pow(musicLocal.volume, 1.5) * 0.9 : 0;
+    const url = new URL(M.trackUrl, location.href).href;
+    if (trackAudio.src !== url) trackAudio.src = url;
+    const pos = trackPosition();
+    const seek = () => {
+      try {
+        if (Math.abs((trackAudio.currentTime || 0) - pos) > 1.5) trackAudio.currentTime = pos;
+      } catch (_) {}
+    };
+    if (trackAudio.readyState >= 1) seek();
+    else trackAudio.addEventListener("loadedmetadata", seek, { once: true });
+    if (M.paused || !musicLocal.listen) {
+      try { trackAudio.pause(); } catch (_) {}
+      musicLocal.pending = false;
+      return;
+    }
+    const p = trackAudio.play();
+    if (p && p.catch) {
+      p.then(() => { musicLocal.pending = false; })
+        .catch(() => {
+          // Autoplay policy: one local tap starts it (button in the tab).
+          musicLocal.pending = true;
+          if (isOpen() && tab === "music") renderMusic();
+        });
+    }
+  }
+  const fmtSize = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB`
+    : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n || 0} B`;
+  const fmtDur = (s) => s > 0
+    ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "";
+  function libraryHtml() {
+    let body;
+    if (lib.loading && !lib.tracks) body = `<p class="hg-sub">Loading your library...</p>`;
+    else if (!lib.tracks?.length) {
+      body = `<p class="hg-sub">No uploads yet. Add a song and play it for the whole office.
+        Only you can see your library.</p>`;
+    } else {
+      body = `<div class="hg-tracks">${lib.tracks.map((t) => `
+        <div class="hg-track${M.kind === "track" && M.trackId === t.id && M.playing ? " on" : ""}">
+          <span class="hg-track-main"><b>${esc(t.title)}</b>
+            <span>${[fmtDur(t.duration), fmtSize(t.size)].filter(Boolean).join(" - ")}</span></span>
+          <button class="hg-btn hg-track-btn" data-act="music-track-play" data-id="${t.id}"
+            ${lib.busyId ? "disabled" : ""}>${lib.busyId === t.id ? "..." : "▶ Play for everyone"}</button>
+          <button class="hg-btn warn hg-track-btn" data-act="music-track-delete" data-id="${t.id}"
+            ${lib.busyId ? "disabled" : ""} aria-label="Delete ${esc(t.title)}">Delete</button>
+        </div>`).join("")}</div>`;
+    }
+    return `
+      <h3 class="hg-lib-title">🎧 My music library</h3>
+      <p class="hg-sub">Upload audio (mp3, m4a, ogg, wav, webm - up to 15 MB each).
+        Your library is private to this browser profile; nobody else sees your list.
+        Playing a track shares it with the whole office.</p>
+      ${lib.error ? `<p class="hg-lib-error" role="alert">${esc(lib.error)}</p>` : ""}
+      ${lib.uploading ? `<p class="hg-sub">Uploading ${esc(lib.uploading)}
+        <span class="hg-upload-pct">${lib.progress}%</span></p>
+        <div class="hg-upload-bar"><i style="width:${lib.progress}%"></i></div>` : ""}
+      ${body}
+      <div class="hg-actions">
+        <label class="hg-btn primary hg-upload-label">
+          ⬆ Upload music
+          <input type="file" data-field="music-upload" accept="audio/*,.mp3,.m4a,.ogg,.wav,.webm" hidden>
+        </label>
+      </div>`;
+  }
+
   function playMusic(moodId) {
     selectedMood = moodId;
-    M = { playing: true, mood: moodId, by: myId(), byName: myName(),
+    M = { playing: true, kind: "mood", mood: moodId, trackId: "", trackTitle: "",
+      trackUrl: "", trackDuration: 0, paused: false, offset: 0,
+      by: myId(), byName: myName(),
       startedAt: Date.now(), seed: (Math.random() * 1e9) | 0,
       seq: Math.max(Date.now(), (M.seq || 0) + 1) };
+    applyTrackPlayback();
     sendSync("music", M);
     musicLocal.listen = true;
     ensureAudio(); // called from a click, so this unlocks audio
@@ -1085,7 +2095,7 @@ export function init(ctx = {}) {
       seq: Math.max(Date.now(), (M.seq || 0) + 1) };
     sendSync("music", M);
     stopScheduler();
-    toast("⏹ Music stopped for everyone");
+    applyTrackPlayback();
     if (isOpen() && tab === "music") renderMusic();
   }
   function onMusicSync(data) {
@@ -1094,16 +2104,25 @@ export function init(ctx = {}) {
     if (seq && M.seq && seq <= M.seq) return; // duplicate/stale
     const wasPlaying = M.playing;
     M = { playing: !!data.playing,
+      kind: data.kind === "track" ? "track" : "mood",
       mood: MUSIC_MOODS.some((m) => m.id === data.mood) ? data.mood : "calm",
+      trackId: String(data.trackId || "").slice(0, 64),
+      trackTitle: String(data.trackTitle || "Uploaded track").slice(0, 80),
+      trackUrl: typeof data.trackUrl === "string" && data.trackUrl.startsWith("/api/music/play/")
+        ? data.trackUrl.slice(0, 512) : "",
+      trackDuration: Number.isFinite(+data.trackDuration) ? +data.trackDuration : 0,
+      paused: !!data.paused,
+      offset: Number.isFinite(+data.offset) ? Math.max(0, +data.offset) : 0,
       by: data.by ?? null, byName: String(data.byName || "A teammate").slice(0, 32),
       startedAt: Number.isFinite(+data.startedAt) ? +data.startedAt : Date.now(),
       seed: data.seed | 0, seq };
     selectedMood = M.mood;
     const mine = String(M.by) === String(myId());
-    if (M.playing) {
-      if (!mine) {
-        toastOnce(`music:${seq}`, `🎵 ${M.byName} started ${moodById(M.mood).name} music`);
-      }
+    if (M.playing && M.kind === "track") {
+      stopScheduler();
+      applyTrackPlayback();
+    } else if (M.playing) {
+      applyTrackPlayback();
       tryStartMusicAudio();
       if (musicLocal.pending && musicLocal.listen && !mine) {
         toastOnce(`music-pending:${seq}`,
@@ -1111,7 +2130,7 @@ export function init(ctx = {}) {
       }
     } else {
       stopScheduler();
-      if (wasPlaying && !mine) toast("⏹ The office music stopped");
+      applyTrackPlayback();
     }
     if (isOpen() && tab === "music") renderMusic();
   }
@@ -1120,7 +2139,9 @@ export function init(ctx = {}) {
     const eq = M.playing && musicLocal.listen && !musicLocal.pending
       ? `<span class="hg-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>` : "";
     let status;
-    if (M.playing) {
+    if (M.playing && M.kind === "track") {
+      status = `🎵 Now playing: ${esc(M.trackTitle || "Uploaded track")}${M.paused ? " (paused)" : eq}`;
+    } else if (M.playing) {
       status = `🎵 Now playing: ${mood.icon} ${mood.name}${eq}`;
     } else status = "🔇 The music corner is quiet";
     const sub = M.playing
@@ -1131,7 +2152,7 @@ export function init(ctx = {}) {
           : "Muted for you only; everyone else still hears it.")
       : "Pick a mood and play it for the whole office. The music is generated live, no files needed.";
     pane("music").innerHTML = `
-      <p class="hg-status">${status}</p>
+      <p class="hg-status" aria-live="polite">${status}</p>
       <p class="hg-sub">${sub}</p>
       <div class="hg-moods">
         ${MUSIC_MOODS.map((m) => `
@@ -1144,6 +2165,8 @@ export function init(ctx = {}) {
         ${M.playing && musicLocal.pending && musicLocal.listen
           ? `<button class="hg-btn primary" data-act="music-listen-on">🔊 Tap to listen</button>` : ""}
         <button class="hg-btn primary" data-act="music-play">▶ Play ${moodById(selectedMood).name} for everyone</button>
+        ${M.playing && M.kind === "track" && !M.paused ? `<button class="hg-btn" data-act="music-pause">⏸ Pause for everyone</button>` : ""}
+        ${M.playing && M.kind === "track" && M.paused ? `<button class="hg-btn primary" data-act="music-resume">▶ Resume for everyone</button>` : ""}
         ${M.playing ? `<button class="hg-btn warn" data-act="music-stop">⏹ Stop for everyone</button>` : ""}
         <button class="hg-btn" data-act="music-listen">${musicLocal.listen ? "🔇 Mute for me" : "🔊 Unmute for me"}</button>
       </div>
@@ -1153,7 +2176,9 @@ export function init(ctx = {}) {
           value="${Math.round(musicLocal.volume * 100)}" aria-label="My volume">
       </div>
       <p class="hg-sub">Volume and mute are personal; play and stop are shared with the whole office.
-      Game sounds use the same volume.</p>`;
+      Game sounds use the same volume.</p>
+      ${libraryHtml()}`;
+    loadLibrary();
   }
 
   // ---- Wishing fountain ----
@@ -1238,10 +2263,18 @@ export function init(ctx = {}) {
   let badgeEl = null;
   function updateBadge() {
     if (!badgeEl) return;
-    const show = G && G.phase === "invite" && !inviteExpired() &&
-      String(G.hostId) !== String(myId()) &&
-      (G.inviteTo == null || String(G.inviteTo) === String(myId())) &&
-      dismissedInvite !== G.gameId;
+    let show = false;
+    if (G && isTableKind(G.kind)) {
+      const meIdx = G.players.findIndex((p) => String(p.id) === String(myId()));
+      show = (G.phase === "invite" && !tableExpired(G) && meIdx < 0 &&
+          G.players.length < TABLE_MAX[G.kind]) ||
+        (G.phase === "playing" && meIdx >= 0 && G.state?.turn === meIdx);
+    } else {
+      show = G && G.phase === "invite" && !inviteExpired() &&
+        String(G.hostId) !== String(myId()) &&
+        (G.inviteTo == null || String(G.inviteTo) === String(myId())) &&
+        dismissedInvite !== G.gameId;
+    }
     badgeEl.style.display = show ? "grid" : "none";
   }
   let dockOk = false;
@@ -1276,12 +2309,35 @@ export function init(ctx = {}) {
     document.body.appendChild(btn);
   }
 
+  // Connect Four ghost-disc preview: hovering/focusing a column shows
+  // where the disc would land.
+  overlay.addEventListener("mouseover", (e) => {
+    const colBtn = e.target.closest(".hg-c4-col, .hg-cell-c4");
+    overlay.querySelectorAll(".hg-cell-c4.ghost").forEach((el) => el.classList.remove("ghost"));
+    if (!colBtn || colBtn.disabled) return;
+    const col = +colBtn.dataset.col;
+    const cells = overlay.querySelectorAll(".hg-cell-c4");
+    for (let r = 5; r >= 0; r--) {
+      const cellEl = cells[r * 7 + col];
+      if (cellEl && !cellEl.classList.contains("p1") && !cellEl.classList.contains("p2")) {
+        cellEl.classList.add("ghost");
+        break;
+      }
+    }
+  });
+
   // ---- Panel events ----
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) { close(); return; }
     ensureAudio(); // any click inside the panel unlocks audio for effects
     const cell = e.target.closest("[data-cell]");
     const col = e.target.closest("[data-col]");
+    const ludoToken = e.target.closest("[data-ludo-token]");
+    if (ludoToken && !ludoToken.disabled) { ludoMoveTable(+ludoToken.dataset.ludoToken); return; }
+    const bgPoint = e.target.closest("[data-bg-point]");
+    if (bgPoint && !bgPoint.closest("[data-act]")) {
+      bgSelectPoint(+bgPoint.dataset.bgPoint); return;
+    }
     if (cell && !cell.disabled) {
       if (mode === "online") moveOnline(+cell.dataset.cell); else moveBotGame(+cell.dataset.cell);
       return;
@@ -1298,6 +2354,27 @@ export function init(ctx = {}) {
     else if (act === "mode") { mode = btn.dataset.mode; renderGames(); }
     else if (act === "kind") { kindSel = btn.dataset.kind; renderGames(); }
     else if (act === "create-invite") createInvite();
+    else if (act === "create-table") createTable();
+    else if (act === "table-join") joinTable();
+    else if (act === "table-add-bot") addTableBot();
+    else if (act === "table-start") startTable();
+    else if (act === "table-leave-seat") leaveSeat();
+    else if (act === "table-leave") leaveTable();
+    else if (act === "table-end") endTable();
+    else if (act === "table-rematch") rematchTable();
+    else if (act === "table-roll") rollTable();
+    else if (act === "table-skip") skipTableTurn();
+    else if (act === "table-solo-start") soloStartTable();
+    else if (act === "table-solo-clear") { tableToken++; T = null; renderGames(); }
+    else if (act === "ludo-bots") {
+      ludoBotCount = Math.max(1, Math.min(3, +btn.dataset.n || 3));
+      store.set("nestwork-ludo-bots", ludoBotCount);
+      renderGames();
+    }
+    else if (act === "ludo-move") ludoMoveTable(+btn.dataset.token);
+    else if (act === "bg-move") bgMoveTable({
+      from: +btn.dataset.from, to: +btn.dataset.to, die: +btn.dataset.die });
+    else if (act === "bg-undo") undoBgMove();
     else if (act === "accept-invite") acceptInvite();
     else if (act === "decline-invite") declineInvite();
     else if (act === "undismiss-invite") { dismissedInvite = null; renderGames(); updateBadge(); }
@@ -1320,9 +2397,14 @@ export function init(ctx = {}) {
     }
     else if (act === "music-play") playMusic(selectedMood);
     else if (act === "music-stop") stopMusic();
+    else if (act === "music-pause") pauseTrack();
+    else if (act === "music-resume") resumeTrack();
+    else if (act === "music-track-play") playTrack(btn.dataset.id);
+    else if (act === "music-track-delete") deleteTrack(btn.dataset.id);
     else if (act === "music-listen") {
       musicLocal.listen = !musicLocal.listen;
-      if (musicLocal.listen) tryStartMusicAudio(); else stopScheduler();
+      if (musicLocal.listen) tryStartMusicAudio();
+      else { stopScheduler(); applyTrackPlayback(); }
       renderMusic();
     }
     else if (act === "music-listen-on") {
@@ -1343,6 +2425,7 @@ export function init(ctx = {}) {
       musicLocal.volume = Math.max(0, Math.min(1, (+e.target.value || 0) / 100));
       store.set("nestwork-music-vol", musicLocal.volume);
       applyVolume();
+      if (trackAudio) trackAudio.volume = musicLocal.listen ? Math.pow(musicLocal.volume, 1.5) * 0.9 : 0;
     } else if (field === "wish") {
       draftWish = e.target.value;
     }
@@ -1351,6 +2434,11 @@ export function init(ctx = {}) {
     if (e.target.dataset && e.target.dataset.field === "inviteTo") {
       inviteToSel = e.target.value;
     }
+    if (e.target.dataset && e.target.dataset.field === "music-upload") {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (file) uploadTrack(file);
+    }
   });
   overlay.addEventListener("keydown", (e) => {
     if (e.key === "Escape") close();
@@ -1358,6 +2446,14 @@ export function init(ctx = {}) {
   });
   document.addEventListener("pointerdown", () => {
     if (musicLocal.pending && M.playing && musicLocal.listen) tryStartMusicAudio();
+  });
+  // Expose playback state for QA/diagnostics (read-only).
+  window.__nestworkMusic = () => ({
+    playing: M.playing, kind: M.kind, paused: M.paused, title: M.trackTitle,
+    position: trackPosition(),
+    audioTime: trackAudio ? trackAudio.currentTime : null,
+    audioPaused: trackAudio ? trackAudio.paused : null,
+    libraryCount: lib.tracks ? lib.tracks.length : null,
   });
 
   // ---- Context wiring: sync, interact, presence ----
@@ -1389,6 +2485,40 @@ export function init(ctx = {}) {
   function onPeerLeave(payload) {
     const id = payload && typeof payload === "object" ? payload.id : payload;
     if (id == null || !G) return;
+    if (isTableKind(G.kind)) {
+      const idx = G.players.findIndex((p) => String(p.id) === String(id));
+      if (idx < 0 || G.players[idx].left) return;
+      const meIdx = G.players.findIndex((p) => String(p.id) === String(myId()));
+      if (meIdx < 0) return; // spectators don't rewrite the table
+      // The host marks departures; if the host left, the earliest remaining
+      // human takes over hosting (and bot driving).
+      const hostLeft = String(G.hostId) === String(id);
+      const successor = G.players.findIndex((p, i) => i !== idx && !p.bot && !p.left);
+      if (!hostLeft && String(G.hostId) !== String(myId())) return;
+      if (hostLeft && successor !== meIdx) return;
+      const tbl = G;
+      if (tbl.phase === "invite") {
+        if (hostLeft) {
+          pushGame({ phase: "idle", state: null, players: [],
+            msg: `${tbl.hostName} left, so the ${KIND_NAME[tbl.kind]} table closed.` });
+        } else {
+          tbl.players = tbl.players.filter((_, i) => i !== idx);
+          tbl.scores = (tbl.scores || []).filter((_, i) => i !== idx);
+          commitTable(tbl, { players: tbl.players, scores: tbl.scores });
+        }
+        return;
+      }
+      if (tbl.phase !== "playing") return;
+      snapshotPrev(tbl);
+      const name = tbl.players[idx].name;
+      tbl.players = tbl.players.map((p, i) => i === idx ? { ...p, left: true } : p);
+      if (hostLeft) { tbl.hostId = myId(); tbl.hostName = myName(); }
+      if (tbl.kind === "ludo") applyLudoLeave(tbl.state, idx);
+      else applyBgLeave(tbl.state, idx);
+      commitTable(tbl, { players: tbl.players, hostId: tbl.hostId, hostName: tbl.hostName });
+      toast(`⚠️ ${name} left the ${KIND_NAME[tbl.kind]} table`);
+      return;
+    }
     const isHost = String(G.hostId) === String(id);
     const isGuest = String(G.guestId) === String(id);
     if (!isHost && !isGuest) return;

@@ -57,7 +57,7 @@ const S = {
   bubbles: new Map(), remoteStreams: new Map(),
   syncState: {}, locks: {}, followId: null,
   dayPhase: 0, quality: 1, settings: {}, zoom: 1,
-  emote: 0, emoteUntil: 0, sitting: false,
+  emote: 0, emoteUntil: 0, sitting: false, typingById: new Map(),
   spotlightId: null, qualityByPeer: new Map(), rtcStateByPeer: new Map(),
   pendingSit: null,
   fps: 0, frameMs: 0, readyFlag: false, modules: {}, modulesReady: false,
@@ -321,6 +321,12 @@ async function joinOffice(name, avatar) {
   localStorage.setItem("hamneshin-name", name);
   localStorage.setItem("hamneshin-avatar", String(avatar));
   showLoginError("");
+  // F1: never leave keyboard focus inside the (soon hidden) login form,
+  // or WASD would type into the job-title field instead of moving.
+  for (const id of ["name-input", "title-input", "join-btn"]) $(id)?.blur?.();
+  if (document.activeElement && $("login")?.contains(document.activeElement)) {
+    document.activeElement.blur?.();
+  }
   $("join-btn").disabled = true;
   $("join-btn").textContent = "Entering...";
   try {
@@ -334,6 +340,7 @@ async function joinOffice(name, avatar) {
   $("login").hidden = true;
   $("office").hidden = false;
   S.inOffice = true;
+  try { $("gl").focus({ preventScroll: true }); } catch (_) { $("gl")?.focus?.(); }
   S.renderer?.resize();
   startLoop();
   net.connect(name, avatar, { look: S.look, title: S.title, room: S.room });
@@ -721,6 +728,10 @@ net.on("knock", (msg) => {
 });
 net.on("sync", (msg) => {
   if (msg.channel) S.syncState[msg.channel] = msg.data;
+  if (msg.channel === "ux-typing" && msg.data && msg.data.id != null) {
+    if (msg.data.on) S.typingById.set(String(msg.data.id), Date.now() + 4500);
+    else S.typingById.delete(String(msg.data.id));
+  }
   if (msg.channel === "locks") S.locks = msg.data || {};
   busEmit("sync", msg);
 });
@@ -755,7 +766,7 @@ function addChat(entry) {
   if (entry.scope !== "sys" && !entry.mine) {
     const tab = entry.scope;
     const visible = S.chatTab === tab && (tab !== "dm" || S.dmTarget === entry.from)
-      && (window.innerWidth > 760 || $("chat-panel").classList.contains("open"));
+      && $("chat-panel").classList.contains("open");
     if (!visible && S.unread[tab] != null) { S.unread[tab]++; updateUnreadBadges(); }
   }
   renderChat();
@@ -832,6 +843,12 @@ function setChatTab(tab) {
   updateUnreadBadges();
   renderChat();
 }
+function setChatOpen(open) {
+  if (open) $("people-panel").hidden = true; // never stack over the people panel
+  $("chat-panel").classList.toggle("open", !!open);
+  $("chat-btn")?.setAttribute("aria-expanded", String(!!open));
+  if (open) { S.unread[S.chatTab] = 0; updateUnreadBadges(); }
+}
 function openDm(peerId) {
   const peer = S.peers.get(peerId);
   if (!peer) return;
@@ -840,7 +857,7 @@ function openDm(peerId) {
   dmTab.hidden = false;
   dmTab.textContent = peer.name;
   setChatTab("dm");
-  $("chat-panel").classList.add("open");
+  setChatOpen(true);
   $("people-panel").hidden = true;
   $("chat-input").focus();
 }
@@ -892,7 +909,8 @@ function inputBits() {
 }
 function isTyping() {
   const el = document.activeElement;
-  return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+  if (!el || el.closest?.("[hidden]")) return false; // hidden login form must not eat WASD (F1)
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
 }
 const CODE_TO_KEY = {
   KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d",
@@ -904,6 +922,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     closeAllModals(); $("status-menu").hidden = true; $("react-menu").hidden = true;
     $("panel-root").innerHTML = "";
+    if ($("chat-panel").classList.contains("open")) { setChatOpen(false); $("chat-input").blur(); }
     return;
   }
   if (isTyping()) return;
@@ -916,7 +935,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyQ" && !e.repeat) { setFollow(null); return; }
   if (e.key === "Enter" && !e.repeat && !anyModalOpen()) {
     e.preventDefault();
-    $("chat-panel").classList.add("open");
+    setChatOpen(true);
     $("chat-input").focus();
     return;
   }
@@ -991,7 +1010,7 @@ function setupCanvasInput() {
 
 // ---------- main loop ----------
 let rafId = null, lastTs = 0, accMs = 0, stepCount = 0;
-let lastMinimapAt = 0, lastRtcSyncAt = 0, lastPeopleAt = 0, lastNearKey = "", lastTickAt = 0, lastFollowAt = 0;
+let lastRtcSyncAt = 0, lastPeopleAt = 0, lastNearKey = "", lastTickAt = 0, lastFollowAt = 0;
 let fpsFrames = 0, fpsWindowStart = 0;
 let prevTargetActive = false, lastFrameAt = 0;
 function startLoop() {
@@ -1072,6 +1091,7 @@ function frame(ts) {
     avatar: p.avatar, status: p.status, near: p.near, name: p.name,
     look: p.look, title: p.title, sitting: p.sitting, emote: p.emote,
     speaking: !!S.qualityByPeer.get(p.id)?.speaking,
+    typing: (S.typingById.get(String(p.id)) || 0) > Date.now(),
   }));
   const followPeer = S.followId != null ? S.peers.get(S.followId) : null;
   try {
@@ -1081,6 +1101,7 @@ function frame(ts) {
         x: scene.x, y: scene.y, dir: scene.dir, walk: scene.walk, moving: scene.moving,
         avatar: S.avatar, status: S.status, name: S.name, look: S.look, title: S.title,
         sitting: scene.sitting, emote: S.emote, speaking: rtc.micOn,
+        typing: document.activeElement === $("chat-input") && !!$("chat-input").value.trim(),
       },
       peers: peersView, time: scene.time, interactId: scene.interact,
       dayPhase: S.dayPhase, zoom: S.zoom, quality: S.quality,
@@ -1105,7 +1126,6 @@ function frame(ts) {
   if (S.joined) net.move(scene.x, scene.y, scene.dir, scene.moving);
 
   syncNearPeers();
-  if (ts - lastMinimapAt > 140) { lastMinimapAt = ts; drawMinimap(scene); }
   if (ts - lastPeopleAt > 4000) { lastPeopleAt = ts; updatePeoplePanel(); }
   if (ts - lastTickAt > 250) { lastTickAt = ts; busEmit("tick", scene); }
 }
@@ -1413,40 +1433,6 @@ function updatePeoplePanel() {
   for (const p of peers) list.appendChild(row(p.name, p.avatar, p.status, false, p.id, p.title, p.statusText));
 }
 
-// ---------- minimap ----------
-function drawMinimap(scene) {
-  const c = $("minimap");
-  const g = c.getContext("2d");
-  const mapW = scene.mapW || 64, mapH = scene.mapH || 50;
-  const sx = c.width / mapW, sy = c.height / mapH;
-  g.clearRect(0, 0, c.width, c.height);
-  for (const z of S.zones) {
-    g.fillStyle = ZONE_COLORS[z.id] || "#e9dfc9";
-    g.fillRect(z.x * sx, z.y * sy, z.w * sx, z.h * sy);
-    if (z.private) {
-      g.strokeStyle = "rgba(131,56,236,.55)";
-      g.lineWidth = 1.5;
-      g.strokeRect(z.x * sx + 1, z.y * sy + 1, z.w * sx - 2, z.h * sy - 2);
-    }
-  }
-  g.fillStyle = "rgba(60,45,30,.55)";
-  for (const o of S.objects) {
-    if (o.type === 0) g.fillRect(o.x * sx, o.y * sy, Math.max(1.5, o.w * sx), Math.max(1.5, o.h * sy));
-  }
-  for (const p of scenePeersWithIds()) {
-    g.fillStyle = AVATARS[p.avatar % 8].body;
-    g.strokeStyle = p.near ? "#fff" : "rgba(255,255,255,.6)";
-    g.lineWidth = p.near ? 2 : 1;
-    g.beginPath(); g.arc(p.x * sx, p.y * sy, 3.4, 0, Math.PI * 2); g.fill(); g.stroke();
-  }
-  g.strokeStyle = "rgba(42,157,143,.5)";
-  g.lineWidth = 1.2;
-  g.beginPath(); g.arc(scene.x * sx, scene.y * sy, 5 * sx, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = "#173f35";
-  g.strokeStyle = "#e9c46a"; g.lineWidth = 2;
-  g.beginPath(); g.arc(scene.x * sx, scene.y * sy, 4.2, 0, Math.PI * 2); g.fill(); g.stroke();
-}
-
 // ---------- controls ----------
 function updateMediaButtons(local) {
   local = local || rtc.localState();
@@ -1456,6 +1442,11 @@ function updateMediaButtons(local) {
   cam.className = "ctl-btn " + (local.camOn ? "on" : local.camDenied ? "denied" : "off");
   cam.querySelector(".ctl-label").textContent = local.camDenied && !local.camOn ? "Cam blocked" : "Camera";
   screen.className = "ctl-btn " + (local.screenOn ? "on" : "off");
+  mic.setAttribute("aria-pressed", String(!!local.micOn));
+  cam.setAttribute("aria-pressed", String(!!local.camOn));
+  screen.setAttribute("aria-pressed", String(!!local.screenOn));
+  mic.title = local.micDenied && !local.micOn ? "Microphone blocked - allow it in browser settings" : "Microphone (hold V to talk)";
+  cam.title = local.camDenied && !local.camOn ? "Camera blocked - allow it in browser settings" : "Camera (C)";
   renderVideoBar(true);
 }
 function setStatus(status) {
@@ -1465,6 +1456,9 @@ function setStatus(status) {
   $("status-dot").className = "st-" + S.status;
   $("status-label").textContent = STATUS_NAMES[S.status];
   $("status-menu").hidden = true;
+  $("status-btn")?.setAttribute("aria-expanded", "false");
+  document.querySelectorAll("#status-menu button").forEach((b) =>
+    b.setAttribute("aria-checked", String(parseInt(b.dataset.status, 10) === S.status)));
   updatePeoplePanel();
   if (S.status === 1) toast("Focused: only people in your private room can connect.");
   else if (S.status === 2) toast("Status set to Busy.");
@@ -1474,6 +1468,7 @@ function doReact(emoji) {
   net.react(emoji);
   showBubble("me", emoji, true);
   $("react-menu").hidden = true;
+  $("react-btn")?.setAttribute("aria-expanded", "false");
 }
 function doEmote(kind) {
   S.emote = kind | 0;
@@ -1636,18 +1631,19 @@ function setupNote() {
 function openModal(id) { $(id).hidden = false; }
 function closeModal(id) { $(id).hidden = true; }
 function closeAllModals() { document.querySelectorAll(".modal").forEach((m) => { m.hidden = true; }); }
-let toastTimer = null;
-function toast(text) {
-  const el = $("toast");
-  el.textContent = text;
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, 3400);
-}
+// Toast notifications were removed at the owner's request (they spammed
+// the office). Every former toast call site stays silent; essential state
+// is shown inline instead (button states, connection badge, error cards).
+function toast(_text) {}
 function showBanner(text, kind) {
   const el = $("banner");
   el.textContent = text;
   el.className = kind === "warn" ? "warn" : "";
+  const close = document.createElement("button");
+  close.className = "banner-close"; close.textContent = "\u2715";
+  close.setAttribute("aria-label", "Dismiss");
+  close.addEventListener("click", hideBanner);
+  el.appendChild(close);
   el.hidden = false;
 }
 function hideBanner() { $("banner").hidden = true; }
@@ -1662,7 +1658,7 @@ function setupUi() {
     btn.addEventListener("click", () => {
       const target = $(btn.dataset.close);
       if (target.classList.contains("modal")) target.hidden = true;
-      else if (btn.dataset.close === "chat-panel") target.classList.remove("open");
+      else if (btn.dataset.close === "chat-panel") setChatOpen(false);
       else target.hidden = true;
     });
   });
@@ -1672,6 +1668,8 @@ function setupUi() {
   $("people-btn").addEventListener("click", () => {
     const p = $("people-panel");
     p.hidden = !p.hidden;
+    $("people-btn").setAttribute("aria-expanded", String(!p.hidden));
+    if (!p.hidden) setChatOpen(false);
     if (!p.hidden) updatePeoplePanel();
   });
   $("help-btn").addEventListener("click", () => openModal("help-modal"));
@@ -1679,12 +1677,14 @@ function setupUi() {
     const url = new URL(location.href);
     url.searchParams.delete("auto"); url.searchParams.delete("name"); url.searchParams.delete("avatar");
     url.searchParams.delete("room"); // invite always points at the one shared room
+    const btn = $("invite-btn"), original = btn.innerHTML;
     try {
       await navigator.clipboard.writeText(url.toString());
-      toast("Invite link copied. Anyone with it can join with just a name.");
+      btn.innerHTML = "\u2713"; btn.title = "Invite link copied";
     } catch (_) {
-      toast(url.toString());
+      btn.innerHTML = "!"; btn.title = url.toString();
     }
+    setTimeout(() => { btn.innerHTML = original; btn.title = "Copy invite link"; }, 1800);
   });
   $("search-btn").addEventListener("click", () => {
     if (S.modules.a11y?.openSearch) S.modules.a11y.openSearch();
@@ -1702,15 +1702,16 @@ function setupUi() {
   document.querySelectorAll(".chat-tab").forEach((btn) => {
     btn.addEventListener("click", () => setChatTab(btn.dataset.tab));
   });
+  const syncSend = () => { $("chat-send").disabled = !$("chat-input").value.trim(); };
+  $("chat-input").addEventListener("input", syncSend);
+  syncSend();
   $("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = $("chat-input");
-    if (sendChatText(input.value)) input.value = "";
+    if (sendChatText(input.value)) { input.value = ""; syncSend(); }
   });
   $("chat-btn").addEventListener("click", () => {
-    const panel = $("chat-panel");
-    panel.classList.toggle("open");
-    if (panel.classList.contains("open")) { S.unread[S.chatTab] = 0; updateUnreadBadges(); }
+    setChatOpen(!$("chat-panel").classList.contains("open"));
   });
   $("mic-btn").addEventListener("click", async () => {
     const on = await rtc.toggleMic();
@@ -1734,7 +1735,9 @@ function setupUi() {
   $("status-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     $("react-menu").hidden = true;
+    $("react-btn").setAttribute("aria-expanded", "false");
     $("status-menu").hidden = !$("status-menu").hidden;
+    $("status-btn").setAttribute("aria-expanded", String(!$("status-menu").hidden));
   });
   document.querySelectorAll("#status-menu button").forEach((b) => {
     b.addEventListener("click", () => setStatus(parseInt(b.dataset.status, 10)));
@@ -1763,10 +1766,16 @@ function setupUi() {
   $("react-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     $("status-menu").hidden = true;
+    $("status-btn").setAttribute("aria-expanded", "false");
     reactMenu.hidden = !reactMenu.hidden;
+    $("react-btn").setAttribute("aria-expanded", String(!reactMenu.hidden));
   });
   document.addEventListener("pointerdown", (e) => {
-    if (!e.target.closest(".ctl-wrap")) { $("status-menu").hidden = true; $("react-menu").hidden = true; }
+    if (!e.target.closest(".ctl-wrap")) {
+      $("status-menu").hidden = true; $("react-menu").hidden = true;
+      $("status-btn").setAttribute("aria-expanded", "false");
+      $("react-btn").setAttribute("aria-expanded", "false");
+    }
   });
   let lastResumeAudioAt = 0;
   const resumeAudioOnGesture = () => {
