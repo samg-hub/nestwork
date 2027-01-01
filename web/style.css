@@ -42,14 +42,6 @@ input,textarea{font-family:var(--font)}
   background:#fffdf7;outline:none;transition:border-color .15s,box-shadow .15s;
 }
 #name-input:focus{border-color:var(--mint);box-shadow:0 0 0 4px rgba(42,157,143,.18)}
-#avatar-picker{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.avatar-opt{
-  padding:6px 2px 2px;border-radius:16px;border:3px solid transparent;background:#f3ead6;
-  transition:transform .13s,border-color .13s,background .13s;line-height:0;
-}
-.avatar-opt canvas{width:58px;height:58px;max-width:100%}
-.avatar-opt:hover{transform:translateY(-3px)}
-.avatar-opt.selected{border-color:var(--mint);background:#e2f2ec;transform:translateY(-3px) scale(1.04);box-shadow:0 8px 18px rgba(42,157,143,.3)}
 #join-btn{
   width:100%;margin-top:24px;padding:15px;font-size:18px;font-weight:800;color:#fff;
   background:linear-gradient(135deg,var(--mint),var(--teal-2));border-radius:16px;
@@ -59,17 +51,7 @@ input,textarea{font-family:var(--font)}
 #join-btn:active{transform:scale(.98)}
 #join-btn:disabled{opacity:.6;cursor:wait;transform:none}
 .login-error{margin:14px 0 0;padding:10px 14px;border-radius:12px;background:#fde8e7;color:#a52a26;font-size:14px;line-height:1.8}
-.login-hint{margin:16px 0 0;font-size:12.5px;color:var(--ink-soft)}
-.login-decor{position:absolute;inset:0;pointer-events:none;z-index:1}
-.decor-chip{
-  position:absolute;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:700;
-  background:rgba(255,250,240,.14);color:#fff7ea;border:1px solid rgba(255,250,240,.35);
-  animation:floaty 6s ease-in-out infinite;
-}
-.dc1{top:12%;inset-inline-start:9%}.dc2{top:20%;inset-inline-end:8%;animation-delay:-1.5s}
-.dc3{bottom:16%;inset-inline-start:12%;animation-delay:-3s}.dc4{bottom:24%;inset-inline-end:11%;animation-delay:-4.5s}
-@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
-@media(max-width:900px){.login-decor{display:none}}
+@media(max-width:900px){}
 
 /* Nestwork */
 #office{position:fixed;inset:0}
@@ -514,22 +496,14 @@ body .login-sub{font-size:15px;line-height:1.5;margin-bottom:var(--sp-2);text-wr
 body .field-label{font-size:13px;letter-spacing:.01em;margin:var(--sp-4) 2px var(--sp-2)}
 body #name-input,body #title-input{min-height:52px;padding:13px 16px;font-size:16px;border-radius:var(--radius-sm);border-width:1.5px}
 body #name-input::placeholder,body #title-input::placeholder,body #chat-input::placeholder{color:#8a9a8f}
-body #avatar-picker{gap:var(--sp-2)}
-body .avatar-opt{min-height:64px;border-radius:16px;position:relative}
-body .avatar-opt.selected::after{content:"✓";position:absolute;top:4px;right:4px;width:20px;height:20px;
-  border-radius:50%;background:var(--mint);color:#fff;font-size:12px;font-weight:900;display:grid;place-items:center;line-height:1}
 body #join-btn{min-height:56px;font-size:17px;letter-spacing:.01em;border-radius:16px;margin-top:var(--sp-5)}
-body .login-hint{font-size:12.5px;line-height:1.5;margin-top:var(--sp-3)}
 body .login-error{line-height:1.5;text-align:start}
-body .decor-chip{backdrop-filter:blur(6px);font-size:13px;opacity:.85}
 @media(max-height:500px) and (orientation:landscape){
   body #login{align-items:flex-start}
   body .login-card{padding:18px 24px 16px}
   body   body .login-card h1{font-size:30px}
   body .login-sub{margin-bottom:0}
   body .field-label{margin-top:var(--sp-3)}
-  body .avatar-opt{min-height:52px}
-  body .avatar-opt canvas{width:44px;height:44px}
   body #join-btn{min-height:50px;margin-top:var(--sp-4)}
 }
 
@@ -927,13 +901,10 @@ body .tile .tile-name{font-size:12.5px;padding:4px 11px}
 body .ux-av-roster{top:calc(76px + var(--sat));border-radius:19px!important}
 body .ux-av-roster-empty{display:none!important}
 
-/* 17 login: roomier card, 72px avatar targets, sticky join on mobile */
+/* 17 login: roomier card, sticky join on mobile */
 body .login-card{width:min(462px,100%);padding:36px 36px 26px}
-body .avatar-opt{min-height:74px}
 body #name-input,body #title-input{min-height:56px}
 body #join-btn{min-height:60px;font-size:18px;border-radius:17px}
-body .login-hint kbd{display:inline-block;min-width:24px;padding:1px 7px;border-radius:6px;
-  background:#f3ead6;border:1px solid #dcc9a0;border-bottom-width:3px;font-weight:900;font-size:12px}
 
 /* 18 modals + help: bigger rows/keys, 44px close */
 body .modal-card{border-radius:26px;padding:8px 10px 20px}
@@ -1157,8 +1128,6 @@ body #dock.ux-mobile-collapsed .dock-btn{display:none!important}
 body .ctl-btn.off::after{display:none!important}
 body .ctl-btn.off .ctl-icon{opacity:.55}
 @media(pointer:coarse){body .ctl-btn .ctl-kbd{display:none!important}}
-/* 6 entry: no floating decor chips */
-body .login-decor{display:none!important}
 /* 7 chat: quick replies only while composing */
 body #chat-panel:not(:focus-within) .ux-chat-quick{display:none!important}
 /* 8 no edge hint pill */

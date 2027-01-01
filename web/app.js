@@ -335,25 +335,9 @@ function rememberRoom(code) {
   try { localStorage.setItem("nestwork-rooms", JSON.stringify(list)); } catch (_) {}
 }
 function buildLogin() {
-  const picker = $("avatar-picker");
-  picker.innerHTML = "";
-  for (let i = 0; i < 8; i++) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "avatar-opt" + (i === selectedAvatar ? " selected" : "");
-    btn.setAttribute("role", "radio");
-    btn.setAttribute("aria-checked", i === selectedAvatar ? "true" : "false");
-    btn.setAttribute("aria-label", `Avatar ${i + 1}`);
-    btn.appendChild(avatarCanvas(i));
-    btn.addEventListener("click", () => {
-      selectedAvatar = i;
-      picker.querySelectorAll(".avatar-opt").forEach((el, j) => {
-        el.classList.toggle("selected", j === i);
-        el.setAttribute("aria-checked", j === i ? "true" : "false");
-      });
-    });
-    picker.appendChild(btn);
-  }
+  // Simple entry: logo, name, job title, Enter. Character choice lives
+  // inside the office (Customize in Tools); the saved base avatar and
+  // saved look are reused as-is, new users get the default look.
   const savedName = localStorage.getItem("hamneshin-name") || "";
   if (savedName) $("name-input").value = savedName;
   if (S.title) $("title-input").value = S.title;

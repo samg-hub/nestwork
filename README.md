@@ -18,8 +18,8 @@
 </p>
 
 **Nestwork** is a playful 2D multiplayer virtual office with proximity voice and
-video — an independent reimagining of the Gather idea. Join with just a name,
-pick and customize your avatar, and walk a 64×50 office: a luxury garden-atrium
+video — an independent reimagining of the Gather idea. Join with just a name and walk a 64×50 office (customize your avatar
+inside, from Tools → Customize; your look is saved for next time): a luxury garden-atrium
 lobby, open workspace, meeting room, focus rooms, café, library, game room,
 terrace with a koi pond, lounge and a private collaboration studio.
 

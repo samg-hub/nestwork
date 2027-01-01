@@ -62,9 +62,7 @@ export const STRINGS = {
   'login.subtitle': 'Our virtual office; we work, meet, and chat side by side.',
   'login.nameLabel': "What's your name?",
   'login.namePlaceholder': 'e.g. Sara',
-  'login.avatarLabel': 'Pick your avatar',
   'login.joinBtn': 'Enter the office →',
-  'login.hint': 'Mic and camera only turn on when you enable them.',
   'login.nameRequired': 'Please enter a name.',
   'login.nameTooLong': 'That name is too long; make it shorter.',
   'login.connecting': 'Entering the office…',
@@ -72,8 +70,6 @@ export const STRINGS = {
   'login.roomPlaceholder': 'e.g. team-alpha',
   'login.titleLabel': 'Your title (optional)',
   'login.titlePlaceholder': 'e.g. Product designer',
-  'login.customizeAvatar': 'Customize avatar',
-  'login.randomAvatar': 'Random avatar',
   'login.inviteHint': 'Send the invite link so teammates land in this room.',
 
   // ── Controls ──

@@ -889,7 +889,7 @@ html.a11y-reduced-motion{scroll-behavior:auto!important}
 html.a11y-reduced-motion *,html.a11y-reduced-motion *::before,html.a11y-reduced-motion *::after{
   animation-duration:.001ms!important;animation-iteration-count:1!important;
   transition-duration:.001ms!important;scroll-behavior:auto!important}
-html.a11y-reduced-motion .decor-chip,html.a11y-reduced-motion #interact-prompt,
+html.a11y-reduced-motion #interact-prompt,
 html.a11y-reduced-motion #interact-btn.ready,html.a11y-reduced-motion .label .bubble{animation:none!important}
 
 /* High contrast */
@@ -933,7 +933,6 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   #joystick{width:134px;height:134px}
   #interact-btn{width:74px;height:74px}
   #interact-prompt{min-height:48px;padding:12px 22px}
-  .avatar-opt{min-height:64px}
   input,textarea,select{font-size:16px!important} /* stops iOS auto-zoom */
 }
 @media (max-width:760px){
