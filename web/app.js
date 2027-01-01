@@ -33,6 +33,60 @@ const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const params = new URLSearchParams(location.search);
 
+// ---------- fullscreen loading screen (real stages, no fake %) ----------
+const bootLoader = (() => {
+  const root = () => $("boot-loader");
+  let pct = 8, hideTimer = 0, fadeTimer = 0, retryFn = null;
+  const render = (label) => {
+    const el = root(); if (!el) return;
+    const fill = $("boot-fill"), pctEl = $("boot-pct"), stage = $("boot-stage");
+    if (fill) fill.style.width = pct + "%";
+    if (pctEl) pctEl.textContent = Math.round(pct) + "%";
+    if (stage && label) stage.textContent = label;
+    const dots = el.querySelectorAll(".boot-dots i");
+    const lit = Math.max(1, Math.round(pct / 20));
+    dots.forEach((d, i) => d.classList.toggle("on", i < lit));
+  };
+  const api = {
+    show(label) {
+      const el = root(); if (!el) return;
+      clearTimeout(hideTimer); clearTimeout(fadeTimer);
+      el.hidden = false; el.classList.remove("boot-done");
+      $("boot-error").hidden = true; $("boot-actions").hidden = true;
+      if (pct >= 100) pct = 8;
+      render(label || "Opening the office");
+    },
+    set(next, label) { pct = Math.max(pct, Math.min(100, next)); render(label); },
+    done(label) {
+      pct = 100; render(label || "Welcome in");
+      const el = root(); if (!el) return;
+      hideTimer = setTimeout(() => {
+        el.classList.add("boot-done");
+        fadeTimer = setTimeout(() => { el.hidden = true; pct = 8; }, 600);
+      }, 180);
+    },
+    error(message, onRetry) {
+      const el = root(); if (!el) return;
+      clearTimeout(hideTimer);
+      el.hidden = false; el.classList.remove("boot-done");
+      const err = $("boot-error"); err.textContent = message; err.hidden = false;
+      $("boot-actions").hidden = false;
+      retryFn = onRetry || null;
+      render("Something went wrong");
+    },
+    state: () => ({ pct, visible: !!root() && !root().hidden }),
+  };
+  document.addEventListener("DOMContentLoaded", () => {
+    $("boot-retry")?.addEventListener("click", () => { api.show("Trying again"); retryFn?.(); });
+    $("boot-back")?.addEventListener("click", () => {
+      const el = root(); if (el) el.hidden = true; pct = 8;
+      $("login").hidden = false;
+    });
+  });
+  window.__bootLoader = api;
+  return api;
+})();
+
 function loadLook() {
   try {
     const raw = JSON.parse(localStorage.getItem("hamneshin-look") || "null");
@@ -331,26 +385,37 @@ async function joinOffice(name, avatar) {
   }
   $("join-btn").disabled = true;
   $("join-btn").textContent = "Entering...";
+  bootLoader.show("Opening the office");
+  bootLoader.set(18, "Warming up the renderer");
   try {
     await ensureEngine();
   } catch (err) {
     $("join-btn").disabled = false;
     $("join-btn").textContent = "Enter the office";
-    showLoginError(err?.userMessage || "The office failed to load. Check your connection and try again.");
+    const message = err?.userMessage || "The office failed to load. Check your connection and try again.";
+    showLoginError(message);
+    bootLoader.error(message, () => joinOffice(name, avatar));
     return;
   }
+  bootLoader.set(72, "Stepping inside");
   $("login").hidden = true;
   $("office").hidden = false;
   S.inOffice = true;
   try { $("gl").focus({ preventScroll: true }); } catch (_) { $("gl")?.focus?.(); }
   S.renderer?.resize();
   startLoop();
+  bootLoader.set(82, "Connecting to your team");
   net.connect(name, avatar, { look: S.look, title: S.title, room: S.room });
-  loadModules().catch(() => {});
+  loadModules().then(() => bootLoader.set(96, "Almost there")).catch(() => {});
   updatePeoplePanel();
   renderVideoBar(true);
   toast(`Hi ${name}! Welcome to Nestwork`);
-  setTimeout(() => { if (!S.joined) showBanner("Could not reach the server yet; retrying. You can still walk around.", "warn"); }, 6000);
+  setTimeout(() => {
+    if (!S.joined) {
+      showBanner("Could not reach the server yet; retrying. You can still walk around.", "warn");
+      bootLoader.done("You are in (still connecting)");
+    }
+  }, 6000);
 }
 
 // ---------- Blood engine + renderer ----------
@@ -366,11 +431,13 @@ async function initEngine() {
   } catch (_) {
     throw { userMessage: "The office renderer failed to load. Refresh the page or update your browser." };
   }
+  bootLoader.set(30, "Painting the garden atrium");
   try {
     S.renderer = createRenderer($("gl"));
   } catch (_) {
     throw { userMessage: "Your browser does not support WebGL2. Please use a recent Chrome, Edge, Firefox or Safari." };
   }
+  bootLoader.set(42, "Loading the office core");
   let bytes;
   try {
     const resp = await fetch("hamneshin.wasm");
@@ -396,6 +463,7 @@ async function initEngine() {
   for (const fn of ["office_create", "office_step", "office_scene", "office_objects", "office_zones", "office_set_peer"]) {
     if (typeof ex[fn] !== "function") throw { userMessage: "This office build is incomplete; please refresh." };
   }
+  bootLoader.set(58, "Placing furniture and seats");
   S.wasm = ex;
   S.handle = ex.office_create();
   const alloc = (floats) => (typeof ex.blood_alloc === "function" ? ex.blood_alloc(floats * 4, 16) >>> 0 : 1024);
@@ -698,6 +766,7 @@ net.on("welcome", (msg) => {
   renderVideoBar(true);
   if (first) addSysMsg("Welcome to Nestwork! Walk with WASD or click, and step close to teammates to talk.");
   S.readyFlag = true;
+  bootLoader.done("Welcome in");
   busEmit("join", msg);
   busEmit("sync", { channel: "*", data: S.syncState, welcome: true });
 });
@@ -1972,5 +2041,6 @@ if (params.get("auto") === "1" || params.has("name")) {
   if (params.get("auto") === "1") joinOffice(name, avatar);
   else $("name-input").value = name;
 } else {
-  setTimeout(() => $("name-input").focus(), 350);
+  bootLoader.set(60, "Ready when you are");
+  setTimeout(() => { bootLoader.done("Ready when you are"); $("name-input").focus(); }, 250);
 }

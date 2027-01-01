@@ -40,3 +40,10 @@ banner/wave prompt/error cards sit below the top bar + zoom pill, and
 the hearing roster drops below the zoom pill on mobile. Toasts stay
 removed; English-only, one shared room, published map and art wave
 untouched.
+
+Bonus (separate from the 10 steps): fullscreen loading screen with an
+animated garden-atrium scene (arches, sun, pond koi, plants), real
+stage progress (renderer, core, map, connect, welcome), error/retry
+state, reduced-motion support, and a fade/scale exit into the game.
+Evidence: `work/loader/loader-mobile.png`, `loader-desktop.png`,
+`loader-error-mobile.png`, `loader-transition-mobile.png`.
