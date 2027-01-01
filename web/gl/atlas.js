@@ -793,24 +793,31 @@ function rugSprite(c, w, h, base, accent) {
     line(c, w - 2, fy, w - 16, fy + (i % 2 ? -3 : 3));
   }
 }
-function doorMat(c, w, h) {
-  c.fillStyle = '#5d6b5a'; rr(c, 0, 4, w, h - 4, 18); c.fill();
-  c.fillStyle = '#71806c'; rr(c, 0, 0, w, h - 4, 18); c.fill();
-  c.strokeStyle = 'rgba(240,230,200,0.7)'; c.lineWidth = 5; rr(c, 14, 12, w - 28, h - 28, 12); c.stroke();
-  c.fillStyle = 'rgba(240,230,200,0.85)';
-  for (let i = 0; i < 5; i++) { circ(c, w * (.2 + i * .15), h / 2 - 2, 9); c.fill(); }
-  c.strokeStyle = 'rgba(240,230,200,0.5)'; c.lineWidth = 3.5; c.setLineDash([9, 7]);
-  rr(c, 26, 22, w - 52, h - 48, 10); c.stroke();
-  c.setLineDash([]);
-  // leaf sprigs in the corners
-  c.fillStyle = 'rgba(200,230,190,0.85)';
-  for (const [lx, ly, s] of [[.09, .30, 1], [.91, .30, -1], [.09, .68, 1], [.91, .68, -1]])
-    for (let i = 0; i < 3; i++) { ell(c, w * lx + s * i * 11, h * ly - i * 6, 6, 12, s * .7); c.fill(); }
-  const R = rng(43);
-  for (let i = 0; i < 60; i++) {
-    c.fillStyle = R() > .5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.10)';
-    c.fillRect(R() * w, R() * (h - 6), 3, 3);
-  }
+// Clean doorway threshold: a slim brass strip inset in the floor
+// with a soft shadow line either side. Mostly transparent so the
+// two room floors meet naturally - no carpet strip between rooms.
+// `vertical` draws the strip along the other axis for E-W doorways.
+function doorMat(c, w, h, vertical = false) {
+  c.save();
+  if (vertical) { c.translate(w / 2, h / 2); c.rotate(Math.PI / 2); c.translate(-h / 2, -w / 2); const t = w; w = h; h = t; }
+  const cy = h / 2;
+  // recessed shadow groove
+  c.fillStyle = 'rgba(40,30,20,0.28)';
+  rr(c, 2, cy - h * 0.16, w - 4, h * 0.32, h * 0.14); c.fill();
+  // walnut edge rails
+  c.fillStyle = '#6e4f33';
+  rr(c, 2, cy - h * 0.13, w - 4, h * 0.26, h * 0.11); c.fill();
+  // brass strip with a centre highlight
+  const g = c.createLinearGradient(0, cy - h * 0.07, 0, cy + h * 0.07);
+  g.addColorStop(0, '#e8c97a'); g.addColorStop(0.5, '#c9a24d'); g.addColorStop(1, '#9a7a34');
+  c.fillStyle = g;
+  rr(c, 6, cy - h * 0.07, w - 12, h * 0.14, h * 0.06); c.fill();
+  c.fillStyle = 'rgba(255,244,200,0.75)';
+  rr(c, 10, cy - h * 0.022, w - 20, h * 0.045, h * 0.02); c.fill();
+  // end caps + screws
+  c.fillStyle = '#7d6234';
+  for (const ex of [w * 0.045, w * 0.955]) { circ(c, ex, cy, h * 0.055); c.fill(); }
+  c.restore();
 }
 function roundTable(c, w, h) {
   const cx = w / 2;
@@ -3406,7 +3413,8 @@ export function buildAtlas() {
   add('rug_game', 256, 192, (g, w, h) => rugSprite(g, w, h, '#2c3a6b', '#e8a2c0'));
   add('rug_studio', 256, 192, (g, w, h) => rugSprite(g, w, h, '#3f5f5f', '#bfe3da'));
   add('rug_focus', 256, 192, (g, w, h) => rugSprite(g, w, h, '#5d5480', '#e6ddf5'));
-  add('door_mat', 224, 112, doorMat);
+  add('door_mat', 260, 100, (g, w, h) => doorMat(g, w, h, false));
+  add('door_mat_v', 100, 260, (g, w, h) => doorMat(g, w, h, true));
   add('wall_front', 192, 192, wallFront);
   add('wall_top', 192, 72, wallTop);
 

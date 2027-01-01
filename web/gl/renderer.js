@@ -978,38 +978,86 @@ export function createRenderer(canvas) {
       const av = clamp(p.avatar | 0, 0, 7);
       quadRotW(bodyX, baseY, bw, bh, U('avatar' + av + '_' + dir), tilt, 1, 1, 1, 1);
     }
-    // Grandma's tools + cleaning particles
-    if (p.npc && p.task === 'sweep') {
-      const swing = Math.sin(time * 2.6);
-      const side = dir === 3 ? 1 : dir === 2 ? -1 : (swing > 0 ? 1 : -1);
-      const bx = x + side * (0.34 + Math.abs(swing) * 0.16);
-      quadRotW(bx, y + 0.34, 0.52, 1.05, U('broom'), side * (0.38 + swing * 0.22), 1, 1, 1, 1);
-      if (quality > 0) for (let i = 0; i < 7; i++) {
-        const cyc = frac(time / 1.1 + i / 7);
-        const px2 = bx + side * (0.1 + cyc * 0.45) + Math.sin(i * 7.3) * 0.08;
-        const py2 = y + 0.30 - cyc * 0.28;
-        const ps = 0.05 + cyc * 0.11;
-        glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DISC, 0.92, 0.86, 0.74,
-          0.5 * (1 - cyc));
+    // Grandma's tools + cleaning particles. The broom is anchored
+    // by its head on the floor and its handle through her hands:
+    // quadRotW rotates around the bottom-centre (the straw head), so
+    // given head point H and handle-top point T the rotation is
+    // atan2(Tx-Hx, Hy-Ty) and the length is |T-H|. Hands are drawn
+    // as skin discs over the handle so the grip reads clearly.
+    if (p.npc) {
+      const fx = dir === 3 ? 1 : dir === 2 ? -1 : 0;
+      const fy = dir === 0 ? 1 : dir === 1 ? -1 : 0;
+      const hand = (hx, hy) => {
+        quadW(hx - 0.085, hy - 0.075, 0.17, 0.15, DISC, 0.95, 0.77, 0.61, 1);
+        quadW(hx - 0.05, hy - 0.045, 0.10, 0.09, DISC, 0.98, 0.83, 0.68, 1);
+      };
+      const broom = (hx, hy, tx, ty, wdt) => {
+        const len = Math.hypot(tx - hx, ty - hy);
+        quadRotW(hx, hy, wdt, len, U('broom'),
+          Math.atan2(tx - hx, hy - ty), 1, 1, 1, 1);
+        return len;
+      };
+      if (p.task === 'sweep') {
+        // Head sweeps an arc on the floor in front of her; hands
+        // follow at a fraction of the arc, handle stays in her grip.
+        const swing = Math.sin(time * 2.6);
+        const arcX = fx !== 0 ? fx * 0.58 : swing * 0.58;
+        const arcY = fy !== 0 ? 0.36 + fy * 0.10 : 0.36 + swing * 0.16;
+        const hx = x + arcX, hy = y + arcY;
+        // swept-clean arc trail on the floor
+        quadW(hx - 0.34, hy - 0.10, 0.68, 0.24, DISC, 0.35, 0.28, 0.18, 0.22);
+        const handX = x + arcX * 0.38, handY = y - 0.16;
+        const topX = handX + (handX - hx) * 0.55;
+        const topY = handY + (handY - hy) * 0.55;
+        broom(hx, hy, topX, topY, 0.60);
+        hand(handX, handY);
+        hand(handX + (hx - handX) * 0.34, handY + (hy - handY) * 0.34);
+        // dust puffs kicked up at the straw contact point
+        if (quality > 0) for (let i = 0; i < 8; i++) {
+          const cyc = frac(time / 1.0 + i / 8);
+          const px2 = hx + Math.sin(i * 7.3) * 0.16 + swing * cyc * 0.22;
+          const py2 = hy - 0.04 - cyc * 0.30;
+          const ps = 0.05 + cyc * 0.13;
+          glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DISC, 0.93, 0.87, 0.75,
+            0.55 * (1 - cyc));
+        }
+      } else if (p.task === 'dust') {
+        // Duster tip touches the surface in front of her and wipes
+        // side to side; handle runs back into her hand.
+        const wave = Math.sin(time * 5.2);
+        const side = fx !== 0 ? fx : 1;
+        const tipX = x + (fx !== 0 ? fx * 0.62 : wave * 0.30);
+        const tipY = baseY - bh * 0.80 + (fx !== 0 ? wave * 0.14 : Math.abs(wave) * 0.05);
+        const handX = x + side * 0.26, handY = y - 0.18;
+        const cx = (tipX + handX) / 2, cy = (tipY + handY) / 2;
+        const len = Math.hypot(tipX - handX, tipY - handY) * 1.25;
+        quadRotC(cx, cy, 0.44, len, U('duster'),
+          Math.atan2(-(tipX - handX), -(tipY - handY)), 1, 1, 1, 1);
+        hand(handX, handY);
+        // sparkle + contact ring at the wipe point
+        quadW(tipX - 0.16, tipY - 0.10, 0.32, 0.20, RING, 1, 0.95, 0.70, 0.55);
+        if (quality > 0) for (let i = 0; i < 7; i++) {
+          const cyc = frac(time / 0.9 + i / 7);
+          const px2 = tipX + Math.sin(i * 5.1 + time * 2) * 0.20;
+          const py2 = tipY - 0.06 - cyc * 0.38;
+          const ps = 0.045 + cyc * 0.055;
+          glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DOT, 1.0, 0.92, 0.62,
+            0.9 * (1 - cyc));
+        }
+      } else if (p.task === 'walk') {
+        // Carried grounded: straw head skims the floor beside her,
+        // handle up through her hand, gentle bob with her steps.
+        const side = dir === 2 ? -1 : 1;
+        const hx = x + side * 0.44, hy = y + 0.34 + Math.abs(step) * 0.03;
+        const handX = x + side * 0.30, handY = y - 0.14 + step * 0.03;
+        const topX = handX + (handX - hx) * 0.8;
+        const topY = handY + (handY - hy) * 0.8;
+        broom(hx, hy, topX, topY, 0.46);
+        hand(handX, handY);
+      } else if (p.task === 'rest') {
+        // Broom leans against the bench, head on the floor.
+        broom(x + 0.92, y + 0.36, x + 0.58, y - 0.62, 0.46);
       }
-    } else if (p.npc && p.task === 'dust') {
-      const side = dir === 3 ? 1 : dir === 2 ? -1 : 1;
-      const wave = Math.sin(time * 5.2);
-      const dx2 = x + side * 0.48, dy2 = baseY - bh * 0.72 + wave * 0.13;
-      quadRotC(dx2, dy2, 0.42, 0.62, U('duster'), side * (0.5 + wave * 0.35), 1, 1, 1, 1);
-      if (quality > 0) for (let i = 0; i < 6; i++) {
-        const cyc = frac(time / 0.9 + i / 6);
-        const px2 = dx2 + Math.sin(i * 5.1 + time * 2) * 0.22;
-        const py2 = dy2 - 0.15 - cyc * 0.4;
-        const ps = 0.045 + cyc * 0.05;
-        glowW(px2 - ps / 2, py2 - ps / 2, ps, ps, DOT, 1.0, 0.92, 0.62,
-          0.85 * (1 - cyc));
-      }
-    } else if (p.npc && p.task === 'walk') {
-      // carries her broom while wandering
-      const side = dir === 2 ? -1 : 1;
-      quadRotW(x + side * 0.42, y + 0.30, 0.44, 0.92, U('broom'),
-        side * 0.30 + step * 0.06, 1, 1, 1, 1);
     }
     // wave hand / dance notes / hearts (emote 3)
     if (waving && !custom) {
@@ -1481,7 +1529,8 @@ export function createRenderer(canvas) {
         quadW(o.x - 0.04, o.y + 0.05, o.w + 0.08, o.h, ROUNDED, 0.08, 0.05, 0.04, 0.28);
         quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.97);
       } else if (o.type === 16) {
-        quadW(o.x, o.y, o.w, o.h, U('door_mat'), 1, 1, 1, 0.97);
+        // Clean brass threshold; vertical variant for E-W doorways.
+        quadW(o.x, o.y, o.w, o.h, U(o.w >= o.h ? 'door_mat' : 'door_mat_v') || U('door_mat'), 1, 1, 1, 0.97);
       } else {
         // Flat lobby variant (type 33 rug_round -> rug_round_lobby),
         // falling back to the base sprite if the atlas lacks it.

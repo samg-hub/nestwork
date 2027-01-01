@@ -35,6 +35,10 @@ collaboration studio.
 - 300 overnight improvements (rooms/lighting 90, Ludo + Backgammon 60,
   UI/UX 70, characters 40, QA/polish 40), each with evidence:
   see `docs/IMPROVEMENTS-300.md`
+- Grandma Rose, the cleaning NPC, pathfinds through doorways (BFS on the
+  map grid) to sweep, dust and rest by the pond; every doorway is a wide
+  2.6-tile gap with a clean brass threshold and furniture kept out of
+  circulation (audited by `tools/qa-corridors.mjs`)
 - Chat is a compact bottom sheet on desktop and mobile; hold V to talk
   (microphone only, never camera), C toggles the camera
 
@@ -75,6 +79,8 @@ node tools/qa2.mjs             # automated two-user QA + screenshots in work/qa2
 node tools/qa-english-only.mjs # English-only / no-RTL scan of source and docs
 node tools/qa-static.mjs       # syntax, HTML a11y basics, dist drift, perf budget
 node tools/qa-map-audit.mjs    # Wasm map audit: seats, overlaps, paths, reachability
+node tools/qa-corridors.mjs    # doorway clear widths, all-pairs room routes, Grandma path
+node tools/qa-corridor-shots.mjs # choke-point + Grandma screenshots, desktop/mobile
 node tools/qa-night300-shots.mjs # every zone + UI states, desktop/mobile screenshots
 node tools/qa-contact-sheet.mjs  # HTML contact sheet for a screenshot directory
 node tools/load-test.mjs       # 30 simulated clients against the local server
