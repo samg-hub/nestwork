@@ -405,28 +405,60 @@ async function initEngine() {
   S.spatialPtr = alloc(8);
   S.objects = readObjects();
   S.zones = readZones();
-  // Published map-editor override: replaces objects for the renderer
-  // and (via office_set_objects) for Blood collision/sitting/pathing.
+  // Published map-editor override — ONE authoritative map. The
+  // published list is pushed into the Blood core (collision, seats,
+  // pathfinding, interact) and then read BACK from the core; the
+  // renderer and every JS consumer use that readback, so drawn
+  // positions can never diverge from playable positions.
+  // NOTE the wasm ABI: a Blood slice argument is (ptr, len), so
+  // office_set_objects takes (handle, ptr, count*7, count). Passing
+  // only (handle, ptr, count) silently applied zero objects and left
+  // Blood on the default map while the renderer drew the published
+  // one — seats stayed at their old places. Verify the applied
+  // count and the readback before trusting the override.
   try {
     const mr = await fetch("/api/map", { cache: "no-store" });
     const mj = mr.ok ? await mr.json() : null;
-    if (mj?.objects?.length && typeof ex.office_set_objects === "function") {
+    if (Array.isArray(mj?.objects) && typeof ex.office_set_objects === "function"
+        && typeof ex.office_current_objects === "function") {
       const objs = mj.objects.slice(0, 900);
-      const v = f32View(S.objectsPtr, objs.length * 7);
+      const v = f32View(S.objectsPtr, Math.max(1, objs.length * 7));
       objs.forEach((o, i) => {
         v[i * 7] = o.type; v[i * 7 + 1] = o.x; v[i * 7 + 2] = o.y;
         v[i * 7 + 3] = o.w; v[i * 7 + 4] = o.h;
         v[i * 7 + 5] = o.solid ? 1 : 0; v[i * 7 + 6] = o.interact || 0;
       });
-      ex.office_set_objects(S.handle, S.objectsPtr, objs.length);
-      S.objects = objs.map((o) => ({ ...o, type: o.type | 0, solid: o.solid ? 1 : 0, interact: o.interact | 0 }));
+      const applied = ex.office_set_objects(S.handle, S.objectsPtr, objs.length * 7, objs.length) | 0;
+      const back = readCurrentObjects();
+      if (applied === objs.length && back.length === objs.length) {
+        // Blood stores the 7 core fields; merge editor-only extras
+        // (flip/color) back in by index for the renderer.
+        S.objects = back.map((o, i) => ({ ...objs[i], ...o }));
+        S.publishedMap = true;
+      } else {
+        // Never split-brain: if the core did not take the whole map,
+        // keep the default map for BOTH rendering and gameplay.
+        console.error("published map rejected by core", applied, back.length, objs.length);
+        ex.office_clear_objects?.(S.handle);
+        S.objects = readObjects();
+      }
     }
-  } catch (_) { /* default map stays */ }
+  } catch (_) { /* default map stays, for rendering and gameplay alike */ }
   readScene();
 }
 function f32View(ptr, len) { return new Float32Array(S.wasm.memory.buffer, ptr, len); }
 function readObjects() {
   const n = S.wasm.office_objects(S.objectsPtr, 16384) | 0;
+  const v = f32View(S.objectsPtr, Math.min(n, 2340) * 7);
+  const out = [];
+  for (let i = 0; i < n && i * 7 + 6 < v.length; i++) {
+    const o = i * 7;
+    out.push({ type: v[o] | 0, x: v[o + 1], y: v[o + 2], w: v[o + 3], h: v[o + 4], solid: v[o + 5] | 0, interact: v[o + 6] | 0 });
+  }
+  return out;
+}
+function readCurrentObjects() {
+  const n = S.wasm.office_current_objects(S.handle, S.objectsPtr, 16384) | 0;
   const v = f32View(S.objectsPtr, Math.min(n, 2340) * 7);
   const out = [];
   for (let i = 0; i < n && i * 7 + 6 < v.length; i++) {
@@ -1220,12 +1252,21 @@ function updateZoneAndInteract(scene) {
 }
 
 // ---------- feed the fish ----------
-// Terrace pond rect (type 18 object): x32..39, y36..40.
-const POND = { x: 32, y: 36, w: 7, h: 4 };
+// The pond is wherever the authoritative map puts the nearest
+// type-18 component — never a hardcoded rect, so moving/deleting
+// the pond in the editor moves/removes feeding with it.
+function nearestPond(x, y) {
+  let best = null, bestD = Infinity;
+  for (const o of S.objects) {
+    if (o.type !== 18) continue;
+    const d = rectDistance(x, y, o);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  return best;
+}
 function pondDistance(x, y) {
-  const dx = Math.max(POND.x - x, 0, x - (POND.x + POND.w));
-  const dy = Math.max(POND.y - y, 0, y - (POND.y + POND.h));
-  return Math.hypot(dx, dy);
+  const pond = nearestPond(x, y);
+  return pond ? rectDistance(x, y, pond) : Infinity;
 }
 function updateFeedButton(scene) {
   const btn = $("feed-btn");
@@ -1239,12 +1280,14 @@ function feedFish() {
   if (pondDistance(S.scene.x, S.scene.y) >= 2.4) return;
   // Pellets land on the water nearest the player, inset from the
   // pond edge so the koi gather on the player's side.
-  const cx = POND.x + POND.w / 2, cy = POND.y + POND.h / 2;
+  const pond = nearestPond(S.scene.x, S.scene.y);
+  if (!pond) return;
+  const cx = pond.x + pond.w / 2, cy = pond.y + pond.h / 2;
   let dx = S.scene.x - cx, dy = S.scene.y - cy;
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
-  const fx = cx + dx * (POND.w / 2 - 1.1);
-  const fy = cy + dy * (POND.h / 2 - 0.8);
+  const fx = cx + dx * Math.max(0, pond.w / 2 - 1.1);
+  const fy = cy + dy * Math.max(0, pond.h / 2 - 0.8);
   S.feed = { x: fx, y: fy, at: performance.now() };
   S.feedCooldownUntil = performance.now() + 6000;
   try { net.feed(fx, fy); } catch (_) {}
@@ -1913,6 +1956,8 @@ window.__office = {
   join: (name, avatar) => joinOffice(name, avatar ?? 0),
   grandma: () => grandmaState(Date.now() / 1000, S.objects),
   objects: () => S.objects.map((o) => ({ ...o })),
+  coreObjects: () => readCurrentObjects(),
+  publishedMap: () => !!S.publishedMap,
   feedFish: () => feedFish(),
   feedState: () => S.feed ? { ...S.feed, age: (performance.now() - S.feed.at) / 1000 } : null,
 };

@@ -60,6 +60,7 @@ pub struct Office {
     pub peers: Vec<Peer>
     pub path: Vec<f64>
     pub custom: Vec<Obj>
+    pub custom_active: bool = false
 }
 
 @derive(Copy)
@@ -79,6 +80,7 @@ priv fn new_office() -> Office {
         peers: Vec.filled<Peer>(32u64, Peer {}),
         path: Vec.new<f64>(),
         custom: Vec.new<Obj>(),
+        custom_active: false,
     }
 }
 
@@ -585,7 +587,7 @@ priv fn objects() -> Vec<Obj> {
 // replace the built-in map for collision, sitting, pathfinding and
 // interact detection, so an edited map plays exactly as drawn.
 priv fn objs_of(o: Office) -> Vec<Obj> {
-    if o.custom.len() > 0u64 {
+    if o.custom_active {
         o.custom
     } else {
         objects()
@@ -1694,9 +1696,13 @@ pub fn office_c4_winner(lo: u32, mid: u32, hi: u32) -> u32 {
 }
 
 // Replace the map with editor-published objects (7 f32 each, same
-// layout as office_objects). count 0 restores the built-in map.
+// layout as office_objects). An empty published map stays empty;
+// office_clear_objects restores the built-in map.
+// Returns how many objects were applied, so the JS host can verify
+// the published map really reached the core (a slice argument is
+// ptr+len on the wasm ABI: hosts must pass data.len() = count*7).
 @export("office_set_objects")
-pub fn office_set_objects(handle: u64, data: [f32], count: u32) {
+pub fn office_set_objects(handle: u64, data: [f32], count: u32) -> u32 {
     let o = std.hot.box_take<Office>(handle)
     let custom = Vec.new<Obj>()
     let i = 0u64
@@ -1710,8 +1716,49 @@ pub fn office_set_objects(handle: u64, data: [f32], count: u32) {
         })
         i = i + 1u64
     }
+    let applied = custom.len().to_u32()
     o.custom = move custom
+    o.custom_active = true
     std.hot.box_put<Office>(handle, move o)
+    applied
+}
+
+@export("office_clear_objects")
+pub fn office_clear_objects(handle: u64) {
+    let o = std.hot.box_take<Office>(handle)
+    o.custom = Vec.new<Obj>()
+    o.custom_active = false
+    std.hot.box_put<Office>(handle, move o)
+}
+
+// The authoritative object list for this office: the editor-published
+// map when one is set, otherwise the built-in map. Same layout as
+// office_objects. Hosts render THIS list, so what is drawn is exactly
+// what collision/sitting/pathfinding use — one map, no stale layer.
+@export("office_current_objects")
+pub fn office_current_objects(handle: u64, mut out: [f32]) -> u32 {
+    let o = std.hot.box_take<Office>(handle)
+    let objs = objs_of(o)
+    let result = if out.len() < objs.len() * 7u64 {
+        0u32
+    } else {
+        let i = 0u64
+        while i < objs.len() {
+            let ob = objs[i]
+            let base = i * 7u64
+            out[base] = ob.t.to_f32()
+            out[base + 1u64] = ob.x.to_f32()
+            out[base + 2u64] = ob.y.to_f32()
+            out[base + 3u64] = ob.w.to_f32()
+            out[base + 4u64] = ob.h.to_f32()
+            out[base + 5u64] = ob.solid.to_f32()
+            out[base + 6u64] = ob.interact.to_f32()
+            i = i + 1u64
+        }
+        objs.len().to_u32()
+    }
+    std.hot.box_put<Office>(handle, move o)
+    result
 }
 
 // Each object: type, x, y, w, h, solid, interact_id. Returns the object
@@ -2684,5 +2731,73 @@ test "exports through handles work end to end" {
     assert office_sit(handle, 0u32) == 0u32
     assert office_ttt_winner(21u32) == 1u32
     assert office_c4_winner(0u32, 0u32, 0u32) == 0u32
+    office_destroy(handle)
+}
+
+test "published map replaces seats collision pathing and interact" {
+    let handle = office_create()
+    // Custom map: one chair at (10,10), solid desk east of it, a solid
+    // wall sealing x=14, coffee machine interact at (20,20). Nothing
+    // from the built-in map may survive.
+    let data = Vec.filled<f32>(28u64, 0.0f32)
+    let rows = [
+        [2.0f32, 10.0f32, 10.0f32, 0.7f32, 0.7f32, 0.0f32, 0.0f32],
+        [1.0f32, 12.0f32, 10.0f32, 2.0f32, 1.0f32, 1.0f32, 0.0f32],
+        [0.0f32, 14.0f32, 0.0f32, 0.4f32, 50.0f32, 1.0f32, 0.0f32],
+        [8.0f32, 20.0f32, 20.0f32, 0.8f32, 0.8f32, 1.0f32, 3.0f32],
+    ]
+    let r = 0u64
+    while r < 4u64 {
+        let c = 0u64
+        while c < 7u64 {
+            data[r * 7u64 + c] = rows[r][c]
+            c = c + 1u64
+        }
+        r = r + 1u64
+    }
+    assert office_set_objects(handle, data.items.slice(0u64, data.len()), 4u32) == 4u32
+    // Authoritative readback is the custom map, not the default.
+    let out = Vec.filled<f32>(64u64, 0.0f32)
+    assert office_current_objects(handle, mut out.items.slice_mut(0u64, out.len())) == 4u32
+    assert near_eq(out[0].to_f64(), 2.0, 0.001)
+    assert near_eq(out[1].to_f64(), 10.0, 0.001)
+    // Sit on the moved chair.
+    office_teleport(handle, 10.35f32, 11.2f32)
+    assert office_sit(handle, 1u32) == 1u32
+    let scene = Vec.filled<f32>(472u64, 0.0f32)
+    assert office_scene2(handle, mut scene.items.slice_mut(0u64, scene.len())) == 472u32
+    assert near_eq(scene[0].to_f64(), 10.35, 0.01)
+    assert near_eq(scene[1].to_f64(), 10.35, 0.01)
+    assert office_sit(handle, 0u32) == 0u32
+    // A default-map seat location has no seat any more.
+    office_teleport(handle, 12.0f32, 36.4f32)
+    assert office_sit(handle, 1u32) == 0u32
+    // Collision: walk east into the moved desk, stop at its west face.
+    office_teleport(handle, 11.0f32, 10.5f32)
+    let i = 0u64
+    while i < 120u64 {
+        office_step(handle, 8u32, 16u32)
+        i = i + 1u64
+    }
+    assert office_scene2(handle, mut scene.items.slice_mut(0u64, scene.len())) == 472u32
+    assert scene[0].to_f64() < 11.75
+    // Pathfinding cannot cross the published wall.
+    office_teleport(handle, 10.0f32, 20.0f32)
+    office_set_target(handle, 20.0f32, 20.0f32)
+    assert office_scene2(handle, mut scene.items.slice_mut(0u64, scene.len())) == 472u32
+    assert near_eq(scene[17].to_f64(), 0.0, 0.001)
+    // Interact follows the published coffee machine.
+    office_teleport(handle, 19.0f32, 20.4f32)
+    assert office_scene2(handle, mut scene.items.slice_mut(0u64, scene.len())) == 472u32
+    assert near_eq(scene[8].to_f64(), 3.0, 0.001)
+    // An empty published map is really empty (no default ghosts)...
+    assert office_set_objects(handle, data.items.slice(0u64, 0u64), 0u32) == 0u32
+    assert office_current_objects(handle, mut out.items.slice_mut(0u64, 64u64)) == 0u32
+    office_teleport(handle, 12.0f32, 36.4f32)
+    assert office_sit(handle, 1u32) == 0u32
+    // ...and clearing restores the built-in map.
+    office_clear_objects(handle)
+    assert office_current_objects(handle, mut out.items.slice_mut(0u64, 64u64)) == 0u32
+    assert office_sit(handle, 1u32) == 1u32
     office_destroy(handle)
 }

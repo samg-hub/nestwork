@@ -3,9 +3,6 @@ Package {
     version: "0.2.0"
     entry: "hamneshin.main"
     ffi: Ffi {
-        symbols: ["office_create", "office_destroy", "office_step", "office_set_status", "office_teleport", "office_set_peer", "office_set_peer2", "office_set_target", "office_clear_target", "office_sit", "office_spatial", "office_scene", "office_scene2", "office_ttt_winner", "office_c4_winner", "office_objects", "office_zones", "office_set_objects"]
-        common: Link {
-            ld_flags: ["--allow-undefined"]
-        }
+        symbols: ["office_create", "office_destroy", "office_step", "office_set_status", "office_teleport", "office_set_peer", "office_set_peer2", "office_set_target", "office_clear_target", "office_sit", "office_spatial", "office_scene", "office_scene2", "office_ttt_winner", "office_c4_winner", "office_objects", "office_zones", "office_set_objects", "office_current_objects", "office_clear_objects"]
     }
 }

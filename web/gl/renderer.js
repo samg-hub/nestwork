@@ -1482,6 +1482,12 @@ export function createRenderer(canvas) {
     // ---- wall decor, terrace string lights ----
     for (const [name, dx2, dy2, dw2, dh2] of DECOR) {
       if (!R[name] || !inView(dx2, dy2, dw2, dh2, 1)) continue;
+      // Decor hangs on a real wall component: if the editor moved or
+      // deleted that wall, the clock goes with it (no floating layer).
+      const onWall = objects.some((o) => (o.type === 0 || o.type === 15)
+        && dx2 + dw2 > o.x - 0.6 && dx2 < o.x + o.w + 0.6
+        && dy2 + dh2 > o.y - 0.6 && dy2 < o.y + o.h + 0.6);
+      if (!onWall) continue;
       quadW(dx2, dy2, dw2, dh2, R[name], 1, 1, 1, 0.98);
       if (name === 'wall_clock') drawClockHands(dx2 + dw2 / 2, dy2 + dh2 / 2, dw2 * 0.40);
       if (pal.ceil > 0.4) // picture light wash at dusk/night

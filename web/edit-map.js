@@ -214,6 +214,10 @@ function renderWorld(c, viewL, viewT, viewR, viewB) {
   // wall clocks (decor, live hands like the game)
   for (const [name, dx, dy, dw, dh] of DECOR) {
     if (!inView(dx, dy, dw, dh, 1)) continue;
+    const onWall = objects.some((o) => (o.type === 0 || o.type === 15)
+      && dx + dw > o.x - 0.6 && dx < o.x + o.w + 0.6
+      && dy + dh > o.y - 0.6 && dy < o.y + o.h + 0.6);
+    if (!onWall) continue;
     drawQuad({ name, x: dx, y: dy, w: dw, h: dh, alpha: 0.98 }, c);
     if (name === "wall_clock") {
       const now = new Date(), cx = dx + dw / 2, cy = dy + dh / 2, rad = dw * 0.40;

@@ -33,6 +33,7 @@ const BODY_CLEAR = 0.42; // grid cells closer than this to a solid are blocked
 const SEG_CLEAR = 0.36;  // string-pulled segments keep this clearance
 
 let SEGMENTS = null;
+let SEGMENTS_KEY = "";
 let total = 0;
 export let GRANDMA_LOOP_SECONDS = 0;
 
@@ -42,6 +43,29 @@ const rectDist = (px, py, o) => Math.hypot(
 
 function buildRoute(objects) {
   const solids = objects.filter((o) => o.solid);
+  // Stops follow the authoritative (possibly editor-published) map:
+  // the rest stop sits on the bench nearest the pond, facing it; if
+  // the pond/bench was moved or deleted she rests by what exists.
+  const stops = STOPS.map((st) => [...st]);
+  const pond = objects.find((o) => o.type === 18);
+  if (pond) {
+    const pcx = pond.x + pond.w / 2, pcy = pond.y + pond.h / 2;
+    let bench = null, bd = Infinity;
+    for (const o of objects) {
+      if (o.type !== 19) continue;
+      const d = Math.hypot(o.x + o.w / 2 - pcx, o.y + o.h / 2 - pcy);
+      if (d < bd) { bd = d; bench = o; }
+    }
+    const rest = stops.find((st) => st[2] === 'rest');
+    if (rest && bench && bd < 6) {
+      rest[0] = bench.x + bench.w / 2;
+      rest[1] = bench.y + bench.h / 2;
+      const dx = pcx - rest[0], dy = pcy - rest[1];
+      rest[4] = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 3 : 2) : (dy > 0 ? 0 : 1);
+    } else if (rest) {
+      rest[0] = pcx; rest[1] = pond.y + pond.h + 1.2; rest[4] = 1;
+    }
+  }
   const clearAt = (x, y) => {
     let m = Infinity;
     for (const o of solids) { const d = rectDist(x, y, o); if (d < m) m = d; }
@@ -82,7 +106,7 @@ function buildRoute(objects) {
         q.push([nx, ny]);
       }
     }
-    if (prev[ty * GW + tx] === -2) return [[ax, ay], [bx, by]]; // unreachable: should not happen
+    if (prev[ty * GW + tx] === -2) return [[ax, ay], [ax, ay]]; // sealed by an edited map: stay put, never clip through
     const cells = [];
     for (let cur = ty * GW + tx; cur !== -1; cur = prev[cur])
       cells.push([cur % GW, Math.floor(cur / GW)]);
@@ -112,11 +136,19 @@ function buildRoute(objects) {
     return out;
   };
 
+  // Snap every stop out of any solid the editor may have moved onto
+  // it, so task positions are always standable on the current map.
+  for (const st of stops) {
+    if (st[2] === 'rest') continue; // bench seat itself is the point
+    const [gx, gy] = nearestFree(st[0], st[1]);
+    st[0] = gx * CELL + CELL / 2;
+    st[1] = gy * CELL + CELL / 2;
+  }
   SEGMENTS = [];
   total = 0;
-  for (let i = 0; i < STOPS.length; i++) {
-    const from = STOPS[(i + STOPS.length - 1) % STOPS.length];
-    const to = STOPS[i];
+  for (let i = 0; i < stops.length; i++) {
+    const from = stops[(i + stops.length - 1) % stops.length];
+    const to = stops[i];
     const path = bfsPath(from[0], from[1], to[0], to[1]);
     let dist = 0;
     const cum = [0];
@@ -134,7 +166,15 @@ function buildRoute(objects) {
 }
 
 export function initGrandma(objects) {
-  if (!SEGMENTS && objects && objects.length) buildRoute(objects);
+  if (objects && objects.length) {
+    // Rebuild whenever the authoritative map changes (published edit).
+    const key = objects.length + ':' + objects.reduce(
+      (a, o) => a + o.type * 131 + o.x * 17 + o.y * 7 + o.w * 3 + o.h, 0).toFixed(2);
+    if (!SEGMENTS || key !== SEGMENTS_KEY) {
+      SEGMENTS_KEY = key;
+      buildRoute(objects);
+    }
+  }
   return !!SEGMENTS;
 }
 // Route introspection for QA: stops + planned polylines.

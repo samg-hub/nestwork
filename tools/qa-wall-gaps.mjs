@@ -59,12 +59,12 @@ for (let i = 0; i < no; i++) {
 const walls = objects.filter((o) => o.type === 0 || o.type === 15);
 
 // ---- floor rects: FLOOR_RECT from renderer.js when present ----
-const rendererSrc = fs.readFileSync(path.join(ROOT, 'web/gl/renderer.js'), 'utf8');
+const rendererSrc = fs.readFileSync(path.join(ROOT, 'web/gl/map-art.js'), 'utf8');
 let floorRect = null;
-const m = rendererSrc.match(/const FLOOR_RECT = (\[[\s\S]*?\n\]);/);
+const m = rendererSrc.match(/FLOOR_RECT = (\[[\s\S]*?\n\]);/);
 if (m) floorRect = eval(m[1]); // literal array of [x,y,w,h]|null per zone id
 console.log(floorRect
-  ? 'floor grid source: FLOOR_RECT overrides in renderer.js'
+  ? 'floor grid source: FLOOR_RECT overrides in map-art.js'
   : 'floor grid source: raw zone rects (no FLOOR_RECT yet)');
 
 // Rebuild the renderer's zoneGrid (smallest overlapping rect wins).
