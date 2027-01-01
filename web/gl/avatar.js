@@ -224,7 +224,7 @@ function grad(c, y0, y1, a, b) {
   g.addColorStop(0, a); g.addColorStop(1, b);
   return g;
 }
-const OUTLINE = 'rgba(43,32,28,0.20)';
+const OUTLINE = 'rgba(43,32,28,0.30)';
 
 /* ---------------- Avatar painting ---------------- */
 export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emote = 0, opts = null) {
@@ -308,26 +308,109 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   }
 
   /* ---- Hair behind the body (long / hijab / ponytail / bob) ---- */
+  // Strand strokes over a back panel so long/bob/hijab hair reads as hair,
+  // not a solid slab: dark grooves + one soft light sweep, wavy hem tips.
+  const backStrands = (x0, x1, y0, y1, n = 5) => {
+    c.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const x = x0 + (x1 - x0) * (n === 1 ? 0.5 : i / (n - 1));
+      c.strokeStyle = shade(hair, 0.78); c.lineWidth = 2;
+      c.beginPath(); c.moveTo(x, y0);
+      c.quadraticCurveTo(x + (i % 2 ? 3 : -3), (y0 + y1) / 2, x + (i % 2 ? -2 : 2), y1);
+      c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,240,220,0.30)'; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(x0 + (x1 - x0) * 0.28, y0 + 2);
+    c.quadraticCurveTo(x0 + (x1 - x0) * 0.2, (y0 + y1) / 2, x0 + (x1 - x0) * 0.3, y1 - 4);
+    c.stroke();
+  };
   if (l.hairStyle === 1 && !side) {
+    const hw = headR * 1.14, top = headY - headR * 0.55, bot = top + (back ? 88 : 76);
     c.fillStyle = shade(hair, 0.88);
-    rr(c, cx - headR * 1.14, headY - headR * 0.55, headR * 2.28, back ? 88 : 76, headR * 0.85); c.fill();
+    c.beginPath(); // tapered panel with a scalloped, wavy hem
+    c.moveTo(cx - hw, top + 18);
+    c.quadraticCurveTo(cx - hw, top, cx, top);
+    c.quadraticCurveTo(cx + hw, top, cx + hw, top + 18);
+    c.quadraticCurveTo(cx + hw - 2, bot - 14, cx + hw - 7, bot - 4);
+    for (let i = 0; i < 4; i++) { // hem scallops, right to left
+      const x = cx + hw - 7 - (i + 0.5) * ((hw * 2 - 14) / 4);
+      c.quadraticCurveTo(x, bot + 5, x - (hw * 2 - 14) / 8, bot - 4);
+    }
+    c.quadraticCurveTo(cx - hw + 2, bot - 14, cx - hw, top + 18);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
+    backStrands(cx - hw + 9, cx + hw - 9, top + 16, bot - 8, 5);
   }
   if (l.hairStyle === 1 && side) {
+    // Curved tapered fall attached to the back of the head (was a slab).
+    const bx = headX - flip * headR * 0.72, top = headY - headR * 0.72, bot = headY + 62;
     c.fillStyle = shade(hair, 0.88);
-    rr(c, headX - flip * headR * 1.05 - (flip < 0 ? 0 : headR * 0.62), headY - headR * 0.5, headR * 0.62, 80, headR * 0.3); c.fill();
+    c.beginPath();
+    c.moveTo(bx + flip * 12, top);
+    c.quadraticCurveTo(bx - flip * 14, top + 8, bx - flip * 15, headY + 18);
+    c.quadraticCurveTo(bx - flip * 15, bot - 12, bx - flip * 7, bot);
+    c.quadraticCurveTo(bx - flip * 1, bot - 7, bx + flip * 4, bot + 2);
+    c.quadraticCurveTo(bx + flip * 9, bot - 16, bx + flip * 10, headY + 16);
+    c.quadraticCurveTo(bx + flip * 11, top + 12, bx + flip * 12, top);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
+    c.lineCap = 'round';
+    for (const off of [-8, -1, 6]) {
+      c.strokeStyle = shade(hair, 0.76); c.lineWidth = 2;
+      c.beginPath(); c.moveTo(bx + flip * off, top + 14);
+      c.quadraticCurveTo(bx + flip * (off - 3), headY + 26, bx + flip * (off - 1), bot - 8);
+      c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,240,220,0.30)'; c.lineWidth = 3.6;
+    c.beginPath(); c.moveTo(bx - flip * 5, top + 12);
+    c.quadraticCurveTo(bx - flip * 9, headY + 24, bx - flip * 6, bot - 14); c.stroke();
   }
-  if (l.hairStyle === 4) { // covers the shoulders
+  if (l.hairStyle === 4) { // hijab drape over the shoulders, with folds
+    const hw = headR * 1.22, top = headY - headR * 0.4, bot = top + (back ? 86 : 68);
     c.fillStyle = shade(hair, 0.92);
-    rr(c, cx - headR * 1.22, headY - headR * 0.4, headR * 2.44, back ? 86 : 68, headR * 0.95); c.fill();
+    c.beginPath();
+    c.moveTo(cx - hw, top + 20);
+    c.quadraticCurveTo(cx - hw, top, cx, top);
+    c.quadraticCurveTo(cx + hw, top, cx + hw, top + 20);
+    c.quadraticCurveTo(cx + hw, bot - 10, cx + hw - 10, bot);
+    c.quadraticCurveTo(cx, bot + 7, cx - hw + 10, bot);
+    c.quadraticCurveTo(cx - hw, bot - 10, cx - hw, top + 20);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
+    if (back || side) backStrands(cx - hw + 11, cx + hw - 11, top + 18, bot - 6, 4);
+    else { // front drape folds either side of the chest
+      c.lineCap = 'round';
+      for (const s of [-1, 1]) for (const off of [24, 30]) {
+        c.strokeStyle = shade(hair, 0.78); c.lineWidth = 2;
+        c.beginPath(); c.moveTo(cx + s * off, headY + 20);
+        c.quadraticCurveTo(cx + s * (off + 3), headY + 40, cx + s * (off - 2), bot - 4);
+        c.stroke();
+      }
+    }
   }
-  if (l.hairStyle === 7) { // ponytail tail behind the shoulder
+  if (l.hairStyle === 7) { // ponytail tail behind the shoulder, tapered + strands
     const tx = side ? headX - flip * headR * 0.95 : cx + headR * 0.92;
-    capsule(c, tx, headY - headR * 0.55, tx + (side ? -flip * 4 : 7), headY + 52, 17, shade(hair, 0.9));
-    capsule(c, tx, headY - headR * 0.55, tx + (side ? -flip * 4 : 7), headY + 52, 11, hair);
+    const ex = tx + (side ? -flip * 5 : 8), ey = headY + 54;
+    capsule(c, tx, headY - headR * 0.55, ex, ey - 12, 18, OUTLINE);
+    capsule(c, tx, headY - headR * 0.55, ex, ey - 12, 15.5, shade(hair, 0.9));
+    capsule(c, tx - 2, headY - headR * 0.5, ex - 2, ey - 14, 8, hair);
+    capsule(c, ex, ey - 16, ex + (side ? -flip * 2 : 3), ey + 2, 7, shade(hair, 0.94)); // tip
+    c.strokeStyle = 'rgba(255,240,220,0.32)'; c.lineWidth = 3; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(tx - 4, headY - headR * 0.42);
+    c.quadraticCurveTo(tx - 5, headY + 18, ex - 4, ey - 18); c.stroke();
   }
-  if (l.hairStyle === 6 && !side) { // bob back panel
+  if (l.hairStyle === 6 && !side) { // bob back panel with a straight-cut hem
+    const hw = headR * 1.12, top = headY - headR * 0.6, bot = top + (back ? 62 : 54);
     c.fillStyle = shade(hair, 0.9);
-    rr(c, cx - headR * 1.12, headY - headR * 0.6, headR * 2.24, back ? 62 : 54, headR * 0.8); c.fill();
+    c.beginPath();
+    c.moveTo(cx - hw, top + 16);
+    c.quadraticCurveTo(cx - hw, top, cx, top);
+    c.quadraticCurveTo(cx + hw, top, cx + hw, top + 16);
+    c.lineTo(cx + hw - 3, bot - 5);
+    c.quadraticCurveTo(cx, bot + 3, cx - hw + 3, bot - 5);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
+    backStrands(cx - hw + 10, cx + hw - 10, top + 14, bot - 6, 5);
   }
   if (l.hairStyle === 11 && side) { // braid hangs behind the shoulder in profile
     for (let i = 0; i < 5; i++) {
@@ -339,24 +422,52 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
 
   /* ---- Legs ---- */
   const shoe = (x, y, dirSign, roll = 0) => {
-    // Two-tone sneaker: colored upper, white toe cap, sole stripe, laces.
+    // Sneaker with a real silhouette: heel counter, tongue opening, toe cap,
+    // accent swoosh stripe and a thick outlined sole (light shoes used to
+    // vanish against pale floors as a white ellipse).
     const sx = x + dirSign * 4 + roll;
-    c.fillStyle = outfit.shoe;
-    ell(c, sx, y, 11.5, 6); c.fill();
-    c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
-    c.fillStyle = 'rgba(255,255,255,0.92)'; // toe cap
-    ell(c, sx + dirSign * 6.5, y + 0.8, 5.2, 4.2); c.fill();
-    c.fillStyle = outfit.accent === '#ffffff' ? '#e4572e' : outfit.accent; // side stripe
-    ell(c, sx - dirSign * 2, y + 1.6, 6.5, 2); c.fill();
-    c.fillStyle = '#fffdf6'; // sole
-    ell(c, sx, y + 4.2, 11.5, 2.4); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.7; c.lineCap = 'round';
-    for (let i = 0; i < 2; i++) { // lace bars
+    const s = dirSign === 0 ? 1 : Math.sign(dirSign);
+    const front = Math.abs(dirSign) < 1; // front/back view: toe toward viewer
+    c.save(); c.translate(sx, y); c.scale(front ? s * 0.85 : s, 1); // front: toes turned out
+    c.fillStyle = 'rgba(43,32,28,0.18)'; // contact shadow under the sole
+    ell(c, 1, 6.4, 12.5, 2.2); c.fill();
+    c.fillStyle = '#fffdf6'; // sole with a darker welt line
+    rr(c, -12, 2.6, 25, 4.6, 2.3); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.7; c.stroke();
+    c.strokeStyle = 'rgba(43,32,28,0.35)'; c.lineWidth = 1.3;
+    c.beginPath(); c.moveTo(-10.5, 5.2); c.lineTo(11.5, 5.2); c.stroke();
+    c.fillStyle = outfit.shoe; // upper
+    c.beginPath();
+    c.moveTo(-11, 3.4);
+    c.quadraticCurveTo(-12, -3.5, -7, -5.2);          // heel counter
+    c.quadraticCurveTo(-2, -6.6, 2.5, -4.6);          // ankle collar dip
+    c.quadraticCurveTo(9, -3.2, 12.4, 0.6);           // vamp to toe
+    c.quadraticCurveTo(13.4, 2.6, 11.5, 3.6);
+    c.closePath(); c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
+    c.fillStyle = 'rgba(0,0,0,0.16)'; // heel shading
+    c.beginPath(); c.moveTo(-11, 3.4);
+    c.quadraticCurveTo(-12, -3.5, -7, -5.2); c.quadraticCurveTo(-5.4, 0, -6, 3.4);
+    c.closePath(); c.fill();
+    ell(c, -2.5, -5.4, 4.6, 2.1); // tongue / opening
+    c.fillStyle = shade(outfit.shoe, 0.72); c.fill();
+    c.fillStyle = outfit.accent === '#ffffff' ? '#e4572e' : outfit.accent;
+    c.beginPath(); // swoosh stripe sweeping to the toe
+    c.moveTo(-8, 1.8); c.quadraticCurveTo(1, -1.6, 10.5, 1.2);
+    c.quadraticCurveTo(1, 2.6, -7, 3.4); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.95)'; // toe cap
+    c.beginPath(); c.moveTo(6.5, -2.2);
+    c.quadraticCurveTo(11, -1.4, 12.4, 0.6); c.quadraticCurveTo(13.2, 2.6, 11.5, 3.6);
+    c.lineTo(7.5, 3.6); c.quadraticCurveTo(6, 0.4, 6.5, -2.2); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(43,32,28,0.28)'; c.lineWidth = 1.2; c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.95)'; c.lineWidth = 1.8; c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { // lace bars up the vamp
       c.beginPath();
-      c.moveTo(sx + dirSign * (1 + i * 3.4) - 2.4, y - 3.4 + i * 1.2);
-      c.lineTo(sx + dirSign * (1 + i * 3.4) + 2.4, y - 3.4 + i * 1.2);
+      c.moveTo(-0.5 + i * 3.1, -4.4 + i * 1.15);
+      c.lineTo(2.6 + i * 3.1, -3.4 + i * 1.15);
       c.stroke();
     }
+    c.restore();
   };
   // Soft dust puffs kicked up at each step peak while walking.
   if (walking) {
@@ -369,34 +480,73 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
     }
   }
   const leg = (hipX, kneeX, kneeY, ankX, ankY, dark) => {
-    const col = dark ? shade(outfit.pants, 0.82) : outfit.pants;
-    capsule(c, hipX, hipY, kneeX, kneeY, 18, OUTLINE);
-    capsule(c, kneeX, kneeY, ankX, ankY, 15.5, OUTLINE);
-    capsule(c, hipX, hipY, kneeX, kneeY, 15, col);
-    capsule(c, kneeX, kneeY, ankX, ankY, 12.5, col);
-    c.fillStyle = 'rgba(255,255,255,0.20)'; // pants cuff
-    ell(c, ankX, ankY + 1, 7, 3); c.fill();
+    const col = dark ? shade(outfit.pants, 0.8) : outfit.pants;
+    capsule(c, hipX, hipY, kneeX, kneeY, 19.5, OUTLINE);
+    capsule(c, kneeX, kneeY, ankX, ankY, 16.5, OUTLINE);
+    capsule(c, hipX, hipY, kneeX, kneeY, 16.5, col);
+    capsule(c, kneeX, kneeY, ankX, ankY, 13.5, col);
+    // Fabric light down the front of thigh + shin, crease shadow behind it.
+    capsule(c, hipX - 3, hipY + 3, kneeX - 3, kneeY - 2, 4.5, 'rgba(255,255,255,0.16)');
+    capsule(c, kneeX - 2.6, kneeY + 3, ankX - 2.6, ankY - 3, 3.8, 'rgba(255,255,255,0.14)');
+    capsule(c, hipX + 4.6, hipY + 4, kneeX + 4.6, kneeY - 1, 3.4, 'rgba(0,0,0,0.14)');
+    circ(c, kneeX, kneeY, 6.4); // knee roundness
+    c.fillStyle = 'rgba(255,255,255,0.10)'; c.fill();
+    // Turned-up cuff: darker band + stitch line above the shoe.
+    capsule(c, ankX, ankY - 2.5, ankX, ankY + 1.5, 14.5, shade(col, 0.82));
+    c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 1.4; c.setLineDash([3, 2.6]);
+    c.beginPath(); c.moveTo(ankX - 6, ankY - 0.6); c.lineTo(ankX + 6, ankY - 0.6); c.stroke();
+    c.setLineDash([]);
   };
   if (sit) {
     // Seated leg geometry is the verified fix — do not regress directions.
     if (side) {
-      leg(cx - flip * 4, cx + flip * 26, hipY + 16, cx + flip * 27, ground - 8, true);
-      shoe(cx + flip * 27, ground - 5, flip);
-      leg(cx + flip * 2, cx + flip * 32, hipY + 18, cx + flip * 33, ground - 6 - footTap * 4, false);
-      shoe(cx + flip * 33, ground - 3 - footTap * 5, flip, flip * footTap * 3);
+      // Profile sitting: thigh near-horizontal forward, shin vertical down.
+      leg(cx - flip * 5, cx + flip * 24, hipY + 15, cx + flip * 25, ground - 8, true);
+      shoe(cx + flip * 25, ground - 5, flip);
+      leg(cx + flip * 1, cx + flip * 31, hipY + 17, cx + flip * 32, ground - 6 - footTap * 4, false);
+      circ(c, cx + flip * 31, hipY + 17, 8.6); // near knee roundness + light
+      c.fillStyle = shade(outfit.pants, 1.12); c.fill();
+      circ(c, cx + flip * 28, hipY + 13.5, 3.2);
+      c.fillStyle = 'rgba(255,255,255,0.25)'; c.fill();
+      shoe(cx + flip * 32, ground - 3 - footTap * 5, flip, flip * footTap * 3);
     } else if (back) {
+      // Seat AO under the hips, then thighs running forward (away from the
+      // viewer) to knees that peek out either side of the torso.
+      ell(c, cx, hipY + 12, 30, 9); c.fillStyle = 'rgba(43,32,28,0.16)'; c.fill();
       const thigh = (s) => {
-        capsule(c, cx + s * 11, hipY + 4, cx + s * 33, hipY - 9, 20, OUTLINE);
-        capsule(c, cx + s * 11, hipY + 4, cx + s * 33, hipY - 9, 17, outfit.pants);
-        circ(c, cx + s * 34, hipY - 10, 9.5); // knee, forward of the seat
-        c.fillStyle = shade(outfit.pants, 1.08); c.fill();
+        capsule(c, cx + s * 10, hipY + 6, cx + s * 31, hipY - 6, 21, OUTLINE);
+        capsule(c, cx + s * 10, hipY + 6, cx + s * 31, hipY - 6, 18, outfit.pants);
+        capsule(c, cx + s * 13, hipY + 2, cx + s * 29, hipY - 8, 5, 'rgba(255,255,255,0.15)');
+        circ(c, cx + s * 32, hipY - 7, 9); // knee, forward of the seat
+        c.fillStyle = shade(outfit.pants, 1.1); c.fill();
+        c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+        circ(c, cx + s * 30, hipY - 10, 3.4); // knee light
+        c.fillStyle = 'rgba(255,255,255,0.22)'; c.fill();
       };
       thigh(-1); thigh(1);
     } else {
-      leg(cx - 12, cx - 19, hipY + 17, cx - 19, ground - 7, false);
-      leg(cx + 12, cx + 19, hipY + 17, cx + 19, ground - 7 - footTap * 4, false);
-      shoe(cx - 19, ground - 3, -0.4);
-      shoe(cx + 19, ground - 3 - footTap * 5, 0.4, footTap * 3); // tapping toe
+      // Front sitting: thighs come TOWARD the viewer (wide, near-horizontal
+      // to prominent knees), shins drop vertically from the knees — this is
+      // what separates "seated" from "standing, but shorter".
+      const sitLeg = (s, tap) => {
+        const kneeX = cx + s * 24, kneeY = hipY + 17;
+        capsule(c, cx + s * 9, hipY + 2, kneeX, kneeY, 23, OUTLINE);
+        capsule(c, cx + s * 9, hipY + 2, kneeX, kneeY, 20, outfit.pants);
+        capsule(c, cx + s * 8, hipY - 1, kneeX - s * 2, kneeY - 5, 6.5, 'rgba(255,255,255,0.17)');
+        circ(c, kneeX, kneeY, 10.2); // knee cap facing the viewer
+        c.fillStyle = shade(outfit.pants, 1.12); c.fill();
+        c.strokeStyle = OUTLINE; c.lineWidth = 1.7; c.stroke();
+        circ(c, kneeX - s * 2.5, kneeY - 3, 3.6);
+        c.fillStyle = 'rgba(255,255,255,0.25)'; c.fill();
+        const ankY = ground - 7 - tap * 4; // shin: vertical drop from the knee
+        capsule(c, kneeX, kneeY + 4, kneeX, ankY, 16.5, OUTLINE);
+        capsule(c, kneeX, kneeY + 4, kneeX, ankY, 13.5, outfit.pants);
+        capsule(c, kneeX - 2.6, kneeY + 8, kneeX - 2.6, ankY - 3, 3.8, 'rgba(255,255,255,0.14)');
+        capsule(c, kneeX, ankY - 2.5, kneeX, ankY + 1.5, 14.5, shade(outfit.pants, 0.82));
+      };
+      sitLeg(-1, 0); sitLeg(1, footTap);
+      shoe(cx - 24, ground - 3, -0.4);
+      shoe(cx + 24, ground - 3 - footTap * 5, 0.4, footTap * 3); // tapping toe
     }
   } else if (side) {
     const stride = em === 1 ? swing * 10 : swing * 17;
@@ -407,28 +557,51 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
     shoe(cx + stride + flip * 2, ground - 4 - liftF, flip, liftF * 0.25 * flip);
   } else {
     const spread = em === 1 ? 15 + Math.abs(swing) * 5 : 13;
-    const liftL = Math.pow(Math.max(0, swing), 1.4) * (em === 1 ? 8 : 9);
-    const liftR = Math.pow(Math.max(0, -swing), 1.4) * (em === 1 ? 8 : 9);
-    leg(cx - 11, cx - spread - 1, hipY + 27 - liftL * 0.55, cx - spread, ground - 8 - liftL, false);
-    leg(cx + 11, cx + spread + 1, hipY + 27 - liftR * 0.55, cx + spread, ground - 8 - liftR, false);
-    shoe(cx - spread, ground - 4 - liftL, -0.4, -liftL * 0.2);
-    shoe(cx + spread, ground - 4 - liftR, 0.4, liftR * 0.2);
+    const liftL = Math.pow(Math.max(0, swing), 1.3) * (em === 1 ? 9 : 12);
+    const liftR = Math.pow(Math.max(0, -swing), 1.3) * (em === 1 ? 9 : 12);
+    // Lifted leg bends at the knee and pulls slightly inward, planted leg
+    // stays straight — front walk frames now read as steps, not a shuffle.
+    leg(cx - 11, cx - spread - 1 + liftL * 0.22, hipY + 27 - liftL * 0.72,
+      cx - spread + liftL * 0.3, ground - 8 - liftL, false);
+    leg(cx + 11, cx + spread + 1 - liftR * 0.22, hipY + 27 - liftR * 0.72,
+      cx + spread - liftR * 0.3, ground - 8 - liftR, false);
+    shoe(cx - spread + liftL * 0.3, ground - 4 - liftL, -0.4, -liftL * 0.2);
+    shoe(cx + spread - liftR * 0.3, ground - 4 - liftR, 0.4, liftR * 0.2);
   }
 
   /* ---- Arms (behind/in front depending on view) ---- */
   const arm = (sx, sy, hx, hy, dark) => {
-    const col = dark ? shade(outfit.top2, 0.85) : outfit.top2;
+    const col = dark ? shade(outfit.top2, 0.82) : outfit.top2;
     const ex = (sx + hx) / 2 + (hx - sx) * 0.12, ey = (sy + hy) / 2 + 4;
-    capsule(c, sx, sy, ex, ey, 17, OUTLINE);
-    capsule(c, ex, ey, hx, hy, 14.5, OUTLINE);
-    capsule(c, sx, sy, ex, ey, 14, col);
-    capsule(c, ex, ey, hx, hy, 11.5, col);
+    capsule(c, sx, sy, ex, ey, 17.5, OUTLINE);
+    capsule(c, ex, ey, hx, hy, 15, OUTLINE);
+    capsule(c, sx, sy, ex, ey, 14.5, col);
+    capsule(c, ex, ey, hx, hy, 12, col);
+    // Sleeve light along the top edge + a seam groove, so the arm separates
+    // from the torso instead of merging into one same-color block.
+    capsule(c, sx - 2.5, sy - 2, ex - 2.5, ey - 2, 4.2, 'rgba(255,255,255,0.18)');
+    capsule(c, ex - 2, ey - 2, hx - 2, hy - 2, 3.6, 'rgba(255,255,255,0.15)');
+    capsule(c, sx + 4.4, sy + 3, ex + 4.4, ey + 2, 3, 'rgba(0,0,0,0.16)');
+    // Shoulder cap: a slightly lighter deltoid round at the joint.
+    circ(c, sx, sy + 1, 8); c.fillStyle = 'rgba(255,255,255,0.13)'; c.fill();
     // Sleeve cuff band near the wrist (accent stripe on varsity/knit).
-    const cuffX = ex + (hx - ex) * 0.78, cuffY = ey + (hy - ey) * 0.78;
-    capsule(c, cuffX, cuffY, ex + (hx - ex) * 0.94, ey + (hy - ey) * 0.94, 12,
-      outfit.kind === 'varsity' || outfit.kind === 'knit' ? outfit.accent : shade(col, 0.82));
-    circ(c, hx, hy + 3, 6.5); c.fillStyle = dark ? shade(skin, 0.9) : skin; c.fill();
-    c.strokeStyle = OUTLINE; c.lineWidth = 1.4; c.stroke();
+    const cuffX = ex + (hx - ex) * 0.76, cuffY = ey + (hy - ey) * 0.76;
+    capsule(c, cuffX, cuffY, ex + (hx - ex) * 0.95, ey + (hy - ey) * 0.95, 12.6,
+      outfit.kind === 'varsity' || outfit.kind === 'knit' ? outfit.accent : shade(col, 0.78));
+    capsule(c, cuffX, cuffY - 2, ex + (hx - ex) * 0.95, ey + (hy - ey) * 0.95 - 2, 3,
+      'rgba(255,255,255,0.28)');
+    // Hand: palm with a thumb bump, knuckle light and two finger grooves.
+    const handCol = dark ? shade(skin, 0.9) : skin;
+    ell(c, hx, hy + 4, 6.2, 7); c.fillStyle = handCol; c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.5; c.stroke();
+    circ(c, hx + (hx >= cx ? -5.4 : 5.4), hy + 2.5, 2.9); // thumb
+    c.fillStyle = handCol; c.fill(); c.stroke();
+    circ(c, hx - 1.8, hy + 1.4, 2.4); // knuckle light
+    c.fillStyle = 'rgba(255,255,255,0.35)'; c.fill();
+    c.strokeStyle = 'rgba(150,95,65,0.55)'; c.lineWidth = 1.3; c.lineCap = 'round';
+    for (const dx of [-2.2, 0.6]) {
+      c.beginPath(); c.moveTo(hx + dx, hy + 6.4); c.lineTo(hx + dx, hy + 9.6); c.stroke();
+    }
   };
   const shoulderY = torsoY + 10;
   const sparkle = (x, y, r, color) => { // 4-point star sparkle
@@ -492,15 +665,21 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
     if (side) {
       arm(cx - flip * 4, shoulderY, cx + flip * 24, torsoY + 34 - tap * 3, true);
       arm(cx + flip * 4, shoulderY, cx + flip * 30, torsoY + 36 + tap * 3, false);
-      // laptop in profile: base + screen facing the sitter
+      // laptop in profile: base + screen facing the sitter (sized to read
+      // as a laptop, not a black stick)
       c.fillStyle = '#3a3644';
-      rr(c, cx + flip * 18 - 14, torsoY + 40, 30, 6, 3); c.fill();
+      rr(c, cx + flip * 20 - 16, torsoY + 40, 34, 6.5, 3); c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let i = 0; i < 4; i++) c.fillRect(cx + flip * (10 + i * 6) - 2, torsoY + 42, 4, 2);
       c.save();
-      c.translate(cx + flip * 32, torsoY + 40); c.rotate(flip * -0.18);
-      rr(c, -3, -26, 6, 27, 3); c.fill();
-      c.fillStyle = '#9fe8d8'; rr(c, flip > 0 ? -2.4 : -0.6, -23, 3, 20, 1.5); c.fill();
-      c.fillStyle = 'rgba(23,64,54,0.75)'; // code lines on the screen
-      for (let i = 0; i < 4; i++) c.fillRect(flip > 0 ? -2 : 0.2, -20 + i * 4.6, 1.8, 1.6);
+      c.translate(cx + flip * 35, torsoY + 40); c.rotate(flip * -0.14);
+      c.fillStyle = '#3a3644';
+      rr(c, -4, -31, 8, 32, 3.5); c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+      c.fillStyle = '#9fe8d8'; rr(c, flip > 0 ? -3.2 : -0.4, -28, 3.6, 24, 1.8); c.fill();
+      c.fillStyle = 'rgba(23,64,54,0.8)'; // code lines on the screen
+      for (let i = 0; i < 5; i++) c.fillRect(flip > 0 ? -2.6 : 0.4, -25 + i * 4.8, 2.4, 1.9);
       c.restore();
     } else if (back) {
       arm(cx - torsoW / 2 + 2, shoulderY, cx - 23, torsoY + 33 - tap * 3, false);
@@ -546,14 +725,14 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
     } else if (sit && back) { // hands forward to the desk, elbows out
       arm(cx - torsoW / 2 + 2, shoulderY, cx - 26, torsoY + 38, false);
       arm(cx + torsoW / 2 - 2, shoulderY, cx + 26, torsoY + 38, false);
-    } else if (sit) { // hands resting on the lap
-      arm(cx - torsoW / 2 + 2, shoulderY, cx - 14, hipY + 6, false);
-      if (em !== 2) arm(cx + torsoW / 2 - 2, shoulderY, cx + 14, hipY + 6, false);
+    } else if (sit) { // hands resting on the knees (forward, visible)
+      arm(cx - torsoW / 2 + 2, shoulderY, cx - 23, hipY + 15, false);
+      if (em !== 2) arm(cx + torsoW / 2 - 2, shoulderY, cx + 23, hipY + 15, false);
     } else {
       const swayL = swing * 7, swayR = -swing * 7;
-      const liftL = Math.max(0, -swing) * 5, liftR = Math.max(0, swing) * 5;
-      arm(cx - torsoW / 2 + 2, shoulderY, cx - torsoW / 2 - 7 + swayL * 0.4, torsoY + 46 - liftL, false);
-      if (em !== 2) arm(cx + torsoW / 2 - 2, shoulderY, cx + torsoW / 2 + 7 + swayR * 0.4, torsoY + 46 - liftR, false);
+      const liftL = Math.max(0, -swing) * 7, liftR = Math.max(0, swing) * 7;
+      arm(cx - torsoW / 2 + 2, shoulderY, cx - torsoW / 2 - 8 + swayL * 0.55, torsoY + 46 - liftL, false);
+      if (em !== 2) arm(cx + torsoW / 2 - 2, shoulderY, cx + torsoW / 2 + 8 + swayR * 0.55, torsoY + 46 - liftR, false);
     }
   };
   if (em !== 1 && !typing) restArms();
@@ -561,13 +740,16 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   /* ---- Torso ---- */
   const torsoPath = () => {
     const x0 = cx - torsoW / 2, x1 = cx + torsoW / 2;
-    const flare = outfit.kind === 'tunic' || outfit.kind === 'dress' ? 8 : 2;
+    const flare = outfit.kind === 'tunic' || outfit.kind === 'dress' ? 9 : 2.5;
+    const waist = side ? 1 : 3.2; // gentle waist taper, not a trapezoid slab
     c.beginPath();
-    c.moveTo(x0 + 8, torsoY);
-    c.quadraticCurveTo(cx, torsoY - 7, x1 - 8, torsoY);
-    c.quadraticCurveTo(x1 + 3, torsoY + torsoH * 0.55, x1 + flare, torsoY + torsoH);
-    c.quadraticCurveTo(cx, torsoY + torsoH + 6, x0 - flare, torsoY + torsoH);
-    c.quadraticCurveTo(x0 - 3, torsoY + torsoH * 0.55, x0 + 8, torsoY);
+    c.moveTo(x0 + 9, torsoY - 1);
+    c.quadraticCurveTo(cx, torsoY - 8, x1 - 9, torsoY - 1);
+    c.quadraticCurveTo(x1 + 2.5, torsoY + torsoH * 0.34, x1 - waist, torsoY + torsoH * 0.68);
+    c.quadraticCurveTo(x1 - waist + 2, torsoY + torsoH * 0.9, x1 + flare, torsoY + torsoH);
+    c.quadraticCurveTo(cx, torsoY + torsoH + 6.5, x0 - flare, torsoY + torsoH);
+    c.quadraticCurveTo(x0 + waist - 2, torsoY + torsoH * 0.9, x0 + waist, torsoY + torsoH * 0.68);
+    c.quadraticCurveTo(x0 - 2.5, torsoY + torsoH * 0.34, x0 + 9, torsoY - 1);
     c.closePath();
   };
   if ((outfit.kind === 'hoodie' || outfit.kind === 'raincoat') && !side) { // hood behind the neck
@@ -578,10 +760,41 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   c.fillStyle = grad(c, torsoY, torsoY + torsoH, shade(outfit.top, 1.13), outfit.top);
   c.fill();
   c.save(); torsoPath(); c.clip();
-  c.fillStyle = 'rgba(0,0,0,0.10)'; // side shading
-  c.fillRect(cx + torsoW * 0.28, torsoY - 4, torsoW * 0.3, torsoH + 10);
-  c.fillStyle = 'rgba(255,255,255,0.14)'; // soft chest highlight
-  ell(c, cx - torsoW * 0.18, torsoY + 13, torsoW * 0.3, 11); c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.12)'; // side shading (AO toward the right edge)
+  c.fillRect(cx + torsoW * 0.26, torsoY - 4, torsoW * 0.32, torsoH + 10);
+  c.fillStyle = 'rgba(0,0,0,0.07)';
+  c.fillRect(cx - torsoW * 0.58, torsoY - 4, torsoW * 0.16, torsoH + 10);
+  c.fillStyle = 'rgba(255,255,255,0.15)'; // soft chest highlight
+  ell(c, cx - torsoW * 0.17, torsoY + 13, torsoW * 0.29, 11); c.fill();
+  // Fabric folds: soft vertical drape lines + under-bust/waist creases.
+  c.lineCap = 'round';
+  for (const [dx, a] of [[-0.34, 0.10], [-0.12, 0.07], [0.16, 0.09], [0.36, 0.12]]) {
+    c.strokeStyle = `rgba(0,0,0,${a})`; c.lineWidth = 3.4;
+    c.beginPath(); c.moveTo(cx + dx * torsoW, torsoY + 12);
+    c.quadraticCurveTo(cx + dx * torsoW * 0.92, torsoY + torsoH * 0.55,
+      cx + dx * torsoW * 1.04, torsoY + torsoH - 3);
+    c.stroke();
+  }
+  c.strokeStyle = 'rgba(255,255,255,0.13)'; c.lineWidth = 2.6;
+  for (const dx of [-0.23, 0.02, 0.26]) {
+    c.beginPath(); c.moveTo(cx + dx * torsoW, torsoY + 14);
+    c.quadraticCurveTo(cx + dx * torsoW * 0.94, torsoY + torsoH * 0.55,
+      cx + dx * torsoW * 1.03, torsoY + torsoH - 5);
+    c.stroke();
+  }
+  if (!side) { // shoulder seams where sleeves join the body
+    c.strokeStyle = 'rgba(0,0,0,0.20)'; c.lineWidth = 2.2;
+    for (const s of [-1, 1]) {
+      c.beginPath(); c.moveTo(cx + s * (torsoW / 2 - 3), torsoY + 3);
+      c.quadraticCurveTo(cx + s * (torsoW / 2 - 8), torsoY + 14, cx + s * (torsoW / 2 - 6), torsoY + 24);
+      c.stroke();
+    }
+  }
+  // Collar ribbing arc at the neckline (kinds with their own collar cover it).
+  c.strokeStyle = shade(outfit.top, 0.8); c.lineWidth = 4;
+  c.beginPath(); c.arc(cx, torsoY - 3, side ? 10 : 14, Math.PI * 0.18, Math.PI * 0.82); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = 1.6;
+  c.beginPath(); c.arc(cx, torsoY - 4.5, side ? 10 : 14, Math.PI * 0.22, Math.PI * 0.78); c.stroke();
   if (!back) {
     const k = outfit.kind;
     if (k === 'stripes') {
@@ -601,9 +814,24 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       }
     } else if (k === 'hoodie') {
       c.strokeStyle = outfit.accent; c.lineWidth = 3; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(cx - 6, torsoY + 8); c.lineTo(cx - 8, torsoY + 22); c.stroke();
-      c.beginPath(); c.moveTo(cx + 6, torsoY + 8); c.lineTo(cx + 8, torsoY + 22); c.stroke();
-      c.fillStyle = 'rgba(0,0,0,0.14)'; rr(c, cx - 15, torsoY + torsoH - 20, 30, 15, 6); c.fill();
+      c.beginPath(); c.moveTo(cx - 6, torsoY + 8); c.quadraticCurveTo(cx - 9, torsoY + 15, cx - 8, torsoY + 23); c.stroke();
+      c.beginPath(); c.moveTo(cx + 6, torsoY + 8); c.quadraticCurveTo(cx + 9, torsoY + 15, cx + 8, torsoY + 23); c.stroke();
+      circ(c, cx - 8, torsoY + 24.5, 2.3); c.fillStyle = outfit.accent; c.fill(); // aglets
+      circ(c, cx + 8, torsoY + 24.5, 2.3); c.fill();
+      // Kangaroo pocket: trapezoid with slanted openings + stitching.
+      c.fillStyle = 'rgba(0,0,0,0.15)';
+      c.beginPath();
+      c.moveTo(cx - 11, torsoY + torsoH - 21); c.lineTo(cx + 11, torsoY + torsoH - 21);
+      c.lineTo(cx + 16, torsoY + torsoH - 6); c.lineTo(cx - 16, torsoY + torsoH - 6);
+      c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 1.5; c.setLineDash([3.4, 2.8]);
+      c.beginPath();
+      c.moveTo(cx - 10, torsoY + torsoH - 19.5); c.lineTo(cx + 10, torsoY + torsoH - 19.5);
+      c.lineTo(cx + 14.5, torsoY + torsoH - 7.5); c.lineTo(cx - 14.5, torsoY + torsoH - 7.5);
+      c.closePath(); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = 'rgba(0,0,0,0.28)'; c.lineWidth = 2.6; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(cx - 15, torsoY + torsoH - 13); c.lineTo(cx - 10.5, torsoY + torsoH - 20); c.stroke();
+      c.beginPath(); c.moveTo(cx + 15, torsoY + torsoH - 13); c.lineTo(cx + 10.5, torsoY + torsoH - 20); c.stroke();
     } else if (k === 'jersey') {
       c.fillStyle = outfit.accent;
       c.fillRect(cx - torsoW / 2 - 4, torsoY + 8, torsoW + 8, 6);
@@ -614,9 +842,18 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       c.beginPath(); c.moveTo(cx, torsoY + 4); c.lineTo(cx, torsoY + torsoH); c.stroke();
       c.fillStyle = outfit.accent;
       for (let i = 0; i < 3; i++) { circ(c, cx, torsoY + 14 + i * 13, 2.4); c.fill(); }
-      c.strokeStyle = 'rgba(255,255,255,0.30)';
-      rr(c, cx - 22, torsoY + 16, 13, 12, 3); c.stroke();
-      rr(c, cx + 9, torsoY + 16, 13, 12, 3); c.stroke();
+      // Orange contrast stitching: chest yoke, pocket outlines, placket.
+      c.strokeStyle = 'rgba(240,160,70,0.85)'; c.lineWidth = 1.7; c.setLineDash([3.6, 2.6]);
+      c.beginPath(); c.moveTo(cx - torsoW / 2, torsoY + 13);
+      c.quadraticCurveTo(cx, torsoY + 18, cx + torsoW / 2, torsoY + 13); c.stroke();
+      rr(c, cx - 22, torsoY + 18, 13, 12, 3); c.stroke();
+      rr(c, cx + 9, torsoY + 18, 13, 12, 3); c.stroke();
+      c.beginPath(); c.moveTo(cx - 4.5, torsoY + 5); c.lineTo(cx - 4.5, torsoY + torsoH); c.stroke();
+      c.beginPath(); c.moveTo(cx + 4.5, torsoY + 5); c.lineTo(cx + 4.5, torsoY + torsoH); c.stroke();
+      c.setLineDash([]);
+      c.fillStyle = 'rgba(255,255,255,0.16)'; // faded wash patches
+      ell(c, cx - 15, torsoY + 36, 9, 7); c.fill();
+      ell(c, cx + 16, torsoY + 30, 8, 6); c.fill();
     } else if (k === 'cardigan') {
       c.fillStyle = '#f6ead8';
       c.beginPath(); c.moveTo(cx - 9, torsoY); c.lineTo(cx + 9, torsoY); c.lineTo(cx + 7, torsoY + torsoH); c.lineTo(cx - 7, torsoY + torsoH); c.closePath(); c.fill();
@@ -711,10 +948,23 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
     }
   } else { // back: accent stripe / light backpack for hoodie and T-shirt
     if (outfit.kind === 'hoodie' || outfit.kind === 'tee' || outfit.kind === 'jersey') {
+      // Backpack: shoulder straps over the top, flap, zipper, front pocket.
+      c.strokeStyle = shade(outfit.accent, 0.78); c.lineWidth = 7; c.lineCap = 'round';
+      for (const s of [-1, 1]) {
+        c.beginPath(); c.moveTo(cx + s * 19, torsoY + 1);
+        c.quadraticCurveTo(cx + s * 22, torsoY + 12, cx + s * 16, torsoY + 20); c.stroke();
+      }
       c.fillStyle = outfit.accent;
       rr(c, cx - 17, torsoY + 10, 34, 36, 10); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.22)'; c.lineWidth = 1.8; c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.20)'; rr(c, cx - 17, torsoY + 10, 13, 36, 9); c.fill();
       c.fillStyle = 'rgba(0,0,0,0.16)'; rr(c, cx - 17, torsoY + 10, 34, 11, 8); c.fill();
-      c.fillStyle = 'rgba(255,255,255,0.55)'; rr(c, cx - 9, torsoY + 27, 18, 12, 5); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.30)'; c.lineWidth = 2; c.setLineDash([3.4, 2.8]);
+      c.beginPath(); c.moveTo(cx - 14, torsoY + 23); c.lineTo(cx + 14, torsoY + 23); c.stroke();
+      c.setLineDash([]);
+      circ(c, cx + 11, torsoY + 23, 2.6); c.fillStyle = '#8a8f98'; c.fill(); // zip pull
+      c.fillStyle = 'rgba(255,255,255,0.55)'; rr(c, cx - 9, torsoY + 28, 18, 12, 5); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.18)'; c.lineWidth = 1.6; c.stroke();
     } else if (outfit.kind === 'varsity') { // big back letter
       c.fillStyle = outfit.accent;
       c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -747,13 +997,24 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   }
   c.restore();
   torsoPath(); c.strokeStyle = OUTLINE; c.lineWidth = 2.4; c.stroke();
-  c.fillStyle = outfit.top2; // bottom hem of the outfit
-  rr(c, cx - torsoW / 2 - 2, torsoY + torsoH - 5, torsoW + 4, 7, 3.5); c.fill();
+  // Warm rim light down the right edge of the torso.
+  c.strokeStyle = 'rgba(255,236,200,0.40)'; c.lineWidth = 2.4; c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(cx + torsoW / 2 - 4, torsoY + 6);
+  c.quadraticCurveTo(cx + torsoW / 2 - 1, torsoY + torsoH * 0.5, cx + torsoW / 2 - 2, torsoY + torsoH - 6);
+  c.stroke();
+  c.fillStyle = outfit.top2; // ribbed bottom hem of the outfit
+  rr(c, cx - torsoW / 2 - 2, torsoY + torsoH - 5, torsoW + 4, 7.5, 3.5); c.fill();
+  c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+  c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = 1.8; // hem ribs
+  for (let x = cx - torsoW / 2 + 4; x < cx + torsoW / 2 - 2; x += 6) {
+    c.beginPath(); c.moveTo(x, torsoY + torsoH - 4.2); c.lineTo(x, torsoY + torsoH + 1.6); c.stroke();
+  }
   c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 1.6; // hem stitching
   c.setLineDash([4, 3.4]);
   c.beginPath();
-  c.moveTo(cx - torsoW / 2 + 2, torsoY + torsoH - 1.6);
-  c.lineTo(cx + torsoW / 2 - 2, torsoY + torsoH - 1.6);
+  c.moveTo(cx - torsoW / 2 + 2, torsoY + torsoH - 1.8);
+  c.lineTo(cx + torsoW / 2 - 2, torsoY + torsoH - 1.8);
   c.stroke(); c.setLineDash([]);
 
   /* Near arm in profile view + emote/typing arms over the torso */
@@ -766,24 +1027,57 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   if (em === 2) waveArm();
 
   /* ---- Neck and head ---- */
+  const neckX = side ? headX - flip * 3 : cx;
   c.fillStyle = shade(skin, 0.92);
-  rr(c, cx - 7, headY + headR * 0.55, 14, 16, 6); c.fill();
-  c.fillStyle = 'rgba(120,70,45,0.28)'; // soft shadow the chin casts on the neck
-  ell(c, cx, headY + headR * 0.72, 8.5, 4.5); c.fill();
+  c.beginPath(); // tapered neck, wider where it meets the shoulders
+  c.moveTo(neckX - 7, headY + headR * 0.5);
+  c.lineTo(neckX + 7, headY + headR * 0.5);
+  c.quadraticCurveTo(neckX + 9, headY + headR * 0.85, neckX + 10, torsoY + 6);
+  c.lineTo(neckX - 10, torsoY + 6);
+  c.quadraticCurveTo(neckX - 9, headY + headR * 0.85, neckX - 7, headY + headR * 0.5);
+  c.closePath(); c.fill();
+  c.fillStyle = 'rgba(120,70,45,0.30)'; // soft shadow the chin casts on the neck
+  ell(c, neckX, headY + headR * 0.74, 8.5, 4.5); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.20)'; // throat light
+  ell(c, neckX - 2.5, headY + headR * 0.9, 3, 5); c.fill();
   if (!side) {
-    circ(c, cx - headR * 0.97, headY + 4, 6.5); c.fillStyle = skin; c.fill();
-    circ(c, cx + headR * 0.97, headY + 4, 6.5); c.fill();
-    c.fillStyle = shade(skin, 0.86); // inner ears
-    circ(c, cx - headR * 0.97, headY + 4.5, 3); c.fill();
-    circ(c, cx + headR * 0.97, headY + 4.5, 3); c.fill();
+    for (const s of [-1, 1]) {
+      ell(c, cx + s * headR * 0.98, headY + 4, 5.6, 7); c.fillStyle = skin; c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+      c.strokeStyle = shade(skin, 0.78); c.lineWidth = 1.8; c.lineCap = 'round';
+      c.beginPath(); c.arc(cx + s * headR * 0.98, headY + 4.5, 3,
+        s > 0 ? -1.1 : Math.PI - 1.1, s > 0 ? 1.4 : Math.PI + 1.4); c.stroke();
+    }
   }
   ell(c, headX, headY, headR, headR * 0.95);
-  c.fillStyle = grad(c, headY - headR, headY + headR, shade(skin, 1.07), skin);
+  c.fillStyle = grad(c, headY - headR, headY + headR, shade(skin, 1.08), shade(skin, 0.97));
   c.fill();
   c.strokeStyle = OUTLINE; c.lineWidth = 2.2; c.stroke();
+  // Face modelling: forehead light, cheek planes, jaw AO, warm rim light.
+  ell(c, headX - headR * 0.3, headY - headR * 0.42, headR * 0.42, headR * 0.3);
+  c.fillStyle = 'rgba(255,255,255,0.16)'; c.fill();
+  if (!back) {
+    ell(c, headX, headY + headR * 0.78, headR * 0.52, headR * 0.2);
+    c.fillStyle = 'rgba(150,90,60,0.13)'; c.fill(); // under-jaw shade
+  }
+  c.strokeStyle = 'rgba(255,236,200,0.45)'; c.lineWidth = 2.6; c.lineCap = 'round';
+  c.beginPath(); c.arc(headX, headY, headR * 0.96, -0.85, 0.55); c.stroke(); // rim, right
+  c.strokeStyle = 'rgba(120,70,45,0.16)'; c.lineWidth = 3;
+  c.beginPath(); c.arc(headX, headY, headR * 0.95, Math.PI - 0.5, Math.PI + 0.7); c.stroke();
   if (side) {
-    circ(c, headX + flip * headR * 0.95, headY + 6, 5); c.fillStyle = skin; c.fill(); // nose
-    circ(c, headX - flip * headR * 0.28, headY + 5, 5.5); c.fill(); // ear
+    // Profile nose: a small sculpted bump with a nostril shadow, not a ball.
+    c.fillStyle = skin;
+    c.beginPath();
+    c.moveTo(headX + flip * headR * 0.82, headY - 1);
+    c.quadraticCurveTo(headX + flip * (headR + 4.5), headY + 4, headX + flip * headR * 0.9, headY + 8.5);
+    c.quadraticCurveTo(headX + flip * headR * 0.8, headY + 10, headX + flip * headR * 0.78, headY + 7);
+    c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(150,95,65,0.5)'; c.lineWidth = 1.6; c.stroke();
+    ell(c, headX - flip * headR * 0.3, headY + 5, 5, 6.4); // ear
+    c.fillStyle = skin; c.fill();
+    c.strokeStyle = OUTLINE; c.lineWidth = 1.5; c.stroke();
+    c.strokeStyle = shade(skin, 0.78); c.lineWidth = 1.7;
+    c.beginPath(); c.arc(headX - flip * headR * 0.3, headY + 5.5, 2.8, -1, 1.6); c.stroke();
   }
 
   /* ---- Face ---- */
@@ -817,27 +1111,56 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
         }
       } else {
         const big = expr === 4 ? 1.18 : 1;
-        ell(c, x, y, 4.1 * big, 5.5 * big); c.fillStyle = '#fffdf8'; c.fill(); // eye white
-        ell(c, x + gaze, y + 0.4, 3.3 * big, 4.6 * big); c.fillStyle = iris; c.fill();
-        ell(c, x + gaze, y + 0.6, 1.8 * big, 2.7 * big); c.fillStyle = '#241a16'; c.fill(); // pupil
-        circ(c, x + gaze + 1.3, y - 1.8, 1.5); c.fillStyle = '#fff'; c.fill();
-        circ(c, x + gaze - 1.2, y + 2.4, 0.8); c.fillStyle = 'rgba(255,255,255,0.85)'; c.fill();
-        c.strokeStyle = '#2b2320'; c.lineWidth = 2.2; c.lineCap = 'round'; // lid + lash flick
-        c.beginPath(); c.arc(x, y - 0.6, 4.7 * big, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
+        ell(c, x, y, 4.4 * big, 5.8 * big); c.fillStyle = '#fffdf8'; c.fill(); // eye white
+        ell(c, x + gaze, y + 0.4, 3.5 * big, 4.9 * big); c.fillStyle = iris; c.fill();
+        // Iris depth without a gradient: dark top crescent, light bottom pool.
+        c.save(); ell(c, x + gaze, y + 0.4, 3.5 * big, 4.9 * big); c.clip();
+        ell(c, x + gaze, y - 3.4 * big, 3.6 * big, 2.6 * big);
+        c.fillStyle = 'rgba(20,12,8,0.45)'; c.fill();
+        ell(c, x + gaze, y + 4.2 * big, 3 * big, 2.2 * big);
+        c.fillStyle = 'rgba(255,255,255,0.30)'; c.fill();
+        c.restore();
+        ell(c, x + gaze, y + 0.6, 1.9 * big, 2.9 * big); c.fillStyle = '#241a16'; c.fill(); // pupil
+        circ(c, x + gaze + 1.4, y - 2, 1.6); c.fillStyle = '#fff'; c.fill();
+        circ(c, x + gaze - 1.3, y + 2.6, 0.85); c.fillStyle = 'rgba(255,255,255,0.85)'; c.fill();
+        c.strokeStyle = '#2b2320'; c.lineWidth = 2.5; c.lineCap = 'round'; // upper lid
+        c.beginPath(); c.arc(x, y - 0.7, 5 * big, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
+        const wing = side ? flip : (x < cx ? -1 : 1); // outer lash flick
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(x + wing * 4.4 * big, y - 2.6 * big);
+        c.lineTo(x + wing * 6.4 * big, y - 4.4 * big);
+        c.stroke();
+        c.strokeStyle = 'rgba(150,95,65,0.45)'; c.lineWidth = 1.4; // lower lid line
+        c.beginPath(); c.arc(x, y + 0.8, 4.6 * big, Math.PI * 0.22, Math.PI * 0.78); c.stroke();
       }
     };
     const brow = (x, y, lift = 0, flat = false) => {
-      c.strokeStyle = shade(hair, 0.9); c.lineWidth = 2.8; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(x - 5, y - lift);
-      c.quadraticCurveTo(x, y - lift - (flat ? 0.6 : 2.6), x + 5, y - lift); c.stroke();
+      // Tapered brow: thick inner head sweeping to a fine tail.
+      const dirS = side ? flip : (x < cx ? -1 : 1);
+      c.strokeStyle = shade(hair, 0.88); c.lineCap = 'round';
+      c.lineWidth = 3.4;
+      c.beginPath(); c.moveTo(x - dirS * 5.2, y - lift + 0.6);
+      c.quadraticCurveTo(x - dirS * 1.5, y - lift - (flat ? 0.8 : 2.8), x + dirS * 2.4, y - lift - (flat ? 0.4 : 2));
+      c.stroke();
+      c.lineWidth = 2;
+      c.beginPath(); c.moveTo(x + dirS * 2.2, y - lift - (flat ? 0.4 : 2));
+      c.quadraticCurveTo(x + dirS * 4.4, y - lift - 1, x + dirS * 5.8, y - lift + 0.8);
+      c.stroke();
     };
     const browLift = expr === 4 || expr === 7 ? 3.5 : expr === 5 ? 2 : expr === 6 ? -1.5 : 0;
     const blushAt = (x, y) => {
       if (l.blush === 2) return;
-      c.fillStyle = l.blush === 1 ? 'rgba(240,105,120,0.55)' : 'rgba(240,120,130,0.36)';
-      ell(c, x, y, l.blush === 1 ? 6.4 : 5.8, 3.9); c.fill();
-      c.fillStyle = 'rgba(255,255,255,0.35)'; // cheek light
-      ell(c, x - 1.5, y - 1.6, 3.2, 1.8); c.fill();
+      // Feathered blush: wide faint halo under a smaller warm core.
+      const bright = l.blush === 1;
+      c.fillStyle = bright ? 'rgba(240,105,120,0.26)' : 'rgba(240,120,130,0.17)';
+      ell(c, x, y, bright ? 8.6 : 7.8, 5.2); c.fill();
+      c.fillStyle = bright ? 'rgba(240,105,120,0.50)' : 'rgba(240,120,130,0.34)';
+      ell(c, x, y, bright ? 6.2 : 5.5, 3.8); c.fill();
+      c.fillStyle = bright ? 'rgba(235,85,105,0.40)' : 'rgba(235,105,118,0.26)';
+      ell(c, x + 0.6, y + 0.7, 3.6, 2.3); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.38)'; // cheek light
+      ell(c, x - 1.8, y - 2, 3.4, 1.8); c.fill();
       if (l.blush === 4) { // sparkle cheeks: tiny stars over the blush
         sparkle(x + 2, y - 2, 3.6, 'rgba(255,209,102,0.95)');
         sparkle(x - 4.5, y + 2.5, 2.4, 'rgba(255,255,255,0.9)');
@@ -881,10 +1204,19 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       const fhCol = shade(hair, 0.92);
       if (side) {
         if (fh === 2 || fh === 4) {
-          c.strokeStyle = fh === 4 ? 'rgba(60,45,38,0.4)' : fhCol;
-          c.lineWidth = fh === 4 ? 9 : 12; c.lineCap = 'round';
-          c.beginPath(); c.arc(headX + flip * 4, headY + 3, headR * 0.72,
-            flip > 0 ? -0.25 : Math.PI - 1.35, flip > 0 ? 1.35 : Math.PI + 0.25); c.stroke();
+          c.strokeStyle = fh === 4 ? 'rgba(60,45,38,0.38)' : fhCol;
+          c.lineWidth = fh === 4 ? 8 : 11; c.lineCap = 'round';
+          c.beginPath(); c.arc(headX + flip * 3, headY + 2, headR * 0.73,
+            flip > 0 ? -0.1 : Math.PI - 1.25, flip > 0 ? 1.25 : Math.PI + 0.1); c.stroke();
+          if (fh === 2) { // strand grooves down the jaw
+            c.strokeStyle = shade(hair, 0.72); c.lineWidth = 1.8;
+            for (let i = 0; i < 5; i++) {
+              const a = 0.25 + i * 0.24;
+              const x = headX + flip * 3 + flip * Math.cos(a) * headR * 0.73;
+              const y = headY + 2 + Math.sin(a) * headR * 0.73;
+              c.beginPath(); c.moveTo(x, y - 3.6); c.lineTo(x + flip * 1.2, y + 4); c.stroke();
+            }
+          }
         }
         if (fh === 1 || fh === 3) {
           c.fillStyle = fhCol;
@@ -892,21 +1224,56 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
         }
         if (fh === 3) { ell(c, headX + flip * 18, headY + 20, 5.5, 6); c.fillStyle = fhCol; c.fill(); }
       } else {
-        if (fh === 2 || fh === 4) { // beard / stubble band around the jaw
-          c.strokeStyle = fh === 4 ? 'rgba(60,45,38,0.38)' : fhCol;
-          c.lineWidth = fh === 4 ? 10 : 13; c.lineCap = 'round';
-          c.beginPath(); c.arc(cx, headY + 2, headR * 0.76, Math.PI * 0.08, Math.PI * 0.92); c.stroke();
-          if (fh === 2) { // cheek connectors
-            capsule(c, cx - headR * 0.82, headY + 2, cx - headR * 0.74, headY + 14, 9, fhCol);
-            capsule(c, cx + headR * 0.82, headY + 2, cx + headR * 0.74, headY + 14, 9, fhCol);
+        if (fh === 4) { // stubble: stippled dots, denser at the jaw line
+          c.fillStyle = 'rgba(60,45,38,0.5)';
+          for (let i = 0; i < 46; i++) {
+            const a = Math.PI * (0.1 + 0.8 * ((i * 0.618) % 1));
+            const rad = headR * (0.62 + 0.24 * ((i * 0.377) % 1));
+            circ(c, cx + Math.cos(a) * rad, headY + 2 + Math.sin(a) * rad * 0.92,
+              0.9 + ((i * 7) % 3) * 0.35);
+            c.fill();
+          }
+        } else if (fh === 2) { // beard: tapered jaw band + strand strokes
+          c.strokeStyle = fhCol; c.lineWidth = 12.5; c.lineCap = 'round';
+          c.beginPath(); c.arc(cx, headY + 1, headR * 0.75, Math.PI * 0.1, Math.PI * 0.9); c.stroke();
+          capsule(c, cx - headR * 0.8, headY + 1, cx - headR * 0.73, headY + 13, 8.5, fhCol);
+          capsule(c, cx + headR * 0.8, headY + 1, cx + headR * 0.73, headY + 13, 8.5, fhCol);
+          c.lineCap = 'round';
+          for (let i = 0; i < 9; i++) { // vertical strand grooves + highlights
+            const a = Math.PI * (0.18 + i * 0.08);
+            const x = cx + Math.cos(a) * headR * 0.75, y = headY + 1 + Math.sin(a) * headR * 0.75;
+            c.strokeStyle = shade(hair, 0.72); c.lineWidth = 1.8;
+            c.beginPath(); c.moveTo(x, y - 4); c.quadraticCurveTo(x + 1.5, y + 1, x, y + 5.5); c.stroke();
+            c.strokeStyle = 'rgba(255,240,220,0.22)'; c.lineWidth = 1.4;
+            c.beginPath(); c.moveTo(x + 2.6, y - 3.4); c.lineTo(x + 2.6, y + 3.6); c.stroke();
+          }
+          ell(c, cx, headY + headR * 0.88, 7, 3.4); // chin point light
+          c.fillStyle = 'rgba(255,240,220,0.16)'; c.fill();
+        }
+        if (fh === 1 || fh === 3) { // mustache: swept wings with a center part
+          c.fillStyle = fhCol;
+          for (const s of [-1, 1]) {
+            c.beginPath();
+            c.moveTo(cx + s * 0.8, headY + 9.6);
+            c.quadraticCurveTo(cx + s * 7, headY + 8.2, cx + s * 12.5, headY + 11.5);
+            c.quadraticCurveTo(cx + s * 8, headY + 14.6, cx + s * 2.5, headY + 13.4);
+            c.quadraticCurveTo(cx + s * 0.6, headY + 12.4, cx + s * 0.8, headY + 9.6);
+            c.closePath(); c.fill();
+          }
+          c.strokeStyle = shade(hair, 0.7); c.lineWidth = 1.4; c.lineCap = 'round';
+          for (const s of [-1, 1]) {
+            c.beginPath(); c.moveTo(cx + s * 2, headY + 11);
+            c.quadraticCurveTo(cx + s * 7, headY + 10.4, cx + s * 11, headY + 12); c.stroke();
           }
         }
-        if (fh === 1 || fh === 3) { // mustache wings
-          c.fillStyle = fhCol;
-          ell(c, cx - 6, headY + 11.5, 6.5, 3.2); c.fill();
-          ell(c, cx + 6, headY + 11.5, 6.5, 3.2); c.fill();
+        if (fh === 3) { // goatee tuft with strand lines
+          ell(c, cx, headY + 21, 6, 6.5); c.fillStyle = fhCol; c.fill();
+          c.strokeStyle = shade(hair, 0.7); c.lineWidth = 1.5; c.lineCap = 'round';
+          for (const dx of [-3, 0, 3]) {
+            c.beginPath(); c.moveTo(cx + dx, headY + 16.5);
+            c.quadraticCurveTo(cx + dx * 1.2, headY + 21, cx + dx * 0.7, headY + 26); c.stroke();
+          }
         }
-        if (fh === 3) { ell(c, cx, headY + 21, 6, 6.5); c.fillStyle = fhCol; c.fill(); }
       }
     }
 
@@ -969,50 +1336,113 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
   c.fillStyle = hair;
   const st = l.hairStyle;
   const hairShine = () => {
-    c.strokeStyle = 'rgba(255,240,220,0.28)'; c.lineWidth = 4.5; c.lineCap = 'round';
-    c.beginPath(); c.arc(headX, headY - 7, headR * 0.72, Math.PI * 1.18, Math.PI * 1.58); c.stroke();
+    c.strokeStyle = 'rgba(255,240,220,0.34)'; c.lineWidth = 5; c.lineCap = 'round';
+    c.beginPath(); c.arc(headX, headY - 7, headR * 0.72, Math.PI * 1.16, Math.PI * 1.6); c.stroke();
+    c.strokeStyle = 'rgba(255,240,220,0.18)'; c.lineWidth = 3;
+    c.beginPath(); c.arc(headX, headY - 5, headR * 0.86, Math.PI * 1.3, Math.PI * 1.62); c.stroke();
+    // Warm rim light on the right silhouette of the hair mass.
+    c.strokeStyle = 'rgba(255,236,200,0.38)'; c.lineWidth = 2.6;
+    c.beginPath(); c.arc(headX, headY - 4, headR * 0.99, -1.15, -0.25); c.stroke();
   };
   const spikes = (count, spread, height) => {
-    c.fillStyle = hair;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
       const bx = side ? headX + flip * t * headR * spread : headX + t * headR * spread;
       const by = headY - headR * Math.cos(t * 1.9) + 5;
-      const leanS = side ? -flip * 5 : t * 12;
+      const leanS = side ? -flip * 6 : t * 13;
+      const hgt = height * (1 - Math.abs(t) * 0.35);
+      // Curved blade spike: lit front face, shaded back face.
+      c.fillStyle = shade(hair, 0.82);
       c.beginPath();
-      c.moveTo(bx - 6.5, by + 8); c.lineTo(bx + leanS, by - height); c.lineTo(bx + 6.5, by + 8);
+      c.moveTo(bx - 7, by + 9);
+      c.quadraticCurveTo(bx - 3, by - hgt * 0.4, bx + leanS, by - hgt);
+      c.quadraticCurveTo(bx + 4.5, by - hgt * 0.3, bx + 7, by + 9);
       c.closePath(); c.fill();
+      c.fillStyle = hair;
+      c.beginPath();
+      c.moveTo(bx - 7, by + 9);
+      c.quadraticCurveTo(bx - 3, by - hgt * 0.4, bx + leanS, by - hgt);
+      c.quadraticCurveTo(bx + leanS * 0.4, by - hgt * 0.25, bx + 1.5, by + 9);
+      c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(255,240,220,0.30)'; c.lineWidth = 1.8; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(bx - 2.6, by + 4);
+      c.quadraticCurveTo(bx - 1.6, by - hgt * 0.4, bx + leanS - 1, by - hgt + 3.4); c.stroke();
     }
   };
   const cap = (fringe = 0.45) => { // hair cap with bangs (short/long/bun/ponytail)
+    // Slightly larger than the skull for volume, with a scalloped fringe
+    // edge (three soft points) instead of one straight bowl-cut line.
     c.fillStyle = hair;
     c.beginPath();
-    c.arc(headX, headY - 5, headR * 1.01, Math.PI * 0.98, Math.PI * 2.02);
+    c.arc(headX, headY - 6, headR * 1.04, Math.PI * 0.97, Math.PI * 2.03);
     if (side) {
-      c.quadraticCurveTo(headX + flip * headR * 0.5, headY - headR * 0.62, headX, headY - headR * 0.5);
-      c.quadraticCurveTo(headX - flip * headR * 0.7, headY - headR * 0.4, headX - flip * headR, headY - 5);
+      // Profile fringe sweeps down toward the forehead, nape tucks in.
+      c.quadraticCurveTo(headX + flip * headR * 0.72, headY - headR * 0.58,
+        headX + flip * headR * 0.34, headY - headR * 0.44);
+      c.quadraticCurveTo(headX + flip * headR * 0.05, headY - headR * 0.56,
+        headX - flip * headR * 0.3, headY - headR * 0.5);
+      c.quadraticCurveTo(headX - flip * headR * 0.78, headY - headR * 0.42,
+        headX - flip * headR * 1.02, headY - 4);
     } else {
-      c.quadraticCurveTo(headX + headR * 0.55, headY - headR * 0.62, headX + headR * 0.12, headY - headR * fringe);
-      c.quadraticCurveTo(headX - headR * 0.45, headY - headR * 0.68, headX - headR, headY - 5);
+      const fy = headY - headR * fringe;
+      c.quadraticCurveTo(headX + headR * 0.78, headY - headR * 0.6, headX + headR * 0.52, fy - 2);
+      c.quadraticCurveTo(headX + headR * 0.34, fy + 5.5, headX + headR * 0.16, fy - 2.5);
+      c.quadraticCurveTo(headX, fy + 6, headX - headR * 0.16, fy - 2.5);
+      c.quadraticCurveTo(headX - headR * 0.34, fy + 5.5, headX - headR * 0.52, fy - 2);
+      c.quadraticCurveTo(headX - headR * 0.8, headY - headR * 0.62, headX - headR * 1.02, headY - 4);
     }
     c.closePath(); c.fill();
     c.strokeStyle = OUTLINE; c.lineWidth = 2; c.stroke();
-    hairShine();
-    // Fine strand lines sweeping from the crown.
-    c.strokeStyle = shade(hair, 0.82); c.lineWidth = 1.7; c.lineCap = 'round';
-    for (const t of [-0.55, -0.2, 0.2, 0.55]) {
+    // Sideburn wisps in front of the ears.
+    c.fillStyle = hair;
+    if (side) {
+      // Narrow wisp just in front of the ear — clear of the eye.
       c.beginPath();
-      c.moveTo(headX + t * headR * 0.5, headY - headR * 0.92);
-      c.quadraticCurveTo(headX + t * headR * 1.05, headY - headR * 0.72,
-        headX + t * headR * 1.15, headY - headR * 0.38);
+      c.moveTo(headX - flip * headR * 0.02, headY - headR * 0.48);
+      c.quadraticCurveTo(headX + flip * headR * 0.08, headY + 1, headX - flip * headR * 0.04, headY + 6);
+      c.quadraticCurveTo(headX - flip * headR * 0.14, headY - 2, headX - flip * headR * 0.14, headY - headR * 0.44);
+      c.closePath(); c.fill();
+    } else {
+      for (const s of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(headX + s * headR * 0.86, headY - headR * 0.4);
+        c.quadraticCurveTo(headX + s * headR * 1.0, headY + 3, headX + s * headR * 0.84, headY + 8);
+        c.quadraticCurveTo(headX + s * headR * 0.74, headY - 1, headX + s * headR * 0.72, headY - headR * 0.38);
+        c.closePath(); c.fill();
+      }
+    }
+    hairShine();
+    // Strand grooves sweeping from the crown + two light strands between.
+    c.lineCap = 'round';
+    for (const t of [-0.62, -0.32, 0, 0.32, 0.62]) {
+      c.strokeStyle = shade(hair, 0.8); c.lineWidth = 1.8;
+      c.beginPath();
+      c.moveTo(headX + t * headR * 0.42, headY - headR * 0.98);
+      c.quadraticCurveTo(headX + t * headR * 1.02, headY - headR * 0.78,
+        headX + t * headR * 1.12, headY - headR * 0.4);
+      c.stroke();
+    }
+    for (const t of [-0.47, 0.16]) {
+      c.strokeStyle = 'rgba(255,240,220,0.26)'; c.lineWidth = 2.2;
+      c.beginPath();
+      c.moveTo(headX + t * headR * 0.42, headY - headR * 0.96);
+      c.quadraticCurveTo(headX + t * headR * 1.0, headY - headR * 0.76,
+        headX + t * headR * 1.08, headY - headR * 0.44);
       c.stroke();
     }
   };
   const bunAt = (bx, by, r) => {
     circ(c, bx, by, r); c.fillStyle = hair; c.fill();
     c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
-    circ(c, bx - r * 0.3, by - r * 0.35, r * 0.38); c.fillStyle = shade(hair, 1.25); c.fill();
+    // Wrapped-hair spiral grooves + top light.
+    c.strokeStyle = shade(hair, 0.76); c.lineWidth = 1.9; c.lineCap = 'round';
+    c.beginPath(); c.arc(bx, by, r * 0.68, Math.PI * 0.9, Math.PI * 2.15); c.stroke();
+    c.beginPath(); c.arc(bx, by, r * 0.4, Math.PI * 1.1, Math.PI * 2.5); c.stroke();
+    circ(c, bx - r * 0.32, by - r * 0.4, r * 0.3);
+    c.fillStyle = 'rgba(255,240,220,0.35)'; c.fill();
     circ(c, bx + r * 0.55, by + r * 0.6, r * 0.34); c.fillStyle = outfit.accent; c.fill(); // tie
+    circ(c, bx + r * 0.44, by + r * 0.48, r * 0.13);
+    c.fillStyle = 'rgba(255,255,255,0.8)'; c.fill();
   };
   const braidDown = (bx, by, segments, swayDir = 1) => {
     for (let i = 0; i < segments; i++) {
@@ -1021,6 +1451,14 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       ell(c, x, y, 8.6, 9.6);
       c.fillStyle = i % 2 ? shade(hair, 0.88) : hair; c.fill();
       c.strokeStyle = OUTLINE; c.lineWidth = 1.4; c.stroke();
+      // Diagonal plait groove + highlight on each segment.
+      c.strokeStyle = shade(hair, 0.72); c.lineWidth = 1.8; c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x - (i % 2 ? -5 : 5) * swayDir, y - 5);
+      c.quadraticCurveTo(x, y, x + (i % 2 ? -5 : 5) * swayDir, y + 5.5);
+      c.stroke();
+      circ(c, x - 2.6, y - 3.6, 2.2);
+      c.fillStyle = 'rgba(255,240,220,0.30)'; c.fill();
     }
     const ty = by + segments * 12.5;
     circ(c, bx, ty - 4, 4.6); c.fillStyle = outfit.accent; c.fill(); // tie
@@ -1059,26 +1497,53 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       hairShine();
       braidDown(headX, headY + headR * 0.55, 5);
     } else {
-      circ(c, headX, headY - 2, headR * 1.02); c.fill();
+      circ(c, headX, headY - 2, headR * 1.02); c.fillStyle = hair; c.fill();
+      c.strokeStyle = OUTLINE; c.lineWidth = 2; c.stroke();
+      // Crown swirl + strand grooves so the back of the head is not a blob.
+      c.strokeStyle = shade(hair, 0.76); c.lineWidth = 2; c.lineCap = 'round';
+      c.beginPath(); c.arc(headX + 3, headY - headR * 0.52, 7, Math.PI * 0.6, Math.PI * 2.3); c.stroke();
+      backStrands(headX - headR * 0.66, headX + headR * 0.66,
+        headY - headR * 0.34, headY + headR * 0.82, 5);
       hairShine();
-      if (st === 3) { circ(c, headX, headY - headR - 4, 12); c.fillStyle = hair; c.fill(); }
-      if (st === 7) { // ponytail tie + tail over the back panel
+      if (st === 3) bunAt(headX, headY - headR - 2, 12);
+      if (st === 7) { // ponytail tie + tapered tail over the back panel
+        capsule(c, headX, headY - headR * 0.7, headX + 3, headY + 52, 17, OUTLINE);
+        capsule(c, headX, headY - headR * 0.7, headX + 3, headY + 52, 14.5, shade(hair, 0.92));
+        capsule(c, headX - 3, headY - headR * 0.6, headX, headY + 46, 6, hair);
         circ(c, headX, headY - headR * 0.72, 6); c.fillStyle = outfit.accent; c.fill();
-        capsule(c, headX, headY - headR * 0.7, headX + 3, headY + 54, 16, shade(hair, 0.92));
+        circ(c, headX - 2, headY - headR * 0.72 - 2, 2);
+        c.fillStyle = 'rgba(255,255,255,0.8)'; c.fill();
       }
       if (st === 2) for (let i = 0; i < 9; i++) {
         const a = i / 9 * Math.PI * 2;
-        circ(c, headX + Math.cos(a) * headR * 0.85, headY - 2 + Math.sin(a) * headR * 0.85, 9.5);
-        c.fillStyle = hair; c.fill();
+        const x = headX + Math.cos(a) * headR * 0.85, y = headY - 2 + Math.sin(a) * headR * 0.85;
+        circ(c, x, y, 9.5); c.fillStyle = i % 2 ? shade(hair, 1.08) : hair; c.fill();
+        c.strokeStyle = shade(hair, 0.74); c.lineWidth = 1.8; c.lineCap = 'round';
+        c.beginPath(); c.arc(x, y, 5.2, Math.PI * 0.7, Math.PI * 2.2); c.stroke();
+        circ(c, x - 3.2, y - 4, 2.4); c.fillStyle = 'rgba(255,240,220,0.32)'; c.fill();
       }
     }
-  } else if (st === 4) { // hijab: frame around the face
+  } else if (st === 4) { // hijab: frame around the face with wrapped folds
     c.beginPath();
     c.arc(headX, headY, headR * 1.08, 0, Math.PI * 2);
     c.arc(headX, headY + 3, headR * 0.82, 0, Math.PI * 2, true);
     c.fillStyle = hair; c.fill();
-    c.strokeStyle = shade(hair, 1.16); c.lineWidth = 5; c.lineCap = 'round';
+    c.strokeStyle = OUTLINE; c.lineWidth = 2; c.stroke();
+    // Inner shadow where fabric meets the face, then wrap fold arcs.
+    c.strokeStyle = shade(hair, 0.74); c.lineWidth = 3.4; c.lineCap = 'round';
+    c.beginPath(); c.arc(headX, headY + 3, headR * 0.845, Math.PI * 0.95, Math.PI * 2.05); c.stroke();
+    c.strokeStyle = shade(hair, 1.16); c.lineWidth = 5;
     c.beginPath(); c.arc(headX, headY - 4, headR * 0.94, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
+    c.strokeStyle = shade(hair, 0.8); c.lineWidth = 2.2;
+    c.beginPath(); c.arc(headX, headY - 1, headR * 1.0, Math.PI * 1.22, Math.PI * 1.78); c.stroke();
+    for (const s of [-1, 1]) { // side drape folds
+      c.beginPath();
+      c.moveTo(headX + s * headR * 0.92, headY - 6);
+      c.quadraticCurveTo(headX + s * headR * 1.02, headY + 12, headX + s * headR * 0.9, headY + 26);
+      c.stroke();
+    }
+    c.strokeStyle = 'rgba(255,236,200,0.40)'; c.lineWidth = 2.6; // rim light
+    c.beginPath(); c.arc(headX, headY, headR * 1.06, -1.1, -0.2); c.stroke();
   } else if (st === 9) { // bald: shine + tiny side tufts
     c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 4.5; c.lineCap = 'round';
     c.beginPath(); c.arc(headX, headY - 5, headR * 0.66, Math.PI * 1.15, Math.PI * 1.55); c.stroke();
@@ -1088,13 +1553,22 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       ell(c, headX - headR * 0.94, headY + 2, 5, 9); c.fill();
       ell(c, headX + headR * 0.94, headY + 2, 5, 9); c.fill();
     }
-  } else if (st === 2) { // curly
+  } else if (st === 2) { // curly: each curl gets a spiral groove + top light
+    const curl = (x, y, r, light) => {
+      circ(c, x, y, r); c.fillStyle = light ? shade(hair, 1.1) : hair; c.fill();
+      c.strokeStyle = shade(hair, 0.74); c.lineWidth = 1.9; c.lineCap = 'round';
+      c.beginPath(); c.arc(x, y, r * 0.55, Math.PI * 0.7, Math.PI * 2.2); c.stroke();
+      circ(c, x - r * 0.34, y - r * 0.42, r * 0.26);
+      c.fillStyle = 'rgba(255,240,220,0.34)'; c.fill();
+    };
     for (let i = 0; i < 9; i++) {
       const a = Math.PI + i / 8 * Math.PI;
-      circ(c, headX + Math.cos(a) * headR * 0.86, headY + Math.sin(a) * headR * 0.8 - 3, 10.5);
-      c.fillStyle = i % 2 ? shade(hair, 1.1) : hair; c.fill();
+      curl(headX + Math.cos(a) * headR * 0.86, headY + Math.sin(a) * headR * 0.8 - 3,
+        10.5, i % 2 === 1);
     }
-    circ(c, headX, headY - headR * 0.82, 12.5); c.fillStyle = hair; c.fill();
+    curl(headX - 9, headY - headR * 0.8, 11, true);
+    curl(headX + 9, headY - headR * 0.8, 11, false);
+    curl(headX, headY - headR * 0.92, 12, true);
   } else if (st === 5) { // mohawk
     spikes(side ? 6 : 5, side ? 1.5 : 0.5, 16);
     if (!side) { // short sides
@@ -1183,6 +1657,13 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       c.beginPath(); c.moveTo(gx - 5, headY + 5); c.lineTo(gx + 2, headY - 3); c.stroke();
       return;
     }
+    // Faint lens tint first, then frames over it.
+    c.fillStyle = 'rgba(170,215,235,0.20)';
+    if (side) { circ(c, headX + flip * 13, headY + 2, 9.5); c.fill(); }
+    else {
+      circ(c, cx - 11, headY + 2, 10); c.fill();
+      circ(c, cx + 11, headY + 2, 10); c.fill();
+    }
     c.strokeStyle = '#2e2a33'; c.lineWidth = 3;
     if (side) {
       circ(c, headX + flip * 13, headY + 2, 9.5); c.stroke();
@@ -1211,8 +1692,24 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       else ell(c, headX, headY - 9, headR * 1.08, 6);
       c.fill();
       circ(c, headX, headY - 9 - headR * 1.02, 4.5); c.fillStyle = shade(capCol, 0.8); c.fill();
-      c.strokeStyle = 'rgba(0,0,0,0.18)'; c.lineWidth = 2.4;
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.4; c.stroke();
+      // Panel seams radiating from the button + stitching along the brim.
+      c.strokeStyle = 'rgba(0,0,0,0.20)'; c.lineWidth = 2.2;
       c.beginPath(); c.arc(headX, headY - 9, headR * 0.62, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+      for (const dx of [-0.62, 0, 0.62]) {
+        c.beginPath();
+        c.moveTo(headX + dx * 6, headY - 9 - headR * 0.98);
+        c.quadraticCurveTo(headX + dx * headR * 0.92, headY - 9 - headR * 0.62,
+          headX + dx * headR * 1.0, headY - 10);
+        c.stroke();
+      }
+      c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 1.6; c.setLineDash([3.6, 2.8]);
+      c.beginPath();
+      if (side) c.ellipse(headX + flip * headR * 1.18, headY - 10, 13.5, 3.6, 0, 0, Math.PI * 2);
+      else c.ellipse(headX, headY - 9, headR * 0.96, 4.2, 0, 0, Math.PI * 2);
+      c.stroke(); c.setLineDash([]);
+      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3.4; c.lineCap = 'round';
+      c.beginPath(); c.arc(headX, headY - 10, headR * 0.82, Math.PI * 1.22, Math.PI * 1.58); c.stroke();
     } else if (kind === 'beanie') {
       const col = outfit.accent === '#ffffff' ? '#e0483e' : outfit.accent;
       c.fillStyle = col;
@@ -1224,15 +1721,33 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       }
       c.fillStyle = shade(col, 0.82);
       rr(c, headX - headR * 1.06, headY - 14, headR * 2.12, 10, 5); c.fill();
-      circ(c, headX, headY - 12 - headR * 1.02, 7); c.fillStyle = '#fff7ea'; c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.20)'; c.lineWidth = 2; // ribbed brim
+      for (let x = headX - headR + 3; x < headX + headR - 1; x += 6) {
+        c.beginPath(); c.moveTo(x, headY - 13); c.lineTo(x, headY - 5.4); c.stroke();
+      }
+      // Pompom seated on the crown so it never clips the canvas top.
+      circ(c, headX, headY - 8 - headR * 0.98, 6.4); c.fillStyle = '#fff7ea'; c.fill();
       c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+      c.strokeStyle = 'rgba(180,160,140,0.7)'; c.lineWidth = 1.6; c.lineCap = 'round';
+      for (const a of [0.4, 1.5, 2.6, 3.8, 5.0]) {
+        c.beginPath();
+        c.moveTo(headX + Math.cos(a) * 2, headY - 8 - headR * 0.98 + Math.sin(a) * 2);
+        c.lineTo(headX + Math.cos(a) * 5.2, headY - 8 - headR * 0.98 + Math.sin(a) * 5.2);
+        c.stroke();
+      }
     } else if (kind === 'headphones') {
-      c.strokeStyle = '#2e2a33'; c.lineWidth = 6; c.lineCap = 'round';
+      c.strokeStyle = '#2e2a33'; c.lineWidth = 7; c.lineCap = 'round';
       c.beginPath(); c.arc(headX, headY - 3, headR * 1.06, Math.PI * 1.02, Math.PI * 1.98); c.stroke();
+      c.strokeStyle = '#57536a'; c.lineWidth = 3; // padded band highlight
+      c.beginPath(); c.arc(headX, headY - 4.5, headR * 1.06, Math.PI * 1.18, Math.PI * 1.82); c.stroke();
       const cup = (x) => {
-        c.fillStyle = '#3a3644'; rr(c, x - 7, headY - 8, 14, 24, 7); c.fill();
-        c.fillStyle = '#2aa79b'; rr(c, x - 4, headY - 3, 8, 14, 4); c.fill();
-        c.fillStyle = 'rgba(255,255,255,0.75)'; circ(c, x, headY + 4, 2.2); c.fill();
+        c.fillStyle = '#3a3644'; rr(c, x - 7.5, headY - 9, 15, 25, 7.5); c.fill();
+        c.strokeStyle = OUTLINE; c.lineWidth = 1.7; c.stroke();
+        c.fillStyle = 'rgba(255,255,255,0.16)'; rr(c, x - 7.5, headY - 9, 5.5, 25, 4); c.fill();
+        c.fillStyle = '#2aa79b'; rr(c, x - 4.2, headY - 3.5, 8.4, 15, 4.2); c.fill();
+        c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1.5; c.stroke();
+        c.fillStyle = 'rgba(255,255,255,0.85)'; circ(c, x, headY + 4, 2.3); c.fill();
+        c.fillStyle = 'rgba(255,255,255,0.5)'; circ(c, x - 2.6, headY - 5.6, 1.5); c.fill();
       };
       if (side) cup(headX - flip * 4);
       else { cup(headX - headR * 1.02); cup(headX + headR * 1.02); }
@@ -1248,12 +1763,19 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       c.fillStyle = col;
       ell(c, cx, torsoY + 3, side ? 17 : 21, 9); c.fill();
       c.strokeStyle = OUTLINE; c.lineWidth = 1.8; c.stroke();
-      if (!back) { // tail with fringe
+      if (!back) { // tail with woven stripes + fringe
         const tx = side ? cx + flip * 12 : cx + 11;
         rr(c, tx - 6, torsoY + 8, 12, 26, 5); c.fillStyle = shade(col, 0.92); c.fill();
-        c.strokeStyle = shade(col, 0.75); c.lineWidth = 2;
-        for (const dx of [-3.5, 0, 3.5]) {
-          c.beginPath(); c.moveTo(tx + dx, torsoY + 33); c.lineTo(tx + dx, torsoY + 38); c.stroke();
+        c.strokeStyle = OUTLINE; c.lineWidth = 1.6; c.stroke();
+        c.save(); rr(c, tx - 6, torsoY + 8, 12, 26, 5); c.clip();
+        c.fillStyle = 'rgba(255,255,255,0.55)';
+        c.fillRect(tx - 6, torsoY + 24, 12, 3.4);
+        c.fillRect(tx - 6, torsoY + 30, 12, 2.2);
+        c.fillStyle = 'rgba(0,0,0,0.14)'; c.fillRect(tx + 2, torsoY + 8, 4, 26);
+        c.restore();
+        c.strokeStyle = shade(col, 0.75); c.lineWidth = 2; c.lineCap = 'round';
+        for (const dx of [-4, -1.4, 1.4, 4]) {
+          c.beginPath(); c.moveTo(tx + dx, torsoY + 33.5); c.lineTo(tx + dx, torsoY + 38.5); c.stroke();
         }
       }
       c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 2.4; c.lineCap = 'round';
@@ -1261,12 +1783,22 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
     } else if (kind === 'flower' && !back) {
       const fx = side ? headX + flip * 17 : headX + headR * 0.72;
       const fy = headY - headR * 0.62;
-      c.fillStyle = '#ff8fab';
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 5; i++) { // shaded petals with a vein line each
         const a = i / 5 * Math.PI * 2 - Math.PI / 2;
-        ell(c, fx + Math.cos(a) * 6, fy + Math.sin(a) * 6, 5, 5); c.fill();
+        const px = fx + Math.cos(a) * 6, py = fy + Math.sin(a) * 6;
+        ell(c, px, py, 5.2, 5.2);
+        c.fillStyle = i % 2 ? '#ff8fab' : '#ffa4bc'; c.fill();
+        c.strokeStyle = 'rgba(190,70,105,0.55)'; c.lineWidth = 1.3; c.stroke();
+        c.beginPath(); c.moveTo(fx, fy); c.lineTo(px, py); c.stroke();
+        circ(c, px - 1.6, py - 1.8, 1.5);
+        c.fillStyle = 'rgba(255,255,255,0.65)'; c.fill();
       }
-      circ(c, fx, fy, 4); c.fillStyle = '#ffd166'; c.fill();
+      circ(c, fx, fy, 4.2); c.fillStyle = '#ffd166'; c.fill();
+      c.strokeStyle = 'rgba(180,120,30,0.6)'; c.lineWidth = 1.3; c.stroke();
+      c.fillStyle = '#d9a41f';
+      for (const [dx, dy] of [[-1.6, -1], [1.4, -1.4], [0, 1.6]]) {
+        circ(c, fx + dx, fy + dy, 0.95); c.fill();
+      }
     } else if (kind === 'earrings' && !back) {
       const ring = (x, y) => {
         circ(c, x, y, 2.2); c.fillStyle = '#ffd166'; c.fill();
@@ -1310,8 +1842,10 @@ export function buildAvatarCanvas(look, dir = 0, frame = 0, sitting = false, emo
       c.strokeStyle = '#3a3644'; c.lineWidth = 5; c.lineCap = 'round'; // headband
       c.beginPath(); c.arc(headX, headY - 4, headR * 1.02, Math.PI * 1.12, Math.PI * 1.88); c.stroke();
     } else if (kind === 'crown') {
-      const cw = side ? 34 : 46, chh = 21;
-      const cxp = headX + (side ? -flip * 2 : 0), cyp = headY - headR * 0.98;
+      // Sized/seated so the orbs stay inside the 144x192 canvas (the old
+      // crown clipped ~8px off the top edge).
+      const cw = side ? 32 : 44, chh = 17;
+      const cxp = headX + (side ? -flip * 2 : 0), cyp = headY - headR * 0.86;
       c.save(); c.translate(cxp, cyp); c.rotate(side ? flip * -0.06 : -0.07); // jaunty tilt
       c.fillStyle = '#f2c230';
       c.beginPath();

@@ -34,4 +34,15 @@ if [ -d web/screenshots ]; then
     rm -rf web/dist/screenshots
     cp -r web/screenshots web/dist/screenshots
 fi
+# Minify shipped JS (source stays readable in web/): the procedural art
+# painters are verbose; esbuild cuts transfer+parse cost roughly in half.
+# Falls back to plain copies when esbuild is not installed.
+ESBUILD="${ESBUILD:-$HOME/workspace/tools/esbuild/node_modules/.bin/esbuild}"
+if [ -x "$ESBUILD" ]; then
+    for f in $(find web/dist -name '*.js' ! -name '_worker.js'); do
+        "$ESBUILD" "$f" --minify --legal-comments=none --outfile="$f.min" >/dev/null
+        mv "$f.min" "$f"
+    done
+    echo "js minified with esbuild"
+fi
 echo "web build ok: web/dist/hamneshin.wasm ($(wc -c < web/dist/hamneshin.wasm) bytes)"
