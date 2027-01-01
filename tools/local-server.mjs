@@ -793,6 +793,52 @@ async function handleMusic(req, res, url) {
 }
 
 // --- http static + ws upgrade ------------------------------------------------
+
+// --- Map editor mirror (/api/map + /api/edit-map/*) ----------------------
+let mapDraft = null, mapPublished = null;
+const MAP_PW_HASH = "41e5653fc7aeb894026d6bb7b2db7f65902b454945fa8fd65a6327047b5277fb";
+const mapSecret = crypto.randomBytes(24).toString("hex");
+const mapSig = (exp) => crypto.createHash("sha256").update(mapSecret + ":" + exp).digest("hex");
+function mapSessionOk(req) {
+  const m = (req.headers.cookie || "").match(/(?:^|;\s*)nestwork_map_session=([A-Za-z0-9._-]+)/);
+  if (!m) return false;
+  const dot = m[1].lastIndexOf(".");
+  const exp = Number(m[1].slice(0, dot));
+  return exp > Date.now() && m[1].slice(dot + 1) === mapSig(exp);
+}
+async function handleMap(req, res, url) {
+  const json = (status, obj, extra = {}) => {
+    res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra });
+    res.end(JSON.stringify(obj));
+  };
+  const body = () => new Promise((resolve) => {
+    let d = ""; req.on("data", (c) => { d += c; if (d.length > 2e6) req.destroy(); });
+    req.on("end", () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+  });
+  if (url.pathname === "/api/map" && req.method === "GET")
+    return json(200, { ok: true, objects: mapPublished?.objects || null, publishedAt: mapPublished?.at || null });
+  if (url.pathname === "/api/edit-map/login" && req.method === "POST") {
+    const b = await body();
+    const hash = crypto.createHash("sha256").update(String(b?.password || "")).digest("hex");
+    if (hash !== MAP_PW_HASH) return json(401, { ok: false, error: "wrong password" });
+    const exp = Date.now() + 12 * 3600 * 1000;
+    return json(200, { ok: true }, { "Set-Cookie": `nestwork_map_session=${exp}.${mapSig(exp)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200` });
+  }
+  if (!mapSessionOk(req)) return json(401, { ok: false, error: "login required" });
+  if (url.pathname === "/api/edit-map/state") return json(200, { ok: true, draft: mapDraft, published: mapPublished });
+  if (url.pathname === "/api/edit-map/draft" || url.pathname === "/api/edit-map/publish") {
+    const b = await body();
+    if (!Array.isArray(b?.objects) || b.objects.length > 900) return json(400, { ok: false, error: "invalid map objects" });
+    const record = { objects: b.objects, at: Date.now() };
+    if (url.pathname.endsWith("publish")) { mapPublished = record; mapDraft = record; } else mapDraft = record;
+    return json(200, { ok: true, count: record.objects.length, at: record.at });
+  }
+  if (url.pathname === "/api/edit-map/revert") { mapDraft = null; mapPublished = null; return json(200, { ok: true }); }
+  if (url.pathname === "/api/edit-map/logout")
+    return json(200, { ok: true }, { "Set-Cookie": "nestwork_map_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" });
+  return json(404, { ok: false, error: "not found" });
+}
+
 const server = http.createServer((req, res) => {
   let urlPath;
   try {
@@ -819,6 +865,13 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (urlPath === "/api/map" || urlPath.startsWith("/api/edit-map/")) {
+    handleMap(req, res, new URL(req.url, "http://localhost")).catch(() => {
+      if (!res.headersSent) res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "map unavailable" }));
+    });
+    return;
+  }
   if (urlPath.startsWith("/api/music/")) {
     handleMusic(req, res, new URL(req.url, "http://localhost")).catch(() => {
       if (!res.headersSent) res.writeHead(502, { "Content-Type": "application/json" });
@@ -839,7 +892,7 @@ const server = http.createServer((req, res) => {
       ok: true, service: "hamneshin-local", users, rooms: roomCounts,
     }));
   }
-  const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+  const rel = urlPath === "/" ? "index.html" : urlPath === "/edit-map" ? "map-editor.html" : urlPath.replace(/^\/+/, "");
   const full = path.resolve(DIST, rel);
   if (full !== DIST && !full.startsWith(DIST + path.sep)) {
     res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });

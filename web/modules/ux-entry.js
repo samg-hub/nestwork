@@ -641,19 +641,7 @@ function build(ctx) {
     return n;
   };
   try {
-    // E4. Privacy pills under the subtitle (replace the plain hint line).
-    const sub = form.parentNode?.querySelector(".login-sub");
-    if (sub && !form.parentNode.querySelector(".ux-entry-privacy")) {
-      const pills = mk("div", "ux-entry-privacy");
-      pills.setAttribute("aria-label", "Microphone and camera privacy");
-      const pill = (html) => { const s = mk("span"); s.innerHTML = html; return s; };
-      pills.append(
-        pill("🔒 Mic off until you enable it"),
-        pill("📷 Camera off by default"),
-        pill("Hold <b>V</b> = mic only, never camera"),
-      );
-      sub.after(pills);
-    }
+    // Privacy pills removed at Amir's request; V mic-only behaviour unchanged.
     // E2. Shuffle-my-look button beside the avatar label.
     const avatarLabel = byId("avatar-label");
     if (avatarLabel && picker && !form.querySelector(".ux-entry-shuffle")) {

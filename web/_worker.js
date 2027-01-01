@@ -13,7 +13,7 @@ const ROOM_RE = /^[a-z0-9-]{3,24}$/;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/ws" || url.pathname === "/api/turn" || url.pathname.startsWith("/api/music/")) {
+    if (url.pathname === "/ws" || url.pathname === "/api/turn" || url.pathname.startsWith("/api/music/") || url.pathname === "/api/map" || url.pathname.startsWith("/api/edit-map/")) {
       const room = "main"; // one shared room: legacy ?room= codes land here too
       if (!env.ROOM) {
         if (url.pathname === "/api/turn") {
@@ -27,6 +27,11 @@ export default {
       return stub.fetch(request);
     }
     if (env.ASSETS) {
+      if (url.pathname === "/edit-map") {
+        const page = new URL(request.url);
+        page.pathname = "/map-editor";
+        return env.ASSETS.fetch(new Request(page, request));
+      }
       return env.ASSETS.fetch(request);
     }
     return new Response("not found", { status: 404 });

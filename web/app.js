@@ -405,6 +405,23 @@ async function initEngine() {
   S.spatialPtr = alloc(8);
   S.objects = readObjects();
   S.zones = readZones();
+  // Published map-editor override: replaces objects for the renderer
+  // and (via office_set_objects) for Blood collision/sitting/pathing.
+  try {
+    const mr = await fetch("/api/map", { cache: "no-store" });
+    const mj = mr.ok ? await mr.json() : null;
+    if (mj?.objects?.length && typeof ex.office_set_objects === "function") {
+      const objs = mj.objects.slice(0, 900);
+      const v = f32View(S.objectsPtr, objs.length * 7);
+      objs.forEach((o, i) => {
+        v[i * 7] = o.type; v[i * 7 + 1] = o.x; v[i * 7 + 2] = o.y;
+        v[i * 7 + 3] = o.w; v[i * 7 + 4] = o.h;
+        v[i * 7 + 5] = o.solid ? 1 : 0; v[i * 7 + 6] = o.interact || 0;
+      });
+      ex.office_set_objects(S.handle, S.objectsPtr, objs.length);
+      S.objects = objs.map((o) => ({ ...o, type: o.type | 0, solid: o.solid ? 1 : 0, interact: o.interact | 0 }));
+    }
+  } catch (_) { /* default map stays */ }
   readScene();
 }
 function f32View(ptr, len) { return new Float32Array(S.wasm.memory.buffer, ptr, len); }
@@ -1895,6 +1912,7 @@ window.__office = {
   ping: () => net.latencyMs ?? net.pingMs ?? null,
   join: (name, avatar) => joinOffice(name, avatar ?? 0),
   grandma: () => grandmaState(Date.now() / 1000, S.objects),
+  objects: () => S.objects.map((o) => ({ ...o })),
   feedFish: () => feedFish(),
   feedState: () => S.feed ? { ...S.feed, age: (performance.now() - S.feed.at) / 1000 } : null,
 };

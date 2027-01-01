@@ -167,14 +167,8 @@ const ZONE_WARM = [0.55, 0.3, 0.85, 0.5, 0.5, 0.15, 0.85, 0.4, 0.8, 0.6, 0.2, 0.
 // Wall decor on north walls: [sprite, x, y, w, h]. Paintings/clock
 // existed in the atlas but were never drawn.
 const DECOR = [
-  ['painting', 60.1, 0.75, 2.0, 1.6], ['wall_clock', 50.0, 0.8, 1.1, 1.2], // meeting
-  ['painting2', 2.2, 0.8, 1.3, 1.6], ['painting2', 9.2, 0.8, 1.3, 1.6],    // focus A/B
-  ['painting', 44.6, 12.7, 2.0, 1.6],                                     // cafe
-  ['painting2', 17.2, 12.7, 1.3, 1.6], ['wall_clock', 34.2, 12.7, 1.1, 1.2], // lounge
-  ['painting', 11.6, 12.7, 2.0, 1.6],                                     // game
-  ['painting2', 60.4, 12.7, 1.3, 1.6],                                    // studio
-  ['painting', 59.6, 28.7, 2.0, 1.6],                                     // focus C
-  ['painting', 3.4, 28.7, 2.0, 1.6], ['painting', 18.6, 28.7, 2.0, 1.6],   // lobby
+  ['wall_clock', 50.0, 0.8, 1.1, 1.2], // meeting
+  ['wall_clock', 34.2, 12.7, 1.1, 1.2], // lounge
 ];
 // Terrace string lights: spans between poles/trees [x1,y1,x2,y2].
 const STRING_LIGHTS = [
@@ -661,7 +655,7 @@ export function createRenderer(canvas) {
     const cx = clamp(Math.floor(o.x + o.w / 2), 0, MAP_W - 1);
     const cy = clamp(Math.floor(o.y + o.h / 2), 0, MAP_H - 1);
     if (zoneGrid[cy * MAP_W + cx] !== 0) return null;
-    if (o.type === 4) return o.w >= 1.9 ? 'sofa_lobby' : 'armchair_lobby';
+    if (o.type === 4) return Math.max(o.w, o.h) >= 1.9 ? 'sofa_lobby' : 'armchair_lobby';
     return LOBBY_SPRITE[o.type] || null;
   }
 
@@ -720,7 +714,7 @@ export function createRenderer(canvas) {
     if (o.type === 2) scratch.rot = jitter * 0.045;
     else if (o.type === 14) scratch.rot = jitter * 0.06;
     else if (o.type === 26) scratch.rot = jitter * 0.11;
-    else if (o.type === 4 && o.w < 1.9) scratch.rot = jitter * 0.028;
+    else if (o.type === 4 && Math.max(o.w, o.h) < 1.9) scratch.rot = jitter * 0.028;
     if (!useLobby && o.type === 5 && o.w < 2.3 && R.round_table) name = 'round_table';
     // --- orientation views: front / back / side by facing ---
     if (objects && (o.type === 2 || o.type === 4 || o.type === 19)) {
@@ -732,7 +726,7 @@ export function createRenderer(canvas) {
           if (R['chair_side' + variant]) name = 'chair_side' + variant;
           scratch.flip = dir === 2;
         }
-      } else if (o.type === 4 && o.w >= 1.9) { // sofa
+      } else if (o.type === 4 && Math.max(o.w, o.h) >= 1.9) { // sofa (either orientation; vertical sofas are 1.1 wide x ~3 long and were misdrawn as giant stretched armchairs)
         if (o.h > o.w) { // vertical sofa: profile view
           const side = useLobby ? 'sofa_side' : 'sofa_side' + variant;
           if (R[side]) name = side;
@@ -780,9 +774,22 @@ export function createRenderer(canvas) {
     const extraH = spec ? spec.extraH : raw ? raw[1] : 0;
     let dw = Math.max(o.w, 0.3) * wScale;
     let dh = clamp(dw * reg.aspect, Math.max(o.h * 0.80, 0.3), o.h + extraH);
+    // Furniture scale audit vs avatar (0.98 x 1.30 tiles, Amir
+    // 2027-01-01): uniform per-type shrink anchored bottom-centre so
+    // seats/tables read believable next to a person. Collision rects
+    // (Blood) are unchanged, so corridors/seat positions stay valid;
+    // visuals now sit inside their collision footprint.
+    const FURN_SCALE = { 1: 0.92, 2: 0.94, 3: 0.90, 5: 0.86, 8: 0.82,
+      10: 0.92, 12: 0.86, 14: 0.94, 19: 0.90, 20: 0.94, 21: 0.88,
+      22: 0.88, 23: 0.84, 25: 0.88, 26: 0.80, 27: 0.92, 17: 0.94,
+      28: 1.08, 32: 0.86 };
+    let furnScale = FURN_SCALE[o.type] || 1;
+    if (o.type === 4) furnScale = Math.max(o.w, o.h) >= 1.9 ? 0.90 : 0.82;
+    if (o.type === 5 && o.w > 3) furnScale = 0.94; // big meeting tables keep footprint
+    dw *= furnScale; dh *= furnScale;
     // Vertical sofa/bench: the profile sprite spans the whole rect.
     if ((o.type === 4 || o.type === 19) && o.h > o.w * 1.4) {
-      dw = o.w * 1.18; dh = o.h * 1.04;
+      dw = o.w * 1.08; dh = o.h * 1.0;
       scratch.y = o.y + o.h - dh;
       scratch.x = o.x + o.w / 2 - dw / 2;
       scratch.reg = reg; scratch.w = dw; scratch.h = dh;
@@ -1285,6 +1292,42 @@ export function createRenderer(canvas) {
     }
   }
 
+
+  // Live clock hands (correct local time, smooth second hand).
+  function drawClockHands(cx, cy, r) {
+    const now = new Date();
+    const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+    const min = now.getMinutes() + sec / 60;
+    const hr = (now.getHours() % 12) + min / 60;
+    const hand = (ang, len, wid, col) => {
+      const dx = Math.sin(ang) * len, dy = -Math.cos(ang) * len;
+      quadRotC(cx + dx / 2, cy + dy / 2, wid, len, WHITE, -ang, col[0], col[1], col[2], 1);
+    };
+    hand(hr / 12 * Math.PI * 2, r * 0.55, r * 0.13, [0.16, 0.18, 0.22]);
+    hand(min / 60 * Math.PI * 2, r * 0.82, r * 0.09, [0.16, 0.18, 0.22]);
+    hand(sec / 60 * Math.PI * 2, r * 0.90, r * 0.035, [0.88, 0.35, 0.22]);
+    glowW(cx - r * 0.07, cy - r * 0.07, r * 0.14, r * 0.14, DISC, 0.88, 0.35, 0.22, 1);
+  }
+  // Animated fireplace flames: layered flickering tongues.
+  function drawFlames(d, time) {
+    const cx = d.x + d.w / 2, base = d.y + d.h * 0.90;
+    const tongues = [[0, 1.0, 0.30], [-0.16, 0.72, 0.22], [0.16, 0.78, 0.22], [-0.07, 0.55, 0.16], [0.07, 0.48, 0.14]];
+    tongues.forEach(([off, hf, wf], i) => {
+      const flick = 0.82 + 0.18 * Math.sin(time * (7 + i * 1.7) + i * 2.4 + d.x)
+        + 0.08 * Math.sin(time * 13.1 + i * 5.0);
+      const fh = d.h * 0.62 * hf * flick, fw = d.w * wf * (2 - flick) * 0.9;
+      const sway = Math.sin(time * 3.1 + i * 1.9) * d.w * 0.02;
+      glowW(cx + off * d.w - fw / 2 + sway, base - fh, fw, fh, DISC, 0.96, 0.42, 0.12, 0.85);
+      glowW(cx + off * d.w - fw * 0.32 + sway, base - fh * 0.78, fw * 0.64, fh * 0.78, DISC, 1.0, 0.66, 0.20, 0.9);
+      glowW(cx + off * d.w - fw * 0.16 + sway, base - fh * 0.5, fw * 0.32, fh * 0.5, DISC, 1.0, 0.90, 0.55, 0.95);
+    });
+    // mantel candle flames
+    for (const sx of [0.795, 0.86]) {
+      const fl = 0.85 + 0.15 * Math.sin(time * 11 + sx * 40);
+      glowW(d.x + d.w * sx - 0.035, d.y + d.h * 0.045 - 0.09 * fl, 0.07, 0.11 * fl, DISC, 1.0, 0.72, 0.30, 0.95);
+    }
+    drawClockHands(cx, d.y + d.h * 0.062, d.w * 0.062);
+  }
   function draw(view) {
     const nowTs = performance.now();
     view = view || {};
@@ -1767,6 +1810,7 @@ export function createRenderer(canvas) {
         } else {
           quadW(d.x, d.y, d.w, d.h, d.reg, tint[0], tint[1], tint[2], 1, d.flip);
         }
+        if (o.type === 25) drawFlames(d, time);
         if (o.type === 24 && pal.winTintA > 0.03) {
           // Sky through the glass: pale by day, orange at dusk, deep
           // blue at night (the old code lit windows warm at night,
@@ -1786,6 +1830,7 @@ export function createRenderer(canvas) {
     for (const [name, dx2, dy2, dw2, dh2] of DECOR) {
       if (!R[name] || !inView(dx2, dy2, dw2, dh2, 1)) continue;
       quadW(dx2, dy2, dw2, dh2, R[name], 1, 1, 1, 0.98);
+      if (name === 'wall_clock') drawClockHands(dx2 + dw2 / 2, dy2 + dh2 / 2, dw2 * 0.40);
       if (pal.ceil > 0.4) // picture light wash at dusk/night
         glowW(dx2 - 0.3, dy2 - 0.2, dw2 + 0.6, dh2 + 0.5, DISC,
           1.0, 0.80, 0.50, 0.10 * pal.ceil);

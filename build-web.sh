@@ -12,7 +12,7 @@ mkdir -p web/blood web/dist
 cp main.blood web/blood/main.blood
 (cd web/blood && "$BLOOD" build hamneshin --target wasm32-unknown-unknown --emit cdylib --opt 3 -o ../dist/hamneshin.wasm)
 
-for f in web/index.html web/style.css web/_worker.js; do
+for f in web/index.html web/map-editor.html web/style.css web/_worker.js; do
     if [ -f "$f" ]; then
         cp "$f" web/dist/
     fi

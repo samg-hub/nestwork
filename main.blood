@@ -59,6 +59,7 @@ pub struct Office {
     pub stuck_s: f64 = 0.0
     pub peers: Vec<Peer>
     pub path: Vec<f64>
+    pub custom: Vec<Obj>
 }
 
 @derive(Copy)
@@ -77,6 +78,7 @@ priv fn new_office() -> Office {
     Office {
         peers: Vec.filled<Peer>(32u64, Peer {}),
         path: Vec.new<f64>(),
+        custom: Vec.new<Obj>(),
     }
 }
 
@@ -182,26 +184,27 @@ priv fn objects() -> Vec<Obj> {
     }
     // Thresholds mark every doorway: a slim brass strip inset in
     // the floor (not a carpet), spanning the full 2.6-tile gap.
-    add(mut v, 16.0, 2.7, 11.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 19.7, 11.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 34.7, 11.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 43.7, 11.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 53.7, 11.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 5.7, 27.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 17.7, 27.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 29.7, 27.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 41.7, 27.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 53.7, 27.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 2.7, 7.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 9.7, 7.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 43.7, 20.7, 2.6, 1.0, 0.0, 0.0)
-    add(mut v, 16.0, 48.7, 4.7, 1.0, 2.6, 0.0, 0.0)
-    add(mut v, 16.0, 48.7, 18.7, 1.0, 2.6, 0.0, 0.0)
-    add(mut v, 16.0, 48.7, 34.7, 1.0, 2.6, 0.0, 0.0)
-    add(mut v, 16.0, 29.7, 4.7, 1.0, 2.6, 0.0, 0.0)
-    add(mut v, 16.0, 14.7, 18.7, 1.0, 2.6, 0.0, 0.0)
-    add(mut v, 16.0, 36.7, 18.7, 1.0, 2.6, 0.0, 0.0)
-    add(mut v, 16.0, 25.7, 34.7, 1.0, 2.6, 0.0, 0.0)
+    add(mut v, 16.0, 1.9, 11.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 18.9, 11.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 33.9, 11.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 42.9, 11.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 52.9, 11.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 4.9, 27.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 16.9, 27.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 28.9, 27.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 40.9, 27.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 52.9, 27.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 1.9, 7.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 8.9, 7.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 42.9, 20.7, 4.2, 1.0, 0.0, 0.0)
+    add(mut v, 16.0, 48.7, 3.9, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 48.7, 17.9, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 48.7, 33.9, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 29.7, 3.9, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 29.7, 8.4, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 14.7, 17.9, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 36.7, 17.9, 1.0, 4.2, 0.0, 0.0)
+    add(mut v, 16.0, 25.7, 33.9, 1.0, 4.2, 0.0, 0.0)
     // Windows on the perimeter (non-solid; the wall behind them blocks).
     let wi = 0u64
     while wi < 7u64 {
@@ -224,51 +227,49 @@ priv fn objects() -> Vec<Obj> {
     // with 2.6-tile doors at x 2.7..5.3 and x 9.7..12.3.
     add(mut v, 0.0, 6.8, 0.6, 0.4, 7.4, 1.0, 0.0)
     add(mut v, 0.0, 13.8, 0.6, 0.4, 11.2, 1.0, 0.0)
-    add(mut v, 0.0, 0.6, 7.8, 2.1, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 5.3, 7.8, 1.9, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 7.2, 7.8, 2.5, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 12.3, 7.8, 1.9, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 0.6, 7.8, 1.3, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 6.1, 7.8, 2.8, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 13.1, 7.8, 1.1, 0.4, 1.0, 0.0)
     // Library / open-work partition, door y 5..7.
-    add(mut v, 15.0, 29.8, 0.6, 0.4, 4.1, 1.0, 0.0)
-    add(mut v, 15.0, 29.8, 7.3, 0.4, 4.5, 1.0, 0.0)
+    add(mut v, 15.0, 29.8, 0.6, 0.4, 3.3, 1.0, 0.0)
     // East private column west wall x=49: meeting door y 5..7,
     // studio door y 19..21, focus C door y 35..37.
-    add(mut v, 0.0, 48.8, 0.6, 0.4, 4.1, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 7.3, 0.4, 4.5, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 12.2, 0.4, 6.5, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 21.3, 0.4, 6.5, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 28.2, 0.4, 6.5, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 37.3, 0.4, 12.1, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 0.6, 0.4, 3.3, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 8.1, 0.4, 3.7, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 12.2, 0.4, 5.7, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 22.1, 0.4, 5.7, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 28.2, 0.4, 5.7, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 38.1, 0.4, 11.3, 1.0, 0.0)
     // Game/lounge and lounge/cafe partitions, doors y 19..21.
-    add(mut v, 15.0, 14.8, 12.2, 0.4, 6.5, 1.0, 0.0)
-    add(mut v, 15.0, 14.8, 21.3, 0.4, 6.5, 1.0, 0.0)
-    add(mut v, 15.0, 36.8, 13.0, 0.4, 5.7, 1.0, 0.0)
-    add(mut v, 15.0, 36.8, 21.3, 0.4, 6.5, 1.0, 0.0)
+    add(mut v, 15.0, 14.8, 12.2, 0.4, 5.7, 1.0, 0.0)
+    add(mut v, 15.0, 14.8, 22.1, 0.4, 5.7, 1.0, 0.0)
+    add(mut v, 15.0, 36.8, 13.0, 0.4, 4.9, 1.0, 0.0)
+    add(mut v, 15.0, 36.8, 22.1, 0.4, 5.7, 1.0, 0.0)
     // Lobby/terrace half-partition, door y 35..37.
-    add(mut v, 15.0, 25.8, 28.2, 0.4, 6.5, 1.0, 0.0)
-    add(mut v, 15.0, 25.8, 37.3, 0.4, 12.1, 1.0, 0.0)
+    add(mut v, 15.0, 25.8, 28.2, 0.4, 5.7, 1.0, 0.0)
+    add(mut v, 15.0, 25.8, 38.1, 0.4, 11.3, 1.0, 0.0)
     // Cafe private-corner partitions: north door x 44..46.
-    add(mut v, 15.0, 40.8, 20.8, 2.9, 0.3, 1.0, 0.0)
-    add(mut v, 15.0, 46.3, 20.8, 1.7, 0.3, 1.0, 0.0)
+    add(mut v, 15.0, 40.8, 20.8, 2.1, 0.3, 1.0, 0.0)
+    add(mut v, 15.0, 47.1, 20.8, 1.0, 0.3, 1.0, 0.0)
     add(mut v, 15.0, 40.8, 21.1, 0.3, 6.7, 1.0, 0.0)
     // Horizontal separator y=12, doors x 3..5, 20..22, 35..37, 44..46,
     // 54..56 (meeting south wall is a real wall, the rest partitions).
-    add(mut v, 15.0, 0.6, 11.8, 2.1, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 5.3, 11.8, 14.4, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 22.3, 11.8, 12.4, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 37.3, 11.8, 6.4, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 46.3, 11.8, 2.5, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 11.8, 4.9, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 56.3, 11.8, 7.1, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 0.6, 11.8, 1.3, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 6.1, 11.8, 12.8, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 23.1, 11.8, 10.8, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 38.1, 11.8, 4.8, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 47.1, 11.8, 1.7, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 11.8, 4.1, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 57.1, 11.8, 6.3, 0.4, 1.0, 0.0)
     // Horizontal separator y=28, doors x 6..8, 18..20, 30..32, 42..44,
     // 54..56 (studio/focus-C segment is a real wall).
-    add(mut v, 15.0, 0.6, 27.8, 5.1, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 8.3, 27.8, 9.4, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 20.3, 27.8, 9.4, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 32.3, 27.8, 9.4, 0.4, 1.0, 0.0)
-    add(mut v, 15.0, 44.3, 27.8, 4.5, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 48.8, 27.8, 4.9, 0.4, 1.0, 0.0)
-    add(mut v, 0.0, 56.3, 27.8, 7.1, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 0.6, 27.8, 4.3, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 9.1, 27.8, 7.8, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 21.1, 27.8, 7.8, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 33.1, 27.8, 7.8, 0.4, 1.0, 0.0)
+    add(mut v, 15.0, 45.1, 27.8, 3.7, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 48.8, 27.8, 4.1, 0.4, 1.0, 0.0)
+    add(mut v, 0.0, 57.1, 27.8, 6.3, 0.4, 1.0, 0.0)
     // Open work (zone 5): two desk pods facing opposite ways (north
     // pod chairs south of their desks, south pod chairs north of
     // theirs, monitors back-to-viewer), a collaboration table with
@@ -292,16 +293,16 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 11.0, 41.35, 8.25, 0.25, 0.25, 0.0, 0.0)
     add(mut v, 1.0, 43.0, 8.1, 2.2, 1.0, 1.0, 0.0)
     add(mut v, 2.0, 43.9, 6.9, 0.7, 0.7, 0.0, 0.0)
-    add(mut v, 5.0, 31.5, 8.6, 2.8, 1.4, 1.0, 4.0)
-    add(mut v, 14.0, 31.8, 10.25, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 14.0, 33.6, 10.25, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 14.0, 32.6, 7.75, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 6.0, 30.35, 8.4, 0.35, 2.8, 1.0, 1.0)
+    add(mut v, 5.0, 31.5, 7.3, 2.8, 1.4, 1.0, 4.0)
+    add(mut v, 14.0, 31.8, 8.95, 0.55, 0.55, 0.0, 0.0)
+    add(mut v, 14.0, 33.6, 8.95, 0.55, 0.55, 0.0, 0.0)
+    add(mut v, 14.0, 34.6, 6.45, 0.55, 0.55, 0.0, 0.0)
+    add(mut v, 6.0, 37.6, 0.62, 3.8, 0.35, 1.0, 1.0)
     add(mut v, 10.0, 30.35, 1.1, 0.7, 3.0, 1.0, 11.0)
     add(mut v, 10.0, 47.55, 8.6, 0.7, 3.0, 1.0, 11.0)
     add(mut v, 31.0, 48.05, 2.2, 0.7, 1.8, 1.0, 13.0)
     add(mut v, 3.0, 47.9, 0.7, 0.8, 0.8, 1.0, 0.0)
-    add(mut v, 3.0, 30.5, 10.9, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 3.0, 38.9, 10.9, 0.8, 0.8, 1.0, 0.0)
     add(mut v, 11.0, 46.95, 11.0, 0.4, 0.4, 1.0, 0.0)
     add(mut v, 26.0, 46.2, 5.4, 1.1, 1.1, 0.0, 0.0)
     // Library (zone 8): shelves flush to walls with a gap at the
@@ -334,7 +335,7 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 5.0, 25.3, 8.65, 1.6, 0.9, 1.0, 0.0)
     add(mut v, 26.0, 28.0, 9.2, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 11.0, 22.2, 8.5, 0.4, 0.4, 1.0, 0.0)
-    add(mut v, 3.0, 28.9, 10.8, 0.8, 0.8, 1.0, 0.0)
+    add(mut v, 3.0, 27.9, 11.0, 0.8, 0.8, 1.0, 0.0)
     // Meeting room (zone 1): big table + chairs on all four sides,
     // whiteboard, calendar, credenza shelf, a bench along the west
     // wall and an armchair pair facing each other in the south-west.
@@ -415,7 +416,7 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 1.0, 20.8, 19.15, 2.0, 0.9, 1.0, 0.0)
     add(mut v, 7.0, 16.6, 15.8, 0.35, 2.4, 1.0, 9.0)
     add(mut v, 22.0, 31.0, 23.4, 3.0, 1.5, 1.0, 7.0)
-    add(mut v, 25.0, 31.8, 12.25, 2.6, 0.6, 1.0, 0.0)
+    add(mut v, 25.0, 30.1, 12.25, 2.6, 0.6, 1.0, 0.0)
     add(mut v, 26.0, 29.4, 15.6, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 26.0, 33.8, 15.8, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 4.0, 17.4, 23.8, 1.15, 1.15, 1.0, 0.0)
@@ -429,7 +430,7 @@ priv fn objects() -> Vec<Obj> {
     // stools, round tables with stools on three or four sides, an
     // east-wall banquette (vertical sofa) with its own table, and an
     // L-shaped corner group kept clear of the south door.
-    add(mut v, 12.0, 37.6, 14.2, 5.2, 1.1, 1.0, 3.0)
+    add(mut v, 12.0, 38.6, 14.2, 5.2, 1.1, 1.0, 3.0)
     add(mut v, 8.0, 38.0, 14.35, 1.0, 0.8, 0.0, 3.0)
     add(mut v, 14.0, 38.6, 15.7, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 40.3, 15.7, 0.55, 0.55, 0.0, 0.0)
@@ -447,12 +448,12 @@ priv fn objects() -> Vec<Obj> {
     add(mut v, 14.0, 38.25, 23.85, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 39.35, 25.15, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 40.65, 23.85, 0.55, 0.55, 0.0, 0.0)
-    add(mut v, 4.0, 47.7, 15.1, 1.1, 2.9, 1.0, 0.0)
-    add(mut v, 5.0, 46.05, 15.9, 1.3, 1.3, 1.0, 0.0)
+    add(mut v, 4.0, 46.9, 14.4, 1.1, 2.9, 1.0, 0.0)
+    add(mut v, 5.0, 44.8, 14.8, 1.3, 1.3, 1.0, 0.0)
     add(mut v, 14.0, 45.25, 16.05, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 14.0, 45.25, 17.0, 0.55, 0.55, 0.0, 0.0)
     add(mut v, 4.0, 44.8, 25.2, 3.4, 1.1, 1.0, 0.0)
-    add(mut v, 4.0, 42.0, 22.8, 1.1, 2.8, 1.0, 0.0)
+    add(mut v, 4.0, 42.0, 23.6, 1.1, 2.8, 1.0, 0.0)
     add(mut v, 1.0, 45.4, 23.5, 1.7, 0.9, 1.0, 0.0)
     add(mut v, 26.0, 47.6, 22.0, 1.1, 1.1, 0.0, 0.0)
     add(mut v, 10.0, 48.05, 14.0, 0.7, 2.6, 1.0, 11.0)
@@ -580,6 +581,17 @@ priv fn objects() -> Vec<Obj> {
     v
 }
 
+// Published map-editor override: when custom objects are set they
+// replace the built-in map for collision, sitting, pathfinding and
+// interact detection, so an edited map plays exactly as drawn.
+priv fn objs_of(o: Office) -> Vec<Obj> {
+    if o.custom.len() > 0u64 {
+        o.custom
+    } else {
+        objects()
+    }
+}
+
 // Distance from a point to an object rectangle (0 when inside).
 priv fn rect_dist(px: f64, py: f64, o: Obj) -> f64 {
     let cx = std.f64.clamp(px, o.x, o.x + o.w)
@@ -592,7 +604,7 @@ priv fn rect_dist(px: f64, py: f64, o: Obj) -> f64 {
 // Nearest interactable; id is 0 unless within reach (1.7 tiles), while
 // dist always reports the nearest interactable distance (-1 if none).
 priv fn interact_of(o: Office) -> Interact {
-    let objs = objects()
+    let objs = objs_of(o)
     let best_id = 0u32
     let best = 1000000.0
     let i = 0u64
@@ -686,7 +698,7 @@ priv fn spatial_of(o: Office, p: Peer) -> Spatial {
 // the player 0.87 tiles south (or 2.12 east along a 3.6-wide sofa).
 priv fn collide_axis(mut o: Office, axis_x: bool) {
     let r = 0.32
-    let objs = objects()
+    let objs = objs_of(o)
     let i = 0u64
     while i < objs.len() {
         let ob = objs[i]
@@ -748,9 +760,8 @@ priv fn approach(v: f64, target: f64, max_delta: f64) -> f64 {
 // BFS over the 64x50 tile grid. A tile is blocked when its centre lies
 // inside a solid rect expanded by 0.34 (just over the player radius), so
 // 2.6-tile doorways stay passable and walls stay walls.
-priv fn blocked_grid() -> Vec<bool> {
+priv fn blocked_grid(objs: Vec<Obj>) -> Vec<bool> {
     let grid = Vec.filled<bool>(3200u64, false)
-    let objs = objects()
     let i = 0u64
     while i < objs.len() {
         let ob = objs[i]
@@ -821,8 +832,7 @@ priv fn nearest_free(grid: Vec<bool>, px: f64, py: f64) -> i64 {
     -1i64
 }
 
-priv fn point_clear(px: f64, py: f64) -> bool {
-    let objs = objects()
+priv fn point_clear(objs: Vec<Obj>, px: f64, py: f64) -> bool {
     let i = 0u64
     while i < objs.len() {
         if objs[i].solid > 0.5 && rect_dist(px, py, objs[i]) < 0.32 {
@@ -848,7 +858,7 @@ priv fn set_target_office(mut o: Office, x: f64, y: f64) {
     let gy = std.f64.clamp(y, 0.32, 49.68)
     o.target_x = gx
     o.target_y = gy
-    let grid = blocked_grid()
+    let grid = blocked_grid(objs_of(o))
     let start = nearest_free(grid, o.x, o.y)
     let goal = nearest_free(grid, gx, gy)
     if start < 0i64 || goal < 0i64 {
@@ -908,7 +918,7 @@ priv fn set_target_office(mut o: Office, x: f64, y: f64) {
         path.push((tile / 64i64).to_f64() + 0.5)
     }
     // Finish on the exact click point when it is itself standable.
-    if point_clear(gx, gy) {
+    if point_clear(objs_of(o), gx, gy) {
         if path.len() >= 2u64 {
             path[path.len() - 2u64] = gx
             path[path.len() - 1u64] = gy
@@ -1070,7 +1080,7 @@ priv fn sit_office(mut o: Office, on: u32) -> u32 {
         o.sitting = false
         return 0u32
     }
-    let objs = objects()
+    let objs = objs_of(o)
     let best = 1000000.0
     let seat = Obj {}
     let found = false
@@ -1683,6 +1693,27 @@ pub fn office_c4_winner(lo: u32, mid: u32, hi: u32) -> u32 {
     c4_winner(lo, mid, hi)
 }
 
+// Replace the map with editor-published objects (7 f32 each, same
+// layout as office_objects). count 0 restores the built-in map.
+@export("office_set_objects")
+pub fn office_set_objects(handle: u64, data: [f32], count: u32) {
+    let o = std.hot.box_take<Office>(handle)
+    let custom = Vec.new<Obj>()
+    let i = 0u64
+    while i < count.to_u64() && (i + 1u64) * 7u64 <= data.len() {
+        let b = i * 7u64
+        custom.push(Obj {
+            t: data[b].to_f64(), x: data[b + 1u64].to_f64(),
+            y: data[b + 2u64].to_f64(), w: data[b + 3u64].to_f64(),
+            h: data[b + 4u64].to_f64(), solid: data[b + 5u64].to_f64(),
+            interact: data[b + 6u64].to_f64(),
+        })
+        i = i + 1u64
+    }
+    o.custom = move custom
+    std.hot.box_put<Office>(handle, move o)
+}
+
 // Each object: type, x, y, w, h, solid, interact_id. Returns the object
 // count, or 0 (writing nothing) when the buffer is too small.
 @export("office_objects")
@@ -2260,7 +2291,7 @@ test "target inside furniture resolves to a free tile" {
     assert o.target_active
     run_steps(mut o, 0u32, 400u64)
     assert !o.target_active
-    assert point_clear(o.x, o.y)
+    assert point_clear(objects(), o.x, o.y)
     assert dist_to(o, 33.6, 3.7) < 2.2
 }
 

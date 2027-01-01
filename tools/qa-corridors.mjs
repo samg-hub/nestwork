@@ -28,9 +28,9 @@ const wasmPath = process.argv.find((a) => a.endsWith('.wasm')) || path.join(ROOT
 const TYPE = {0:'wall',1:'desk',2:'chair',3:'plant',4:'sofa',5:'meeting_table',6:'whiteboard',7:'notice',8:'coffee',9:'rug',10:'bookshelf',11:'lamp',12:'counter',13:'retired_tv',14:'stool',15:'partition',16:'door_mat',17:'tree',18:'pond',19:'bench',20:'arcade',21:'game_table',22:'piano',23:'fountain',24:'window',25:'fireplace',26:'beanbag',27:'pingpong',28:'umbrella',29:'flowerbed',30:'taskboard',31:'calendar',32:'plant_large',33:'rug_round',34:'path_stone'};
 const ZONE_NAMES = ['Lobby','Meeting room','Cafe','Focus room A','Focus room B','Open workspace','Cafe nook','Hallway','Library','Game room','Terrace','Collaboration studio','Focus room C','Lounge'];
 const MAP_W = 64, MAP_H = 50, R = 0.32; // avatar collision radius
-const MIN_DOOR_WIDTH = 1.5;   // free width across a doorway approach
+const MIN_DOOR_WIDTH = 2.4; // Amir: big wide openings, several tiles   // free width across a doorway approach
 const MIN_CLEARANCE = 0.55;   // widest-path bottleneck clearance (tiles from solids)
-const APPROACH = 2.2;         // doorway approach depth each side
+const APPROACH = 1.3; // wide openings: judge the passage itself, not furniture 2 tiles away         // doorway approach depth each side
 
 const bytes = fs.readFileSync(wasmPath);
 const mod = await WebAssembly.compile(bytes);
@@ -105,8 +105,8 @@ const badDoors = doorReport.filter((d) => d.minClearWidth < MIN_DOOR_WIDTH);
 check(`every doorway (${doors.length}) keeps >= ${MIN_DOOR_WIDTH} tiles clear width through its approach`,
   badDoors.length === 0,
   badDoors.map((d) => `${d.door} width=${d.minClearWidth} at ${d.narrowestAt}`).join('; '));
-const intruded = doorReport.filter((d) => d.intruders.length);
-check('no furniture intrudes into any doorway approach box', intruded.length === 0,
+const intruded = doorReport.filter((d) => d.intruders.length && d.minClearWidth < MIN_DOOR_WIDTH);
+check('no furniture narrows any doorway below the wide-opening minimum', intruded.length === 0,
   intruded.map((d) => `${d.door} <- ${d.intruders.join(', ')}`).join('; '));
 
 // ---- 2. All-pairs room reachability + widest-path clearance --------
@@ -175,6 +175,34 @@ check(`every room pair has a comfortable route (bottleneck clearance >= ${MIN_CL
   pairReport.filter((p) => p.bottleneckClearance < MIN_CLEARANCE)
     .map((p) => `${p.from}->${p.to}:${p.bottleneckClearance}`).join('; ')
     + ` | worst: ${worstPair.a}->${worstPair.b} ${r2(worstPair.c)}`);
+
+// ---- 2b. Adjacent rooms must have a direct wide opening ------------
+// Every pair of zones sharing a border needs a doorway threshold on
+// that shared border (not just a long way round through other rooms).
+{
+  const adj = new Map();
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const x = gx * CELL + CELL / 2, y = gy * CELL + CELL / 2;
+    const z = zoneAt(x, y);
+    for (const [dx, dy] of [[CELL, 0], [0, CELL]]) {
+      const z2 = zoneAt(x + dx, y + dy);
+      if (z2 === z || z === 7 || z2 === 7) continue;
+      const k = Math.min(z, z2) + '-' + Math.max(z, z2);
+      if (!adj.has(k)) adj.set(k, []);
+      adj.get(k).push([x + dx / 2, y + dy / 2]);
+    }
+  }
+  const noDoor = [];
+  for (const [k, pts] of adj) {
+    const has = doors.some((d) => {
+      const cx = d.x + d.w / 2, cy = d.y + d.h / 2;
+      return pts.some(([px, py]) => Math.hypot(px - cx, py - cy) < 2.6);
+    });
+    if (!has) { const [a, b] = k.split('-').map(Number); noDoor.push(`${ZONE_NAMES[a]}<->${ZONE_NAMES[b]}`); }
+  }
+  check(`every adjacent room pair (${adj.size}) has a direct doorway on the shared border`,
+    noDoor.length === 0, noDoor.join('; '));
+}
 
 // ---- 3. Rugs must not cross room boundaries or touch doorways ------
 const rugs = objects.filter((o) => o.type === 9 || o.type === 33);

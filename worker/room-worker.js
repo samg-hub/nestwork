@@ -506,8 +506,114 @@ export class OfficeRoom {
     return this.musicJson(404, { ok: false, error: "not found" });
   }
 
+
+  // ---- Map editor (/edit-map) ------------------------------------------
+  // Password is checked server-side (only its SHA-256 is kept here);
+  // the session is an HMAC-signed HttpOnly cookie. Draft + published
+  // maps live in DO storage; GET /api/map serves the published map to
+  // every player, who feeds it to the Blood core via office_set_objects.
+  async mapSecret() {
+    if (this._mapSecret) return this._mapSecret;
+    let secret = null;
+    try { secret = await this.ctx.storage.get("map-editor-secret"); } catch (_) {}
+    if (!secret) {
+      secret = newTurnToken() + newTurnToken();
+      try { await this.ctx.storage.put("map-editor-secret", secret); } catch (_) {}
+    }
+    this._mapSecret = secret;
+    return secret;
+  }
+  async mapSessionOk(request) {
+    const cookie = request.headers.get("cookie") || "";
+    const m = cookie.match(/(?:^|;\s*)nestwork_map_session=([A-Za-z0-9._-]+)/);
+    const auth = request.headers.get("authorization") || "";
+    const token = m ? m[1] : (auth.startsWith("Bearer ") ? auth.slice(7) : "");
+    const dot = token.lastIndexOf(".");
+    if (dot < 1) return false;
+    const exp = Number(token.slice(0, dot));
+    if (!exp || exp < Date.now()) return false;
+    const sig = await sha256Hex((await this.mapSecret()) + ":" + exp);
+    return timingSafeEqual(sig, token.slice(dot + 1));
+  }
+  cleanMapObjects(raw) {
+    if (!Array.isArray(raw) || raw.length > 900) return null;
+    const out = [];
+    for (const o of raw) {
+      if (!o || typeof o !== "object") return null;
+      const type = Math.round(Number(o.type)), x = Number(o.x), y = Number(o.y);
+      const w = Number(o.w), h = Number(o.h);
+      if (![type, x, y, w, h].every(Number.isFinite)) return null;
+      if (type < 0 || type > 34 || w <= 0 || h <= 0 || w > 64 || h > 50) return null;
+      out.push({
+        type, x: clamp(x, -2, 64), y: clamp(y, -2, 50), w, h,
+        solid: o.solid ? 1 : 0,
+        interact: clamp(Math.round(Number(o.interact) || 0), 0, 13),
+        ...(typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? { color: o.color } : {}),
+        ...(o.flip ? { flip: 1 } : {}),
+      });
+    }
+    return out;
+  }
+  async mapApi(request, url) {
+    const json = (status, obj, extra = {}) => Response.json(obj, {
+      status, headers: { "Cache-Control": "no-store", ...extra },
+    });
+    const path = url.pathname;
+    if (path === "/api/map" && request.method === "GET") {
+      let published = null;
+      try { published = await this.ctx.storage.get("map-published"); } catch (_) {}
+      return json(200, { ok: true, objects: published?.objects || null, publishedAt: published?.at || null });
+    }
+    if (path === "/api/edit-map/login" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const hash = await sha256Hex(String(body?.password || ""));
+      if (!timingSafeEqual(hash, "41e5653fc7aeb894026d6bb7b2db7f65902b454945fa8fd65a6327047b5277fb")) {
+        return json(401, { ok: false, error: "wrong password" });
+      }
+      const exp = Date.now() + 12 * 60 * 60 * 1000;
+      const sig = await sha256Hex((await this.mapSecret()) + ":" + exp);
+      return json(200, { ok: true }, {
+        "Set-Cookie": `nestwork_map_session=${exp}.${sig}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`,
+      });
+    }
+    if (!(await this.mapSessionOk(request))) return json(401, { ok: false, error: "login required" });
+    if (path === "/api/edit-map/logout" && request.method === "POST") {
+      return json(200, { ok: true }, { "Set-Cookie": "nestwork_map_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" });
+    }
+    if (path === "/api/edit-map/state" && request.method === "GET") {
+      let draft = null, published = null;
+      try {
+        draft = await this.ctx.storage.get("map-draft");
+        published = await this.ctx.storage.get("map-published");
+      } catch (_) {}
+      return json(200, { ok: true, draft: draft || null, published: published || null });
+    }
+    if ((path === "/api/edit-map/draft" || path === "/api/edit-map/publish") && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const objects = this.cleanMapObjects(body?.objects);
+      if (!objects) return json(400, { ok: false, error: "invalid map objects" });
+      const record = { objects, at: Date.now() };
+      try {
+        await this.ctx.storage.put(path.endsWith("publish") ? "map-published" : "map-draft", record);
+        if (path.endsWith("publish")) await this.ctx.storage.put("map-draft", record);
+      } catch (_) { return json(503, { ok: false, error: "storage unavailable" }); }
+      return json(200, { ok: true, count: objects.length, at: record.at });
+    }
+    if (path === "/api/edit-map/revert" && request.method === "POST") {
+      try {
+        await this.ctx.storage.delete("map-published");
+        await this.ctx.storage.delete("map-draft");
+      } catch (_) {}
+      return json(200, { ok: true });
+    }
+    return json(404, { ok: false, error: "not found" });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/map" || url.pathname.startsWith("/api/edit-map/")) {
+      return this.mapApi(request, url);
+    }
     if (url.pathname.startsWith("/api/music/")) {
       return this.musicApi(request, url);
     }
