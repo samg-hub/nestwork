@@ -126,7 +126,7 @@ export function init(ctx) {
   padding:2px 10px;border-radius:999px;box-shadow:0 3px 10px rgba(0,0,0,.25);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
 .ux-social-wave-prompt{position:fixed;left:50%;transform:translateX(-50%);
-  bottom:calc(108px + env(safe-area-inset-bottom));z-index:65;display:flex;align-items:center;gap:10px;
+  top:calc(128px + env(safe-area-inset-top));z-index:65;display:flex;align-items:center;gap:10px;
   max-width:min(440px,94vw);background:var(--glass-dark,rgba(23,63,53,.94));color:#fff7ea;border-radius:999px;
   padding:9px 10px 9px 18px;box-shadow:0 14px 36px rgba(0,0,0,.35);
   font-family:var(--font,system-ui,sans-serif);animation:ux-social-pop .22s ease}
@@ -444,7 +444,7 @@ body #people-list .p-actions button:hover{background:rgba(42,157,143,.24)}
     else panel.querySelector(".panel-head")?.after(presenceEl);
     // E19: gear entry in the top bar too (settings was dock-only, easy to miss).
     const topEnd = document.querySelector("#topbar .top-end");
-    if (topEnd && !topEnd.querySelector(".ux-social-settings-btn")) {
+    if (false && topEnd && !topEnd.querySelector(".ux-social-settings-btn")) { // duplicate gear removed; dock Settings remains
       const gear = el("button", "icon-btn ux-social-settings-btn", "⚙️");
       gear.type = "button";
       gear.title = "Settings";

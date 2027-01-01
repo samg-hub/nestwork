@@ -215,7 +215,7 @@ export function init(ctx = {}) {
 
   // ---------- 26: collapsible dock ----------
   let dockToggle = null;
-  const dockCollapsed = () => { const v = store.get(DOCK_KEY); return v ? v === "collapsed" : isSmall(); };
+  const dockCollapsed = () => { const v = store.get(DOCK_KEY); return v ? v === "collapsed" : true; };
   const applyDock = () => {
     try {
       const dock = $("dock");
@@ -316,7 +316,7 @@ export function init(ctx = {}) {
     const people = $("people-panel");
     chat?.classList.add("ux-mobile-grab");
     people?.classList.add("ux-mobile-grab");
-    if (office && !office.querySelector(".ux-mobile-edge-hint")) {
+    if (false && office && !office.querySelector(".ux-mobile-edge-hint")) {
       edgeHint = document.createElement("div");
       edgeHint.className = "ux-mobile-edge-hint";
       edgeHint.textContent = "\u{1F4AC}";

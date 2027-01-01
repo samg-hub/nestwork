@@ -372,7 +372,10 @@ body #office .ux-av-toolbar.ux-av-open .ux-av-tool-desc{display:block;flex-basis
     addDesc(micTestBtn, "Private level check. Nobody can hear you.");
     addDesc(camPrevBtn, "Private framing check. Nobody can see you.");
     toolbar.append(pttBtn, micTestBtn, camPrevBtn, toolbarToggle);
-    root.appendChild(toolbar);
+    // Voice-tools pill/section removed at the owner's request: the
+    // toolbar is never mounted. Hold-V push-to-talk and the bottom
+    // mic/camera buttons remain; mic-test/preview stay reachable via
+    // Settings through the module API below.
     const setToolbarOpen = (open) => {
       toolbar.classList.toggle("ux-av-open", !!open);
       toolbarToggle.setAttribute("aria-expanded", String(!!open));

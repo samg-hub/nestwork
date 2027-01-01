@@ -112,7 +112,7 @@ const CSS = `
   display:flex;flex-direction:column;gap:7px;font-size:12.5px;color:var(--ink-soft,#5c6b64)}
 .ux-nav-toggle{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-weight:700;color:var(--ink,#22302b)}
 .ux-nav-toggle input{width:20px;height:20px;flex:none;accent-color:var(--mint,#2a9d8f);cursor:pointer}
-.ux-nav-cam{position:fixed;right:calc(84px + env(safe-area-inset-right));bottom:calc(100px + env(safe-area-inset-bottom));z-index:16;display:flex;align-items:center;gap:2px;padding:5px;
+.ux-nav-cam{position:fixed;left:50%;transform:translateX(-50%);top:calc(76px + env(safe-area-inset-top));z-index:16;display:flex;align-items:center;gap:2px;padding:5px;
   border-radius:999px;background:var(--glass-dark,rgba(19,52,43,.92));color:#fff7ea;border:1px solid rgba(255,250,240,.28);
   backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
   box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18));font:inherit}
@@ -166,19 +166,20 @@ const CSS = `
     box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18))}
   .ux-nav-top-toggle[hidden]{display:none!important}
   body.ux-nav-top-open .ux-nav-top-toggle{background:var(--gold,#e9c46a);color:var(--teal,#173f35)}
-  body:not(.ux-nav-top-open) .ux-nav-cam,
   body:not(.ux-nav-top-open) .ux-av-roster{display:none!important}
-  .ux-nav-cam{right:calc(68px + env(safe-area-inset-right));left:auto;
-    top:calc(214px + env(safe-area-inset-top));bottom:auto}
-  /* Expanded: a tidy column right of the video tiles, clear of the dock
-     rail on the right; nothing overlaps and the centre stays visible. */
-  body.ux-nav-top-open   body.ux-nav-top-open .ux-av-roster{top:calc(86px + env(safe-area-inset-top));
-    inset-inline-start:calc(96px + env(safe-area-inset-left))}
+  /* Zoom pill: compact, top-centre between Hide and TOOLS, always
+     visible in the office; never centre-screen. */
+  .ux-nav-cam{left:50%;right:auto;transform:translateX(-50%);
+    top:calc(64px + env(safe-area-inset-top));bottom:auto}
+  .ux-nav-cam .ux-nav-recenter-label{display:none}
+  /* Expanded roster drops below the zoom pill, clear of Hide/TOOLS. */
+  body.ux-nav-top-open .ux-av-roster{top:calc(118px + env(safe-area-inset-top));
+    inset-inline-start:calc(8px + env(safe-area-inset-left))}
   .ux-nav-menu{right:calc(8px + env(safe-area-inset-right));left:calc(8px + env(safe-area-inset-left));width:auto;top:calc(64px + env(safe-area-inset-top));max-height:calc(100dvh - 158px);border-radius:23px;padding:16px}
   }
 @media(max-width:760px) and (orientation:landscape) and (max-height:500px){
   /* Landscape: the expanded roster moves right of the video column. */
-  body.ux-nav-top-open   body.ux-nav-top-open .ux-av-roster{inset-inline-start:calc(196px + env(safe-area-inset-left))}
+  body.ux-nav-top-open .ux-av-roster{inset-inline-start:calc(8px + env(safe-area-inset-left))}
 }
 `;
 
@@ -250,7 +251,7 @@ export function init(ctx = {}) {
     topOpen = !!open;
     safe(() => document.body.classList.toggle("ux-nav-top-open", topOpen));
     topToggle.setAttribute("aria-expanded", String(topOpen));
-    topToggle.textContent = topOpen ? "\u{1F5FA} Hide \u25B4" : "\u{1F5FA} Map & more \u25BE";
+    topToggle.textContent = topOpen ? "Hide \u25B4" : "Map \u25BE";
     topToggle.title = topOpen
       ? "Hide the map, areas and who you can hear"
       : "Show the map, areas and who you can hear";
@@ -487,7 +488,9 @@ export function init(ctx = {}) {
   disposers.push(() => document.removeEventListener("keydown", onKey));
 
   // ---- 10. camera recenter + zoom ------------------------------------------
-  const recenterBtn = el("button", null, "\u25CE Recenter");
+  const recenterBtn = el("button", "ux-nav-recenter");
+  recenterBtn.innerHTML = "\u25CE <span class=\"ux-nav-recenter-label\">Recenter</span>";
+  recenterBtn.setAttribute("aria-label", "Recenter camera");
   recenterBtn.type = "button";
   recenterBtn.title = "Center the camera on your avatar";
   const zoomOutBtn = el("button", null, "\u2212");

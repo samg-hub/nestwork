@@ -1226,7 +1226,6 @@ function updateZoneAndInteract(scene) {
     busEmit("zone", scene.zone);
   }
   const prompt = $("interact-prompt");
-  const btn = $("interact-btn");
   // Seat prompt: near a free seat (or already seated). A real interactable
   // keeps priority, except the meeting table (id 4), whose action is sitting
   // itself, so the Sit/Stand prompt simply names that same action clearly.
@@ -1243,10 +1242,8 @@ function updateZoneAndInteract(scene) {
   if (label) {
     if (prompt.textContent !== label) prompt.textContent = label;
     prompt.hidden = false;
-    btn.classList.add("ready");
   } else {
     prompt.hidden = true;
-    btn.classList.remove("ready");
   }
   updateFeedButton(scene);
 }
@@ -1896,7 +1893,6 @@ function setupUi() {
   window.addEventListener("pointerdown", resumeAudioOnGesture, { passive: true });
   window.addEventListener("keydown", resumeAudioOnGesture);
   $("interact-prompt").addEventListener("click", doInteract);
-  $("interact-btn").addEventListener("click", doInteract);
   $("sit-btn").addEventListener("click", toggleSit);
   $("feed-btn")?.addEventListener("click", feedFish);
   window.addEventListener("resize", () => { S.renderer?.resize(); });

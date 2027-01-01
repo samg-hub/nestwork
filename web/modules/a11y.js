@@ -612,7 +612,7 @@ export function init(ctx = {}) {
       text: "Turn your mic and camera on here. Only nearby colleagues (within 5 steps) can hear you — closer means louder." },
     { icon: "💬", sel: ["#chat-panel", "#chat-btn"], title: "Chat",
       text: "\u201cAll\u201d reaches the whole office, \u201cNear\u201d only people beside you. Press Enter to jump into the chat box." },
-    { icon: "✋", sel: ["#interact-btn", "#interact-prompt", "#gl"], title: "Interact with objects",
+    { icon: "✋", sel: ["#interact-prompt", "#gl"], title: "Interact with objects",
       text: "Next to the whiteboard, coffee, piano or game table, press E (or the ✋ button on mobile)." },
     { icon: "🔍", sel: ["#a11y-search", "[data-dock-id='a11y-search']", "[data-id='a11y-search']", ".a11y-fab-search"], title: "Find anyone, anywhere",
       text: "Press Ctrl+K and type a colleague, room or object — walk there, jump, or follow. Press ? for all shortcuts." },

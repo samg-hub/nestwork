@@ -1099,3 +1099,93 @@ body #interact-btn{right:calc(92px + var(--sar));bottom:calc(188px + var(--sab))
 #feed-btn .feed-label{font-size:10.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
 #feed-btn:disabled{opacity:.55;animation:none;cursor:default}
 @media(max-width:640px){#feed-btn{right:calc(76px + var(--sar,0px));bottom:calc(268px + var(--sab,0px));width:60px;height:60px}}
+
+/* ================================================================
+   Zoom-at-top + overlay declutter (owner screenshots 2027-01-01):
+   zoom pill compact at the top, Voice tools + big USE removed,
+   no floating pill blocks the play centre.
+   ================================================================ */
+body #office .ux-nav-cam{left:50%!important;right:auto!important;bottom:auto!important;
+  top:calc(76px + var(--sat))!important;transform:translateX(-50%)!important;
+  padding:3px!important;gap:1px!important;z-index:22!important}
+body #office .ux-nav-cam button{min-height:44px!important;min-width:40px!important;
+  padding:6px 10px!important;font-size:13px!important}
+body #office .ux-nav-cam .ux-nav-zoom-pct{min-width:56px!important}
+/* Removed at the owner's request; guard against any re-mount. */
+body #interact-btn,body .ux-av-toolbar{display:none!important}
+/* Contextual prompt: right side above the bottom bar, not centre. */
+body #interact-prompt{left:auto!important;right:calc(92px + var(--sar))!important;
+  transform:none!important;bottom:calc(98px + var(--sab))!important;
+  max-width:min(320px,calc(100vw - 190px))}
+/* Feed button drops into the space the USE/Voice pills vacated. */
+body #feed-btn{right:calc(92px + var(--sar))!important;bottom:calc(178px + var(--sab))!important}
+/* Banners sit below the top bar + zoom pill, never over them. */
+body #banner{top:calc(128px + var(--sat))!important}
+@media(max-width:760px){
+  body #office .ux-nav-cam{top:calc(64px + var(--sat))!important}
+  body #office .ux-nav-cam button{min-width:36px!important;padding:6px 7px!important;font-size:12.5px!important}
+  body #office .ux-nav-cam .ux-nav-zoom-pct{min-width:48px!important}
+  body #office .ux-nav-cam .ux-nav-recenter-label{display:none!important}
+  body #interact-prompt{right:calc(76px + var(--sar))!important;
+    bottom:calc(92px + var(--sab))!important;max-width:calc(100vw - 190px)}
+  body #feed-btn{right:calc(76px + var(--sar))!important;bottom:calc(166px + var(--sab))!important}
+  body #banner{top:calc(116px + var(--sat))!important}
+  /* Hearing roster + video column clear Hide and the zoom pill. */
+  body.ux-nav-top-open .ux-av-roster{top:calc(118px + var(--sat))!important;
+    inset-inline-start:calc(8px + var(--sal))!important}
+  body #video-bar{top:calc(118px + var(--sat))!important}
+}
+@media(orientation:landscape) and (max-height:500px){
+  body #office .ux-nav-cam{top:calc(58px + var(--sat))!important}
+  body #banner{top:calc(110px + var(--sat))!important}
+}
+
+/* ---- Simplification steps 3-10 (see docs/SIMPLIFY-10.md) ---- */
+/* 3 top bar: readable zone, dot-only connection, no duplicate gear */
+body .ux-social-settings-btn{display:none!important}
+@media(max-width:760px){
+  body .logo{font-size:13.5px!important}
+  body #zone-badge{max-width:104px!important}
+  body #conn-badge span{display:none!important}
+  body .ux-feedback-skel-tile-label{display:none!important}
+}
+/* 4 tools rail: one Tools toggle everywhere, tools on demand */
+body #dock .ux-mobile-dock-toggle{display:grid!important;place-items:center;position:relative;flex:none;
+  width:46px;height:52px;border-radius:16px;background:var(--gold)!important;color:var(--teal)!important;
+  font-size:19px;line-height:1;box-shadow:var(--shadow)}
+body #dock .ux-mobile-dock-toggle .ux-mobile-dock-label{display:block;font-size:9.5px;font-weight:900;
+  letter-spacing:.05em;text-transform:uppercase;margin-top:1px;color:var(--teal)}
+body #dock .ux-mobile-dock-toggle .ux-mobile-dock-count{position:absolute;top:-6px;inset-inline-end:-6px;
+  min-width:21px;height:21px;padding:0 4px;border-radius:999px;background:var(--coral,#ef6461);color:#fff;
+  font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid var(--gold)}
+body #dock.ux-mobile-collapsed{bottom:auto!important;overflow:visible!important}
+body #dock.ux-mobile-collapsed .dock-btn{display:none!important}
+/* 5 bottom bar: no red off-dots, no keyboard chips on touch */
+body .ctl-btn.off::after{display:none!important}
+body .ctl-btn.off .ctl-icon{opacity:.55}
+@media(pointer:coarse){body .ctl-btn .ctl-kbd{display:none!important}}
+/* 6 entry: no floating decor chips */
+body .login-decor{display:none!important}
+/* 7 chat: quick replies only while composing */
+body #chat-panel:not(:focus-within) .ux-chat-quick{display:none!important}
+/* 8 no edge hint pill */
+body .ux-mobile-edge-hint{display:none!important}
+/* 9 joystick: smaller, quieter until touched, no dead-zone ring */
+body .ux-mobile-joy-ring{display:none!important}
+@media(max-width:760px){
+  body #joystick{width:92px!important;height:92px!important;opacity:.62}
+  body #joystick:active,body #joystick.ux-mobile-joy-live{opacity:1}
+}
+/* 10 nameplates: name + status dot only */
+body .label .nametag .st-dot::after{display:none!important}
+body .label.me .nametag .mic-off{display:none!important}
+/* Overlay audit: video tiles never centre/top over the zoom pill */
+body #video-bar{left:calc(12px + var(--sal))!important;right:auto!important;
+  transform:none!important;top:calc(132px + var(--sat))!important;max-width:min(42vw,560px)}
+@media(max-width:760px){
+  body #video-bar{top:calc(118px + var(--sat))!important;max-width:96px}
+  body .ctl-btn .ctl-kbd{display:none!important}
+}
+body .ux-entry-ready{display:none!important}
+body .ux-entry-hint[data-state="info"],body .ux-entry-hint[data-state="ok"]{display:none!important}
+@media(max-width:760px){body .ux-av-key{display:none!important}}

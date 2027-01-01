@@ -302,7 +302,7 @@ export function init(ctx = {}) {
     const sceneInteract = S.scene?.interact | 0;
     closeDialog(nearbyDlg.overlay);
     if (mode === "interact" || (mode === "go" && sceneInteract === item.interact && item.dist != null && item.dist <= 3)) {
-      const btn = $id("interact-btn");
+      const btn = $id("interact-prompt");
       if (btn && sceneInteract === item.interact) {
         btn.click();
         announce(`Using ${item.name}`);

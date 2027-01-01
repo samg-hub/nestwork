@@ -26,7 +26,7 @@ const CSS = `
 .ux-feedback-toast:hover .ux-feedback-toast-bar,.ux-feedback-toast:focus-within .ux-feedback-toast-bar{animation-play-state:paused}
 @keyframes ux-feedback-shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 @keyframes ux-feedback-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.ux-feedback-errors{position:fixed;top:calc(58px + env(safe-area-inset-top));inset-inline-end:12px;z-index:70;display:flex;flex-direction:column;gap:10px;width:min(92vw,372px)}
+.ux-feedback-errors{position:fixed;top:calc(128px + env(safe-area-inset-top));inset-inline-end:84px;z-index:70;display:flex;flex-direction:column;gap:10px;width:min(92vw,372px)}
 .ux-feedback-error{display:flex;gap:13px;padding:16px;border-radius:20px;background:rgba(255,250,240,.97);color:#22302b;box-shadow:0 16px 40px rgba(20,40,32,.32);border:1px solid rgba(185,106,18,.35);border-top:4px solid #f4a259;animation:ux-feedback-rise .25s ease-out}
 .ux-feedback-error-icon{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#fdeeda;font-size:19px}
 .ux-feedback-error-main{flex:1;min-width:0}
@@ -106,8 +106,8 @@ const CSS = `
   }
   /* Error cards: compact, top corner, readable, big dismiss targets */
   body .ux-feedback-errors{
-    top:calc(56px + env(safe-area-inset-top));
-    left:auto;right:calc(8px + env(safe-area-inset-right));
+    top:calc(116px + env(safe-area-inset-top));
+    left:auto;right:calc(68px + env(safe-area-inset-right));
     inset-inline:auto 8px;width:min(92vw,344px);gap:8px;
   }
   .ux-feedback-error{gap:9px;padding:11px 11px 10px;border-radius:16px}
