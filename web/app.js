@@ -62,7 +62,7 @@ const bootLoader = (() => {
       const el = root(); if (!el) return;
       hideTimer = setTimeout(() => {
         el.classList.add("boot-done");
-        fadeTimer = setTimeout(() => { el.hidden = true; pct = 8; }, 600);
+        fadeTimer = setTimeout(() => { el.hidden = true; pct = 8; }, 480);
       }, 180);
     },
     error(message, onRetry) {
@@ -463,7 +463,7 @@ async function initEngine() {
   for (const fn of ["office_create", "office_step", "office_scene", "office_objects", "office_zones", "office_set_peer"]) {
     if (typeof ex[fn] !== "function") throw { userMessage: "This office build is incomplete; please refresh." };
   }
-  bootLoader.set(58, "Placing furniture and seats");
+  bootLoader.set(58, "Arranging the furniture");
   S.wasm = ex;
   S.handle = ex.office_create();
   const alloc = (floats) => (typeof ex.blood_alloc === "function" ? ex.blood_alloc(floats * 4, 16) >>> 0 : 1024);

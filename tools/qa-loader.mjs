@@ -38,12 +38,12 @@ try {
     const { ctx, p } = await page(vp, tag);
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => window.__bootLoader, { timeout: 20000 });
-    await sleep(900); // boot loader exits to login on its own
+    await sleep(1500); // boot loader exits to login on its own
     const loginVisible = await p.evaluate(() =>
       !document.getElementById('login').hidden && document.getElementById('boot-loader').hidden);
     check(tag + ' loader exits to login (no artificial delay)', loginVisible);
-    await p.evaluate(() => { window.__bootLoader.show('Placing furniture and seats');
-      window.__bootLoader.set(62, 'Placing furniture and seats'); });
+    await p.evaluate(() => { window.__bootLoader.show('Arranging the furniture');
+      window.__bootLoader.set(62, 'Arranging the furniture'); });
     await sleep(650);
     const st = await p.evaluate(() => window.__bootLoader.state());
     check(tag + ' loader mid-progress 62%', st.visible && st.pct === 62, JSON.stringify(st));

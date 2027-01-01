@@ -17,7 +17,7 @@ for f in web/index.html web/map-editor.html web/style.css web/_worker.js; do
         cp "$f" web/dist/
     fi
 done
-for f in web/*.js; do
+for f in web/*.js web/*.webp; do
     if [ -f "$f" ]; then
         cp "$f" web/dist/
     fi
