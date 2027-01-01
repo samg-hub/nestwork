@@ -164,34 +164,38 @@ function roomCodeOf(request) {
   return "main";
 }
 
-// === PASUR BEGIN ==========================================================
-// Authoritative Pasur (پاسور) tables. The full state (deck + every hand)
+// === HOKM BEGIN ===========================================================
+// Authoritative Hokm (حکم) tables. The full state (deck + every hand)
 // lives only here on the server; each client receives an individualized
-// projection containing only its own hand. web/modules/pasur.js is the
+// projection containing only its own hand. web/modules/hokm.js is the
 // client/test mirror of these rules — keep the two in sync.
-// Rules: 4 players, teams are seats 0+2 vs 1+3. Each player 4 cards, 4 on
-// the floor, redeal 4 each until the deck is gone. Numeric cards (Ace=1)
-// capture floor combinations summing with the played card to 11; capture is
-// mandatory when the played card can capture, the player chooses the set.
-// Jack takes all numeric cards and Jacks on the floor (never Queen/King);
-// Queen takes ALL Queens, King takes ALL Kings. Clearing the floor with a
-// non-Jack is a sur (5 pts), except in the final deal or for a team that
-// started the hand on 50+; a sur cancels one opponent sur first. An initial
-// floor Jack is buried under the deck and replaced. Leftover floor cards go
-// to the team that captured last. Scoring: 7+ clubs 7, 2♣ 2, 10♦ 3, each
-// Jack 1, each Ace 1, each net sur 5. Match target 62; a tie at 62+ plays
-// another hand. Leaving/disconnecting mid-game hands the seat to a bot
-// until the owner reclaims it with the private seatToken; rematch after a
-// hand starts the next hand, after a match it resets scores to the lobby.
-const PASUR_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const PASUR_CARD_RE = /^(1[0-3]|[1-9])[cdhs]$/;
-const pasurRank = (card) => parseInt(card, 10);
-const pasurSuit = (card) => card[card.length - 1];
+// Rules (common Iranian version): 4 players, teams are seats 0+2 vs 1+3,
+// 52 cards ranked A K Q J 10..2 (ids are rank 2..14 + suit s/h/d/c, so
+// "14s" is the ace of spades). The first hakem is found by dealing face up
+// until someone receives an ace. Only the hakem is dealt 5 cards and names
+// the trump suit (hokm) from those five; then the deal completes to 13
+// cards each. The hakem leads the first trick; play passes seat by seat,
+// everyone must follow the led suit if able, otherwise any card may be
+// played (trumping is optional). The highest trump wins the trick, else
+// the highest card of the led suit; the trick winner leads next. The hand
+// ends as soon as a team has 7 tricks. Scoring: hand 1 point, kot (7-0 by
+// the hakem's team) 2 points, hakem-kot (7-0 against the hakem's team) 3
+// points. First team to 7 points wins the match. The hakem stays while
+// their team keeps winning hands; on a loss the hakem passes to the next
+// seat. Leaving/disconnecting mid-game hands the seat to a bot until the
+// owner reclaims it with the private seatToken; rematch after a hand
+// starts the next hand, after a match it resets scores to the lobby.
+const HOKM_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const HOKM_CARD_RE = /^(1[0-4]|[2-9])[shdc]$/;
+const HOKM_SUITS = ["s", "h", "d", "c"];
+const hokmRank = (card) => parseInt(card, 10);
+const hokmSuit = (card) => card[card.length - 1];
+const hokmTeam = (seat) => seat % 2;
 
-function pasurDeck(rng) {
+function hokmDeck(rng) {
   const deck = [];
-  for (const suit of ["c", "d", "h", "s"])
-    for (let rank = 1; rank <= 13; rank++) deck.push(rank + suit);
+  for (const suit of HOKM_SUITS)
+    for (let rank = 2; rank <= 14; rank++) deck.push(rank + suit);
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -199,196 +203,212 @@ function pasurDeck(rng) {
   return deck;
 }
 
-function createPasurMatch() {
+function createHokmMatch() {
   return {
-    phase: "lobby", scores: [0, 0], handNumber: 0, dealer: 0, turn: 0,
-    dealIndex: 0, deck: [], hands: [[], [], [], []], floor: [],
-    captured: [[], []], surNet: [0, 0], lastCaptureTeam: -1,
-    lastPlay: null, lastHandScore: null, winnerTeam: -1,
-    handStartScores: [0, 0],
+    phase: "lobby", scores: [0, 0], handNumber: 0, hakem: -1, dealer: -1,
+    trump: null, turn: 0, leader: 0, deck: [], hands: [[], [], [], []],
+    trick: [], tricksWon: [0, 0], lastTrick: null, lastHand: null,
+    winnerTeam: -1, hakemDraw: [], nextHakem: -1,
   };
 }
 
-function startPasurHand(state, rng = Math.random) {
-  if (state.handNumber > 0) state.dealer = (state.dealer + 1) % 4;
-  state.deck = pasurDeck(rng);
-  state.floor = [];
-  while (state.floor.length < 4) {
-    const card = state.deck.pop();
-    if (pasurRank(card) === 11) { state.deck.unshift(card); continue; }
-    state.floor.push(card);
+function sortHokmHand(hand) {
+  const order = { s: 0, h: 1, d: 2, c: 3 };
+  return hand.sort((a, b) =>
+    order[hokmSuit(a)] - order[hokmSuit(b)] || hokmRank(b) - hokmRank(a));
+}
+
+function startHokmHand(state, rng = Math.random) {
+  if (state.hakem < 0) {
+    // First hakem: deal face up seat by seat until someone gets an ace.
+    const drawDeck = hokmDeck(rng);
+    state.hakemDraw = [];
+    for (let i = 0; ; i++) {
+      const seat = i % 4;
+      const card = drawDeck.pop();
+      state.hakemDraw.push({ seat, card });
+      if (hokmRank(card) === 14) { state.hakem = seat; break; }
+    }
+  } else if (state.nextHakem >= 0) {
+    state.hakem = state.nextHakem;
   }
+  state.nextHakem = -1;
+  state.dealer = (state.hakem + 3) % 4;
+  state.deck = hokmDeck(rng);
   state.hands = [[], [], [], []];
-  for (let seat = 0; seat < 4; seat++)
-    for (let i = 0; i < 4; i++) state.hands[seat].push(state.deck.pop());
-  state.captured = [[], []];
-  state.surNet = [0, 0];
-  state.lastCaptureTeam = -1;
-  state.lastPlay = null;
-  state.lastHandScore = null;
+  for (let i = 0; i < 5; i++) state.hands[state.hakem].push(state.deck.pop());
+  sortHokmHand(state.hands[state.hakem]);
+  state.trump = null;
+  state.trick = [];
+  state.tricksWon = [0, 0];
+  state.lastTrick = null;
+  state.lastHand = null;
   state.winnerTeam = -1;
-  state.handStartScores = [...state.scores];
-  state.dealIndex = 0;
   state.handNumber += 1;
-  state.turn = (state.dealer + 1) % 4;
-  state.phase = "playing";
+  state.leader = state.hakem;
+  state.turn = state.hakem;
+  state.phase = "trumpChoice";
   return state;
 }
 
-function legalPasurCaptures(state, seat, card) {
-  if (!state.hands[seat] || !state.hands[seat].includes(card)) return [];
-  const rank = pasurRank(card);
-  if (rank === 11) {
-    const take = state.floor.filter((c) => pasurRank(c) <= 11);
-    return take.length ? [take] : [];
+function chooseHokmTrump(state, seat, suit) {
+  const fail = (error) => ({ ok: false, error });
+  if (state.phase !== "trumpChoice") return fail("not-trump-choice");
+  if (seat !== state.hakem) return fail("not-hakem");
+  if (!HOKM_SUITS.includes(suit)) return fail("bad-suit");
+  state.trump = suit;
+  // Complete the deal: 5 each for the others, then 4 and 4 for everyone.
+  for (let k = 1; k < 4; k++) {
+    const s = (state.hakem + k) % 4;
+    for (let i = 0; i < 5; i++) state.hands[s].push(state.deck.pop());
   }
-  if (rank === 12 || rank === 13) {
-    const take = state.floor.filter((c) => pasurRank(c) === rank);
-    return take.length ? [take] : [];
-  }
-  const target = 11 - rank;
-  const pool = state.floor.filter((c) => pasurRank(c) <= 10);
-  const out = [];
-  const walk = (idx, sum, chosen) => {
-    if (sum === target) { out.push([...chosen]); return; }
-    if (idx >= pool.length || sum > target) return;
-    chosen.push(pool[idx]);
-    walk(idx + 1, sum + pasurRank(pool[idx]), chosen);
-    chosen.pop();
-    walk(idx + 1, sum, chosen);
-  };
-  walk(0, 0, []);
-  return out;
-}
-
-function scorePasurHand(captured, surNet) {
-  return [0, 1].map((team) => {
-    const cards = captured[team];
-    let score = surNet[team] * 5;
-    if (cards.filter((c) => pasurSuit(c) === "c").length >= 7) score += 7;
-    for (const card of cards) {
-      if (card === "2c") score += 2;
-      else if (card === "10d") score += 3;
-      else if (pasurRank(card) === 11) score += 1;
-      else if (pasurRank(card) === 1) score += 1;
+  for (const packet of [4, 4])
+    for (let k = 0; k < 4; k++) {
+      const s = (state.hakem + k) % 4;
+      for (let i = 0; i < packet; i++) state.hands[s].push(state.deck.pop());
     }
-    return score;
-  });
+  state.hands.forEach(sortHokmHand);
+  state.leader = state.hakem;
+  state.turn = state.hakem;
+  state.phase = "playing";
+  return { ok: true };
 }
 
-function pasurEndHand(state) {
-  if (state.floor.length && state.lastCaptureTeam >= 0) {
-    state.captured[state.lastCaptureTeam].push(...state.floor);
-  }
-  state.floor = [];
-  state.lastHandScore = scorePasurHand(state.captured, state.surNet);
-  state.scores = [
-    state.scores[0] + state.lastHandScore[0],
-    state.scores[1] + state.lastHandScore[1],
-  ];
-  const [a, b] = state.scores;
-  if ((a >= 62 || b >= 62) && a !== b) {
-    state.phase = "matchEnd";
-    state.winnerTeam = a > b ? 0 : 1;
-  } else {
-    state.phase = "handEnd";
-    state.winnerTeam = -1;
-  }
+function legalHokmCards(state, seat) {
+  if (state.phase !== "playing" || state.turn !== seat) return [];
+  const hand = state.hands[seat] || [];
+  if (!state.trick.length) return [...hand];
+  const led = hokmSuit(state.trick[0].card);
+  const follow = hand.filter((c) => hokmSuit(c) === led);
+  return follow.length ? follow : [...hand];
 }
 
-function applyPasurPlay(state, seat, card, captureIds) {
+function hokmTrickWinner(state) {
+  let best = state.trick[0];
+  for (const play of state.trick.slice(1)) {
+    const suit = hokmSuit(play.card);
+    const bestSuit = hokmSuit(best.card);
+    if (suit === state.trump && bestSuit !== state.trump) best = play;
+    else if (suit === bestSuit && hokmRank(play.card) > hokmRank(best.card)) best = play;
+  }
+  return best.seat;
+}
+
+function applyHokmPlay(state, seat, card) {
   const fail = (error) => ({ ok: false, error });
   if (state.phase !== "playing") return fail("not-playing");
   if (state.turn !== seat) return fail("not-your-turn");
-  if (!state.hands[seat] || !state.hands[seat].includes(card)) return fail("card-not-in-hand");
-  const capture = Array.isArray(captureIds) ? captureIds : [];
-  if (new Set(capture).size !== capture.length) return fail("bad-capture");
-  if (!capture.every((c) => state.floor.includes(c))) return fail("bad-capture");
-  const legal = legalPasurCaptures(state, seat, card);
-  if (legal.length) {
-    const wanted = [...capture].sort().join(",");
-    if (!legal.some((set) => [...set].sort().join(",") === wanted)) return fail("must-capture");
-  } else if (capture.length) return fail("bad-capture");
-
-  const team = seat % 2;
+  if (!state.hands[seat] || !state.hands[seat].includes(card))
+    return fail("card-not-in-hand");
+  if (!legalHokmCards(state, seat).includes(card))
+    return fail("must-follow-suit");
   state.hands[seat] = state.hands[seat].filter((c) => c !== card);
-  let sur = false;
-  if (capture.length) {
-    state.floor = state.floor.filter((c) => !capture.includes(c));
-    state.captured[team].push(card, ...capture);
-    state.lastCaptureTeam = team;
-    if (
-      state.floor.length === 0 && pasurRank(card) !== 11 &&
-      state.dealIndex < 2 && state.handStartScores[team] < 50
-    ) {
-      if (state.surNet[1 - team] > 0) state.surNet[1 - team] -= 1;
-      else state.surNet[team] += 1;
-      sur = true;
-    }
-  } else {
-    state.floor.push(card);
+  state.trick.push({ seat, card });
+  if (state.trick.length < 4) {
+    state.turn = (seat + 1) % 4;
+    return { ok: true, trickWinner: -1 };
   }
-  state.lastPlay = { seat, card, captured: [...capture], sur };
-
-  if (state.hands.every((hand) => hand.length === 0)) {
-    if (state.deck.length >= 16) {
-      for (let s = 0; s < 4; s++)
-        for (let i = 0; i < 4; i++) state.hands[s].push(state.deck.pop());
-      state.dealIndex += 1;
+  const winner = hokmTrickWinner(state);
+  const team = hokmTeam(winner);
+  state.tricksWon[team] += 1;
+  state.lastTrick = { plays: [...state.trick], winnerSeat: winner };
+  state.trick = [];
+  state.leader = winner;
+  state.turn = winner;
+  if (state.tricksWon[team] >= 7) {
+    const other = 1 - team;
+    const kot = state.tricksWon[other] === 0;
+    const hakemTeam = hokmTeam(state.hakem);
+    const points = kot ? (team === hakemTeam ? 2 : 3) : 1;
+    state.scores[team] += points;
+    state.lastHand = {
+      winnerTeam: team, tricksWon: [...state.tricksWon], points,
+      kot, hakemKot: kot && team !== hakemTeam, hakem: state.hakem,
+      trump: state.trump,
+    };
+    if (team !== hakemTeam) state.hakem = (state.hakem + 1) % 4;
+    if (state.scores[team] >= 7) {
+      state.phase = "matchEnd";
+      state.winnerTeam = team;
     } else {
-      pasurEndHand(state);
-      return { ok: true, captured: capture, sur };
+      state.phase = "handEnd";
+      state.winnerTeam = -1;
     }
   }
-  state.turn = (seat + 1) % 4;
-  return { ok: true, captured: capture, sur };
+  return { ok: true, trickWinner: winner };
 }
 
-function choosePasurBotMove(state, seat, rng = Math.random) {
-  const value = (card) =>
-    card === "2c" ? 2 : card === "10d" ? 3 :
-    pasurRank(card) === 11 || pasurRank(card) === 1 ? 1 :
-    pasurSuit(card) === "c" ? 0.55 : 0.1;
-  let best = null;
-  for (const card of state.hands[seat]) {
-    const legal = legalPasurCaptures(state, seat, card);
-    const options = legal.length ? legal : [[]];
-    for (const capture of options) {
-      let score = capture.reduce((sum, c) => sum + value(c), 0);
-      if (capture.length) score += value(card) + 0.2;
-      const clears = capture.length && capture.length === state.floor.length;
-      if (clears && pasurRank(card) !== 11 && state.dealIndex < 2) score += 5;
-      if (!capture.length && pasurRank(card) === 11) score -= 1.5; // keep the jack
-      if (!capture.length) score -= value(card) * 0.4; // don't gift scoring cards
-      score += rng() * 0.05;
-      if (!best || score > best.score) best = { card, capture, score };
-    }
+function chooseHokmBotTrump(state, seat) {
+  const hand = state.hands[seat] || [];
+  let best = "s", bestScore = -1;
+  for (const suit of HOKM_SUITS) {
+    const cards = hand.filter((c) => hokmSuit(c) === suit);
+    const score = cards.length * 3 +
+      cards.reduce((sum, c) => sum + Math.max(0, hokmRank(c) - 10), 0);
+    if (score > bestScore) { bestScore = score; best = suit; }
   }
-  return best ? { card: best.card, capture: best.capture } : null;
+  return best;
 }
 
-function pasurProjection(state, mySeat) {
+function chooseHokmBotCard(state, seat, rng = Math.random) {
+  const legal = legalHokmCards(state, seat);
+  if (!legal.length) return null;
+  const low = (cards) => cards.reduce((a, b) =>
+    hokmRank(a) <= hokmRank(b) ? a : b);
+  const high = (cards) => cards.reduce((a, b) =>
+    hokmRank(a) >= hokmRank(b) ? a : b);
+  if (!state.trick.length) {
+    // Lead: cash a side ace, else lead a high trump, else a low card.
+    const sideAces = legal.filter(
+      (c) => hokmRank(c) === 14 && hokmSuit(c) !== state.trump);
+    if (sideAces.length) return sideAces[0];
+    const trumps = legal.filter((c) => hokmSuit(c) === state.trump);
+    if (trumps.length && rng() < 0.6) return high(trumps);
+    const plain = legal.filter((c) => hokmSuit(c) !== state.trump);
+    return low(plain.length ? plain : legal);
+  }
+  const winner = hokmTrickWinner(state);
+  const partnerWinning = hokmTeam(winner) === hokmTeam(seat);
+  if (partnerWinning) {
+    const plain = legal.filter((c) => hokmSuit(c) !== state.trump);
+    return low(plain.length ? plain : legal);
+  }
+  // Try to win as cheaply as possible.
+  const led = hokmSuit(state.trick[0].card);
+  const winning = legal.filter((card) => {
+    const probe = { ...state, trick: [...state.trick, { seat, card }] };
+    return hokmTrickWinner(probe) === seat;
+  });
+  if (winning.length) {
+    const followWin = winning.filter((c) => hokmSuit(c) === led);
+    return low(followWin.length ? followWin : winning);
+  }
+  const plain = legal.filter((c) => hokmSuit(c) !== state.trump);
+  return low(plain.length ? plain : legal);
+}
+
+function hokmProjection(state, mySeat) {
   return {
     phase: state.phase, scores: [...state.scores],
-    handNumber: state.handNumber, dealer: state.dealer, turn: state.turn,
-    dealIndex: state.dealIndex, deckCount: state.deck.length,
-    floor: [...state.floor],
+    handNumber: state.handNumber, hakem: state.hakem, dealer: state.dealer,
+    trump: state.trump, turn: state.turn, leader: state.leader,
+    deckCount: state.deck.length,
     handCounts: state.hands.map((hand) => hand.length),
-    capturedCounts: state.captured.map((cards) => cards.length),
-    surNet: [...state.surNet], lastCaptureTeam: state.lastCaptureTeam,
-    lastPlay: state.lastPlay, lastHandScore: state.lastHandScore,
-    winnerTeam: state.winnerTeam, mySeat,
-    myHand: mySeat >= 0 ? [...state.hands[mySeat]] : [],
+    trick: state.trick.map((p) => ({ ...p })),
+    tricksWon: [...state.tricksWon], lastTrick: state.lastTrick,
+    lastHand: state.lastHand, winnerTeam: state.winnerTeam,
+    hakemDraw: state.hakemDraw.map((d) => ({ ...d })),
+    mySeat, myHand: mySeat >= 0 ? [...state.hands[mySeat]] : [],
   };
 }
 
 // Table manager. host = { sendTo(id, obj), broadcast(obj) }.
-function createPasurManager(host) {
+function createHokmManager(host) {
   const tables = new Map();
   const BOT_NAMES = ["ربات آوا", "ربات سام", "ربات نیلو", "ربات کیان"];
   const newToken = () =>
     (crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).replace(/-/g, "");
-  const err = (id, message) => host.sendTo(id, { t: "pasur-error", message });
+  const err = (id, message) => host.sendTo(id, { t: "hokm-error", message });
 
   function expire(now) {
     for (const [code, table] of tables) {
@@ -406,11 +426,11 @@ function createPasurManager(host) {
     spectators: table.spectators.size,
     scores: [...table.engine.scores],
   }));
-  const broadcastList = () => host.broadcast({ t: "pasur-list", tables: list() });
+  const broadcastList = () => host.broadcast({ t: "hokm-list", tables: list() });
 
   function projection(table, mySeat) {
     return {
-      ...pasurProjection(table.engine, mySeat),
+      ...hokmProjection(table.engine, mySeat),
       code: table.code,
       hostId: table.seats[table.hostSeat]?.id || null,
       hostSeat: table.hostSeat,
@@ -428,10 +448,10 @@ function createPasurManager(host) {
     table.updatedAt = Date.now();
     table.seats.forEach((seat, i) => {
       if (seat && !seat.bot && seat.connected)
-        host.sendTo(seat.id, { t: "pasur-state", table: projection(table, i) });
+        host.sendTo(seat.id, { t: "hokm-state", table: projection(table, i) });
     });
     for (const id of table.spectators.keys())
-      host.sendTo(id, { t: "pasur-state", table: projection(table, -1) });
+      host.sendTo(id, { t: "hokm-state", table: projection(table, -1) });
   }
   const seatIndexOf = (table, id) => table.seats.findIndex((s) => s && !s.bot && s.id === id);
   function tableOf(id) {
@@ -448,24 +468,37 @@ function createPasurManager(host) {
   function sendSeat(table, seatIdx) {
     const seat = table.seats[seatIdx];
     host.sendTo(seat.id, {
-      t: "pasur-seat", code: table.code, seat: seatIdx, seatToken: seat.token,
+      t: "hokm-seat", code: table.code, seat: seatIdx, seatToken: seat.token,
     });
   }
+  const botDrives = (seat) => seat && (seat.bot || (seat.botCover && Date.now() >= (seat.graceUntil || 0)));
   function scheduleBot(table) {
-    if (table.botTimer || table.engine.phase !== "playing") return;
-    const seatIdx = table.engine.turn;
-    const seat = table.seats[seatIdx];
-    if (!seat || !(seat.bot || seat.botCover || !seat.connected)) return;
+    if (table.botTimer) return;
+    const engine = table.engine;
+    let seatIdx = -1;
+    if (engine.phase === "trumpChoice") seatIdx = engine.hakem;
+    else if (engine.phase === "playing") seatIdx = engine.turn;
+    else return;
+    if (!botDrives(table.seats[seatIdx])) return;
     table.botTimer = setTimeout(() => {
       table.botTimer = null;
-      if (!tables.has(table.code) || table.engine.phase !== "playing") return;
-      if (table.engine.turn !== seatIdx) { scheduleBot(table); return; }
-      const move = choosePasurBotMove(table.engine, seatIdx);
-      if (move) applyPasurPlay(table.engine, seatIdx, move.card, move.capture);
+      if (!tables.has(table.code)) return;
+      const eng = table.engine;
+      if (eng.phase === "trumpChoice" && eng.hakem === seatIdx &&
+          botDrives(table.seats[seatIdx])) {
+        chooseHokmTrump(eng, seatIdx, chooseHokmBotTrump(eng, seatIdx));
+      } else if (eng.phase === "playing" && eng.turn === seatIdx &&
+          botDrives(table.seats[seatIdx])) {
+        const card = chooseHokmBotCard(eng, seatIdx);
+        if (card) applyHokmPlay(eng, seatIdx, card);
+      } else {
+        scheduleBot(table);
+        return;
+      }
       sendState(table);
-      if (table.engine.phase !== "playing") broadcastList();
+      if (eng.phase !== "playing" && eng.phase !== "trumpChoice") broadcastList();
       scheduleBot(table);
-    }, seat.bot || seat.left ? 650 : 8000); // reconnect grace before bot covers a dropped player
+    }, Math.max(650, (table.seats[seatIdx]?.graceUntil || 0) - Date.now() + 50));
   }
   function closeIfEmpty(table) {
     const humans = table.seats.some((s) => s && !s.bot);
@@ -488,7 +521,7 @@ function createPasurManager(host) {
     expire(now);
     const action = msg.action;
     if (action === "list") {
-      host.sendTo(id, { t: "pasur-list", tables: list() });
+      host.sendTo(id, { t: "hokm-list", tables: list() });
       return;
     }
     if (action === "create") {
@@ -497,12 +530,12 @@ function createPasurManager(host) {
       let code = "";
       do {
         code = Array.from({ length: 5 }, () =>
-          PASUR_CODE_ALPHABET[Math.floor(Math.random() * PASUR_CODE_ALPHABET.length)]).join("");
+          HOKM_CODE_ALPHABET[Math.floor(Math.random() * HOKM_CODE_ALPHABET.length)]).join("");
       } while (tables.has(code));
       const table = {
         code, hostSeat: 0, seq: 0, botTimer: null, updatedAt: now,
         seats: [newSeat(id, name, false), null, null, null],
-        spectators: new Map(), engine: createPasurMatch(),
+        spectators: new Map(), engine: createHokmMatch(),
       };
       tables.set(code, table);
       sendSeat(table, 0);
@@ -550,7 +583,7 @@ function createPasurManager(host) {
       if (seatIdx < 0) return err(id, "صندلی شما پیدا نشد.");
       const seat = table.seats[seatIdx];
       seat.id = id; seat.name = name; seat.connected = true;
-      seat.left = false; seat.botCover = false;
+      seat.left = false; seat.botCover = false; seat.graceUntil = 0;
       table.spectators.delete(id);
       sendSeat(table, seatIdx);
       sendState(table);
@@ -559,20 +592,20 @@ function createPasurManager(host) {
     }
     if (action === "leave") {
       if (table.spectators.delete(id)) {
-        host.sendTo(id, { t: "pasur-left", code });
+        host.sendTo(id, { t: "hokm-left", code });
         if (!closeIfEmpty(table)) sendState(table);
         broadcastList();
         return;
       }
       if (mySeat < 0) return err(id, "در این میز نیستید.");
       const seat = table.seats[mySeat];
-      host.sendTo(id, { t: "pasur-left", code });
+      host.sendTo(id, { t: "hokm-left", code });
       if (table.engine.phase === "lobby") {
         table.seats[mySeat] = null;
         transferHost(table);
         if (!closeIfEmpty(table)) sendState(table);
       } else {
-        seat.left = true; seat.connected = false; seat.botCover = true;
+        seat.left = true; seat.connected = false; seat.botCover = true; seat.graceUntil = 0;
         transferHost(table);
         sendState(table);
         scheduleBot(table);
@@ -611,7 +644,19 @@ function createPasurManager(host) {
       if (table.seats.some((s) => !s)) return err(id, "هر چهار صندلی باید پر باشد.");
       if (table.seats.some((s) => !s.bot && !s.ready))
         return err(id, "همهٔ بازیکن‌ها باید آماده باشند.");
-      startPasurHand(table.engine);
+      startHokmHand(table.engine);
+      sendState(table);
+      broadcastList();
+      scheduleBot(table);
+      return;
+    }
+    if (action === "trump") {
+      const suit = typeof msg.suit === "string" ? msg.suit : "";
+      if (!HOKM_SUITS.includes(suit)) return err(id, "خال حکم درست نیست.");
+      const result = chooseHokmTrump(table.engine, mySeat, suit);
+      if (!result.ok)
+        return err(id, result.error === "not-hakem"
+          ? "فقط حاکم حکم را انتخاب می‌کند." : "الان زمان انتخاب حکم نیست.");
       sendState(table);
       broadcastList();
       scheduleBot(table);
@@ -619,14 +664,14 @@ function createPasurManager(host) {
     }
     if (action === "play") {
       const card = typeof msg.card === "string" ? msg.card : "";
-      const capture = Array.isArray(msg.capture) ? msg.capture : null;
-      if (!PASUR_CARD_RE.test(card) || !capture || capture.length > 12 ||
-          !capture.every((c) => typeof c === "string" && PASUR_CARD_RE.test(c)))
-        return err(id, "حرکت درست نیست.");
-      const result = applyPasurPlay(table.engine, mySeat, card, capture);
+      if (!HOKM_CARD_RE.test(card)) return err(id, "حرکت درست نیست.");
+      const result = applyHokmPlay(table.engine, mySeat, card);
       if (!result.ok)
         return err(id, result.error === "not-your-turn"
-          ? "الان نوبت شما نیست." : "این حرکت مجاز نیست.");
+          ? "الان نوبت شما نیست."
+          : result.error === "must-follow-suit"
+            ? "باید خال شروع‌شده را بازی کنید."
+            : "این حرکت مجاز نیست.");
       sendState(table);
       if (table.engine.phase !== "playing") broadcastList();
       scheduleBot(table);
@@ -635,9 +680,9 @@ function createPasurManager(host) {
     if (action === "rematch") {
       if (!isHost) return err(id, "فقط میزبان می‌تواند دست یا بازی بعدی را شروع کند.");
       if (table.engine.phase === "handEnd") {
-        startPasurHand(table.engine);
+        startHokmHand(table.engine);
       } else if (table.engine.phase === "matchEnd") {
-        table.engine = createPasurMatch();
+        table.engine = createHokmMatch();
         table.seats = table.seats.map((seat) => {
           if (!seat) return null;
           if (seat.bot) return seat;
@@ -667,7 +712,7 @@ function createPasurManager(host) {
     if (seatIdx < 0) return;
     const seat = table.seats[seatIdx];
     seat.connected = false;
-    if (table.engine.phase !== "lobby") seat.botCover = true;
+    if (table.engine.phase !== "lobby") { seat.botCover = true; seat.graceUntil = Date.now() + 8000; }
     transferHost(table);
     sendState(table);
     broadcastList();
@@ -676,7 +721,7 @@ function createPasurManager(host) {
 
   return { handle, disconnect, list, tables };
 }
-// === PASUR END ============================================================
+// === HOKM END ==============================================================
 
 export class OfficeRoom {
   constructor(ctx, env) {
@@ -686,7 +731,7 @@ export class OfficeRoom {
     this.note = ""; // notice-board text, memory only
     this.sync = {}; // channel -> last data, memory only
     this.turnCache = null; // {expiresAt, payload} | {expiresAt, error:true}
-    this.pasur = createPasurManager({
+    this.hokm = createHokmManager({
       sendTo: (id, obj) => { const e = this.findById(id); if (e) this.send(e.ws, obj); },
       broadcast: (obj) => this.broadcast(obj),
     });
@@ -1190,7 +1235,7 @@ export class OfficeRoom {
       turnTokenHash: "", turnTokenExp: 0, lastTurnToken: 0,
       turnWin: 0, turnCount: 0,
       musicUpWin: 0, musicUpCount: 0,
-      pasurWin: 0, pasurCount: 0,
+      hokmWin: 0, hokmCount: 0,
     });
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -1704,13 +1749,13 @@ export class OfficeRoom {
         return;
       }
 
-      case "pasur": {
-        if (!this.rateOk(state, "pasurWin", "pasurCount", 40, 10000, now)) {
+      case "hokm": {
+        if (!this.rateOk(state, "hokmWin", "hokmCount", 40, 10000, now)) {
           this.save(ws, state);
           return;
         }
         this.save(ws, state);
-        this.pasur.handle(state.id, state.name, msg, now);
+        this.hokm.handle(state.id, state.name, msg, now);
         return;
       }
 
@@ -1769,7 +1814,7 @@ export class OfficeRoom {
       map: { w: MAP_W, h: MAP_H },
     });
     this.broadcast({ t: "join", peer: peerOf(state) }, ws);
-    this.send(ws, { t: "pasur-list", tables: this.pasur.list() });
+    this.send(ws, { t: "hokm-list", tables: this.hokm.list() });
   }
 
   cleanup(ws) {
@@ -1778,7 +1823,7 @@ export class OfficeRoom {
     state.left = true;
     state.joined = false;
     this.save(ws, state);
-    if (state.id) this.pasur.disconnect(state.id);
+    if (state.id) this.hokm.disconnect(state.id);
     this.broadcast({ t: "leave", id: state.id }, ws);
   }
 

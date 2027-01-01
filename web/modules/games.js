@@ -23,7 +23,6 @@ import {
   applyBgLeave, chooseBgBotSequence, sanitizeBackgammon, renderBgBoard,
   describeBgMove, bgPipCount,
 } from "./backgammon.js";
-import { PASUR_RULES_FA } from "./pasur.js";
 
 export const TTT_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -364,7 +363,7 @@ export function init(ctx = {}) {
   const toastedKeys = new Set();
   const toastOnce = (key, msg) => { if (!toastedKeys.has(key)) { toastedKeys.add(key); toast(msg); } };
 
-  const KIND_NAME = { ttt: "tic-tac-toe", c4: "Connect Four", ludo: "Ludo", bg: "Backgammon", pasur: "Pasur" };
+  const KIND_NAME = { ttt: "tic-tac-toe", c4: "Connect Four", ludo: "Ludo", bg: "Backgammon", hokm: "Hokm" };
   const isTableKind = (kind) => kind === "ludo" || kind === "bg";
   const emptyBoard = (kind) => new Array(kind === "ttt" ? 9 : 42).fill(0);
   // Ludo/Backgammon "table" (online snapshot in G, or solo-vs-bots in T).
@@ -376,8 +375,8 @@ export function init(ctx = {}) {
   let lastAnimKey = "";       // seq of last animated table state
   let prevTableState = null;  // state before the latest one (slide animation)
   let prevTableKind = "";
-  // Pasur (server-authoritative; see pasurHTML below)
-  const P = { list: [], table: null, selCard: null, selCapture: new Set(),
+  // Hokm (server-authoritative; see hokmHTML below)
+  const H = { list: [], table: null,
     joinCode: "", rulesOpen: false, quickBots: false, lastSeq: -1, error: "" };
   const tableOf = () => (mode === "online" ? (G && isTableKind(G.kind) ? G : null)
     : (T && T.kind === kindSel ? T : null));
@@ -546,7 +545,7 @@ export function init(ctx = {}) {
     tab = which;
     lastFocus = document.activeElement;
     overlay.hidden = false;
-    if (tab === "games") { pasurReclaim(); pasurSend("list"); }
+    if (tab === "games") { hokmReclaim(); hokmSend("list"); }
     renderAll();
     const closeBtn = overlay.querySelector(".hg-close");
     if (closeBtn) closeBtn.focus();
@@ -618,12 +617,12 @@ export function init(ctx = {}) {
     const tbl = tableOf();
     const card = overlay.querySelector(".hg-card");
     if (card) card.classList.toggle("hg-wide",
-      isTableKind(kindSel) || kindSel === "pasur" || !!(G && isTableKind(G.kind) && mode === "online"));
+      isTableKind(kindSel) || kindSel === "hokm" || !!(G && isTableKind(G.kind) && mode === "online"));
     const seg = `<div class="hg-seg" role="tablist" aria-label="Opponent type">
       <button data-act="mode" data-mode="online" class="${mode === "online" ? "on" : ""}">👥 With teammates</button>
       <button data-act="mode" data-mode="bot" class="${mode === "bot" ? "on" : ""}">🤖 Solo vs bots</button>
     </div>`;
-    el.innerHTML = kindSel === "pasur" ? pasurHTML()
+    el.innerHTML = kindSel === "hokm" ? hokmHTML()
       : seg + (tbl && tbl.phase !== "idle" ? tableHTML(tbl)
       : mode === "online" ? onlineHTML() : botHTML());
     scheduleTableBots();
@@ -631,7 +630,7 @@ export function init(ctx = {}) {
   const KIND_CARDS = [
     { kind: "ludo", icon: "🎲", name: "Ludo", desc: "Race 4 tokens home. Capture rivals, hide on safe stars.", meta: "2-4 players · bots can fill seats" },
     { kind: "bg", icon: "♟️", name: "Backgammon", desc: "Roll, hit blots, build primes, bear off first.", meta: "2 players · gammon counts double" },
-    { kind: "pasur", icon: "🃏", name: "Pasur · پاسور", desc: "بازی پاسور چهارنفرهٔ تیمی؛ کارت بگیر، سور بزن، تا ۶۲ امتیاز.", meta: "4 players · 2 teams · bots can fill seats" },
+    { kind: "hokm", icon: "🃏", name: "Hokm · حکم", desc: "حکم چهارنفرهٔ تیمی؛ حاکم خال حکم را انتخاب می‌کند، اولین تیم با ۷ دور برندهٔ دست است.", meta: "4 players · 2 teams · bots can fill seats" },
     { kind: "ttt", icon: "✕○", name: "Tic-tac-toe", desc: "Three in a row wins. A one-minute classic.", meta: "2 players" },
     { kind: "c4", icon: "🔴🟡", name: "Connect Four", desc: "Drop discs, connect four before your rival.", meta: "2 players" },
   ];
@@ -2324,29 +2323,33 @@ export function init(ctx = {}) {
     toast("Chat is not available right now");
   }
 
-  // ---- Pasur (پاسور): server-authoritative 4-player team game ----
-  // Protocol: client {t:"pasur", action, ...}; server replies
-  // pasur-list / pasur-state (per-player projection: only myHand is mine) /
-  // pasur-error / pasur-seat. net.js emits every incoming msg.t, so we
-  // subscribe with net.on("pasur-state") etc. and send via net.sendQueued.
+  // ---- Hokm (حکم): server-authoritative 4-player team trick game ----
+  // Protocol: client {t:"hokm", action, ...}; server replies hokm-list /
+  // hokm-state (per-player projection: only myHand is mine) / hokm-error /
+  // hokm-seat / hokm-left. net.js emits every incoming msg.t, so we
+  // subscribe with net.on("hokm-state") etc. and send via net.sendQueued.
   const faNum = (n) => String(n ?? 0).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
-  const PASUR_SUITS = { c: ["♣", "گشنیز"], d: ["♦", "خشت"], h: ["♥", "دل"], s: ["♠", "پیک"] };
-  const pasurRank = (id) => parseInt(String(id), 10) || 0;
-  const pasurSuit = (id) => String(id).slice(-1);
-  const pasurRankFa = (r) => r === 1 ? "آس" : r === 11 ? "سرباز" : r === 12 ? "بی‌بی"
-    : r === 13 ? "شاه" : faNum(r);
-  const pasurCardFa = (id) => `${pasurRankFa(pasurRank(id))} ${PASUR_SUITS[pasurSuit(id)]?.[1] || ""}`;
-  const PASUR_RULES_FALLBACK = [
-    "چهار نفر در دو تیم دونفره بازی می‌کنند؛ هم‌تیمی‌ها روبه‌روی هم می‌نشینند.",
-    "به هر بازیکن ۴ کارت و روی زمین ۴ کارت داده می‌شود؛ وقتی کارت‌های دست تمام شد، دوباره ۴ کارت پخش می‌شود تا دسته تمام شود.",
-    "کارت عددی (آس = ۱) کارت یا ترکیب کارت‌های عددی زمین را می‌گیرد که جمعشان با آن ۱۱ شود. اگر کارت انتخابی امکان گرفتن دارد، گرفتن اجباری است ولی انتخاب ترکیب با بازیکن است.",
-    "سرباز همهٔ کارت‌های عددی و سربازهای زمین را می‌گیرد؛ بی‌بی همهٔ بی‌بی‌ها و شاه همهٔ شاه‌های زمین را می‌گیرد.",
-    "خالی‌کردن کامل زمین با کارت غیرسرباز «سور» است و ۵ امتیاز دارد؛ در پخش آخر و برای تیم ۵۰+ سور حساب نمی‌شود و سور یک تیم، سور تیم مقابل را خنثی می‌کند.",
-    "کارت‌های باقی‌ماندهٔ زمین در پایان دست به تیمی می‌رسد که آخرین گرفتن را انجام داده است.",
-    "امتیاز دست: اکثریت گشنیز ۷، ۲ گشنیز ۲، ۱۰ خشت ۳، هر سرباز ۱، هر آس ۱ و هر سور خالص ۵. اولین تیمی که به ۶۲ برسد برندهٔ مسابقه است.",
+  const HOKM_SUITS = { s: ["♠", "پیک"], h: ["♥", "دل"], d: ["♦", "خشت"], c: ["♣", "گشنیز"] };
+  const hokmRank = (id) => parseInt(String(id), 10) || 0;
+  const hokmSuit = (id) => String(id).slice(-1);
+  const hokmRankEn = (r) => r === 14 ? "A" : r === 13 ? "K" : r === 12 ? "Q"
+    : r === 11 ? "J" : String(r);
+  const hokmCardEn = (id) => `${hokmRankEn(hokmRank(id))}${HOKM_SUITS[hokmSuit(id)]?.[0] || ""}`;
+  const HOKM_RULES_FALLBACK = [
+    "چهار نفر در دو تیم دونفره بازی می‌کنند؛ هم‌تیمی‌ها روبه‌روی هم می‌نشینند و رتبهٔ کارت‌ها از A تا ۲ است.",
+    "حاکم اول با روکردن کارت‌ها تا آمدن اولین A مشخص می‌شود؛ بعد از هر دست، اگر تیم حاکم ببرد حاکم می‌ماند و اگر ببازد حاکم به بازیکن بعدی می‌رسد.",
+    "اول به حاکم ۵ کارت داده می‌شود و او فقط با دیدن همان ۵ کارت، خال حکم را انتخاب می‌کند؛ بعد پخش تا ۱۳ کارت برای هر بازیکن کامل می‌شود.",
+    "حاکم دور اول را شروع می‌کند. هر بازیکن اگر کارت هم‌خالِ کارت شروع دور دارد باید همان خال را بازی کند؛ وگرنه هر کارتی، از جمله حکم، می‌تواند بیندازد.",
+    "بالاترین کارت حکم دور را می‌برد؛ اگر حکم در دور نباشد، بالاترین کارت خال شروع‌شده برنده است. برندهٔ هر دور، دور بعد را شروع می‌کند.",
+    "اولین تیمی که به ۷ دور برسد برندهٔ دست است و دست همان‌جا تمام می‌شود: برد معمولی ۱ امتیاز، کوت (۷–۰ توسط تیم حاکم) ۲ امتیاز و حاکم‌کوت (۷–۰ علیه تیم حاکم) ۳ امتیاز.",
+    "اولین تیمی که به ۷ امتیاز مسابقه برسد برندهٔ مسابقه است.",
   ];
-  function pasurSend(action, extra = {}) {
-    const msg = { t: "pasur", action, ...extra };
+  let hokmRulesFa = HOKM_RULES_FALLBACK;
+  import("./hokm.js").then((m) => {
+    if (Array.isArray(m.HOKM_RULES_FA) && m.HOKM_RULES_FA.length) hokmRulesFa = m.HOKM_RULES_FA;
+  }).catch(() => {});
+  function hokmSend(action, extra = {}) {
+    const msg = { t: "hokm", action, ...extra };
     try {
       if (typeof net.sendQueued === "function") return net.sendQueued(msg);
       if (typeof net.rawSend === "function") return net.rawSend(msg);
@@ -2354,347 +2357,301 @@ export function init(ctx = {}) {
     toast("اتصال برقرار نیست؛ کمی صبر کن و دوباره تلاش کن");
     return false;
   }
-  function pasurStoredSeat() {
-    const v = store.get("nestwork-pasur-seat", null);
+  function hokmStoredSeat() {
+    const v = store.get("nestwork-hokm-seat", null);
     return v && v.code && v.seatToken ? v : null;
   }
-  function pasurReclaim() {
-    const saved = pasurStoredSeat();
-    if (saved && !P.table) pasurSend("reclaim", { code: saved.code, seatToken: saved.seatToken });
+  function hokmReclaim() {
+    const saved = hokmStoredSeat();
+    if (saved && !H.table) hokmSend("reclaim", { code: saved.code, seatToken: saved.seatToken });
   }
-  // All legal capture sets for a card against the floor (mirrors engine rules).
-  function pasurLegalCaptures(cardId, floor) {
-    const r = pasurRank(cardId);
-    const cards = (floor || []).filter(Boolean);
-    if (r === 11) {
-      const set = cards.filter((c) => pasurRank(c) <= 11);
-      return set.length ? [set] : [];
-    }
-    if (r === 12 || r === 13) {
-      const set = cards.filter((c) => pasurRank(c) === r);
-      return set.length ? [set] : [];
-    }
-    if (r < 1 || r > 10) return [];
-    const numeric = cards.filter((c) => pasurRank(c) >= 1 && pasurRank(c) <= 10);
-    const need = 11 - r, out = [];
-    const walk = (i, sum, picked) => {
-      if (sum === need && picked.length) { out.push([...picked]); return; }
-      if (i >= numeric.length || sum > need) return;
-      picked.push(numeric[i]); walk(i + 1, sum + pasurRank(numeric[i]), picked); picked.pop();
-      walk(i + 1, sum, picked);
-    };
-    walk(0, 0, []);
-    return out;
-  }
-  const pasurPhase = (tbl) => {
+  const hokmPhase = (tbl) => {
     const ph = String(tbl?.phase || "lobby");
     if (["lobby", "invite", "waiting"].includes(ph)) return "lobby";
+    if (["trump", "choosingTrump", "trumpChoice", "selectTrump", "hakem"].includes(ph)) return "trump";
     if (["playing", "play"].includes(ph)) return "playing";
     if (["handEnd", "hand-end", "roundEnd"].includes(ph)) return "handEnd";
     if (["matchEnd", "match-end", "finished", "done", "ended"].includes(ph)) return "matchEnd";
     return ph;
   };
-  const pasurSeats = (tbl) => Array.from({ length: 4 }, (_, i) => tbl?.seats?.[i] || null);
-  const pasurIsHost = (tbl) => tbl && String(tbl.hostId) === String(myId());
-  const pasurSeated = (tbl) => tbl && Number.isInteger(tbl.mySeat) && tbl.mySeat >= 0 && tbl.mySeat <= 3;
-  const pasurMyTurn = (tbl) => tbl && pasurPhase(tbl) === "playing" &&
-    pasurSeated(tbl) && Number(tbl.turn) === Number(tbl.mySeat);
-  function pasurCardHTML(id, opts = {}) {
-    const r = pasurRank(id), suit = PASUR_SUITS[pasurSuit(id)] || ["?", ""];
-    const red = pasurSuit(id) === "d" || pasurSuit(id) === "h";
-    const cls = ["hg-pasur-card", red ? "red" : "black", opts.sel ? "sel" : "",
-      opts.pickable ? "pickable" : "", opts.small ? "small" : ""].join(" ");
-    const inner = `<span class="hg-pasur-card-corner">${pasurRankFa(r)}<i>${suit[0]}</i></span>
-      <span class="hg-pasur-card-suit" aria-hidden="true">${suit[0]}</span>
-      <span class="hg-pasur-card-name">${suit[1]}</span>`;
-    if (opts.act) return `<button type="button" class="${cls}" data-act="${opts.act}" data-card="${esc(id)}"
-      ${opts.disabled ? "disabled" : ""} aria-pressed="${!!opts.sel}"
-      aria-label="${esc(pasurCardFa(id))}">${inner}</button>`;
-    return `<span class="${cls}" role="img" aria-label="${esc(pasurCardFa(id))}">${inner}</span>`;
+  const hokmSeats = (tbl) => Array.from({ length: 4 }, (_, i) => tbl?.seats?.[i] || null);
+  const hokmIsHost = (tbl) => tbl && String(tbl.hostId) === String(myId());
+  const hokmSeated = (tbl) => tbl && Number.isInteger(tbl.mySeat) && tbl.mySeat >= 0 && tbl.mySeat <= 3;
+  const hokmMyTurn = (tbl) => tbl && hokmPhase(tbl) === "playing" &&
+    hokmSeated(tbl) && Number(tbl.turn) === Number(tbl.mySeat);
+  const hokmMyTrumpChoice = (tbl) => tbl && hokmPhase(tbl) === "trump" &&
+    hokmSeated(tbl) && Number(tbl.hakem) === Number(tbl.mySeat);
+  // Legal cards from my hand: follow the led suit if I have it.
+  function hokmLegalCards(tbl) {
+    const hand = Array.isArray(tbl?.myHand) ? tbl.myHand : [];
+    const trick = Array.isArray(tbl?.trick) ? tbl.trick : [];
+    if (!trick.length) return new Set(hand);
+    const led = hokmSuit(trick[0].card);
+    const follow = hand.filter((id) => hokmSuit(id) === led);
+    return new Set(follow.length ? follow : hand);
   }
-  function pasurRulesHTML() {
-    const rules = Array.isArray(PASUR_RULES_FA) && PASUR_RULES_FA.length
-      ? PASUR_RULES_FA : PASUR_RULES_FALLBACK;
-    return `<div class="hg-pasur-rules">
-      <button type="button" class="hg-btn hg-pasur-rules-btn" data-act="pasur-rules"
-        aria-expanded="${P.rulesOpen}">📖 قوانین پاسور ${P.rulesOpen ? "▴" : "▾"}</button>
-      ${P.rulesOpen ? `<ul>${rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+  function hokmSortedHand(tbl) {
+    const order = [tbl?.trump, "s", "h", "d", "c"].filter((v, i, a) => v && a.indexOf(v) === i);
+    return [...(tbl?.myHand || [])].sort((a, b) =>
+      order.indexOf(hokmSuit(a)) - order.indexOf(hokmSuit(b)) || hokmRank(b) - hokmRank(a));
+  }
+  function hokmCardHTML(id, opts = {}) {
+    const suit = HOKM_SUITS[hokmSuit(id)] || ["?", ""];
+    const red = hokmSuit(id) === "d" || hokmSuit(id) === "h";
+    const cls = ["hg-hokm-card", red ? "red" : "black", opts.legal ? "legal" : "",
+      opts.dim ? "dim" : "", opts.trumpCard ? "trump-card" : "", opts.small ? "small" : ""].join(" ");
+    const inner = `<span class="hg-hokm-card-corner" dir="ltr">${hokmRankEn(hokmRank(id))}<i>${suit[0]}</i></span>
+      <span class="hg-hokm-card-suit" aria-hidden="true">${suit[0]}</span>`;
+    if (opts.act) return `<button type="button" class="${cls}" data-act="${opts.act}" data-card="${esc(id)}"
+      ${opts.disabled ? "disabled" : ""} aria-label="${esc(hokmCardEn(id))}">${inner}</button>`;
+    return `<span class="${cls}" role="img" aria-label="${esc(hokmCardEn(id))}">${inner}</span>`;
+  }
+  function hokmRulesHTML() {
+    return `<div class="hg-hokm-rules">
+      <button type="button" class="hg-btn hg-hokm-rules-btn" data-act="hokm-rules"
+        aria-expanded="${H.rulesOpen}">📖 قوانین حکم ${H.rulesOpen ? "▴" : "▾"}</button>
+      ${H.rulesOpen ? `<ul>${hokmRulesFa.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
     </div>`;
   }
-  function pasurSeatHTML(tbl, i) {
-    const seat = pasurSeats(tbl)[i];
+  function hokmSeatHTML(tbl, i) {
+    const seat = hokmSeats(tbl)[i];
     const team = i % 2;
+    const phase = hokmPhase(tbl);
     const handCount = Array.isArray(tbl.handCounts) && tbl.handCounts.length === 4
       ? tbl.handCounts[i] : null;
-    const capCount = Array.isArray(tbl.capturedCounts) && tbl.capturedCounts.length === 4
-      ? tbl.capturedCounts[i] : null;
-    const isTurn = pasurPhase(tbl) === "playing" && Number(tbl.turn) === i;
+    const isTurn = (phase === "playing" && Number(tbl.turn) === i) ||
+      (phase === "trump" && Number(tbl.hakem) === i);
     const tags = [];
-    if (Number(tbl.dealer) === i && pasurPhase(tbl) !== "lobby") tags.push("🂠 پخش‌کننده");
-    if (seat && String(seat.id) === String(tbl.hostId)) tags.push("👑 میزبان");
+    if (Number(tbl.hakem) === i && phase !== "lobby") tags.push("👑 حاکم");
+    if (Number(tbl.dealer) === i && phase !== "lobby") tags.push("🂠 پخش‌کننده");
+    if (seat && String(seat.id) === String(tbl.hostId)) tags.push("میزبان");
     if (tbl.mySeat === i) tags.push("شما");
     if (seat?.bot) tags.push("🤖 ربات");
     if (seat && seat.connected === false) tags.push("🔌 قطع");
-    if (pasurPhase(tbl) === "lobby" && seat) tags.push(seat.ready || seat.bot ? "✅ آماده" : "⏳ آماده نیست");
-    return `<div class="hg-pasur-seat team${team}${isTurn ? " turn" : ""}${seat ? "" : " empty"}">
+    if (phase === "lobby" && seat) tags.push(seat.ready || seat.bot ? "✅ آماده" : "⏳ آماده نیست");
+    return `<div class="hg-hokm-seat team${team}${isTurn ? " turn" : ""}${seat ? "" : " empty"}">
       <b>${seat ? esc(seat.name || "بازیکن") : "صندلی خالی"}</b>
-      <small>تیم ${faNum(team + 1)}${handCount != null && pasurPhase(tbl) !== "lobby" ? ` · 🂠 ${faNum(handCount)} کارت` : ""}${capCount != null && pasurPhase(tbl) !== "lobby" ? ` · گرفته: ${faNum(capCount)}` : ""}</small>
-      ${tags.length ? `<small class="hg-pasur-tags">${tags.join(" · ")}</small>` : ""}
-      ${pasurPhase(tbl) === "lobby" && seat?.bot && pasurIsHost(tbl)
-        ? `<button type="button" class="hg-btn warn hg-pasur-mini" data-act="pasur-remove-bot" data-seat="${i}">حذف ربات</button>` : ""}
+      <small>تیم ${faNum(team + 1)}${handCount != null && phase !== "lobby" ? ` · 🂠 ${faNum(handCount)} کارت` : ""}</small>
+      ${tags.length ? `<small class="hg-hokm-tags">${tags.join(" · ")}</small>` : ""}
+      ${phase === "lobby" && seat?.bot && hokmIsHost(tbl)
+        ? `<button type="button" class="hg-btn warn hg-hokm-mini" data-act="hokm-remove-bot" data-seat="${i}">حذف ربات</button>` : ""}
     </div>`;
   }
-  function pasurScoreHTML(tbl) {
+  function hokmScoreHTML(tbl) {
     const scores = Array.isArray(tbl.scores) ? tbl.scores : [0, 0];
-    const sur = Array.isArray(tbl.surNet) ? tbl.surNet
-      : typeof tbl.surNet === "number" ? [Math.max(0, tbl.surNet), Math.max(0, -tbl.surNet)] : [0, 0];
-    const capTeam = Array.isArray(tbl.capturedCounts) && tbl.capturedCounts.length === 2
-      ? tbl.capturedCounts : null;
-    return `<div class="hg-pasur-scores" role="status">
-      ${[0, 1].map((team) => `<div class="hg-pasur-score team${team}">
-        <b>تیم ${faNum(team + 1)}: ${faNum(scores[team] || 0)}</b>
-        <small>${sur[team] ? `⭐ سور: ${faNum(sur[team])}` : "بدون سور"}${capTeam ? ` · کارت گرفته: ${faNum(capTeam[team] || 0)}` : ""}</small>
+    const tricks = Array.isArray(tbl.tricksWon) ? tbl.tricksWon : [0, 0];
+    const trump = HOKM_SUITS[tbl.trump];
+    return `<div class="hg-hokm-scores" role="status">
+      ${[0, 1].map((team) => `<div class="hg-hokm-score team${team}">
+        <b>تیم ${faNum(team + 1)}: ${faNum(scores[team] || 0)} امتیاز</b>
+        <small>دورهای این دست: ${faNum(tricks[team] || 0)} از ${faNum(7)}</small>
       </div>`).join("")}
-      <div class="hg-pasur-score meta"><b>هدف: ${faNum(62)}</b>
-        <small>دست ${faNum(tbl.handNumber || 1)} · پخش ${faNum((tbl.dealIndex ?? 0) + 1)} از ${faNum(3)} · دسته: ${faNum(tbl.deckCount ?? 0)}</small></div>
+      <div class="hg-hokm-score meta"><b>${trump ? `حکم: <span class="hg-hokm-trump-suit${tbl.trump === "d" || tbl.trump === "h" ? " red" : ""}">${trump[0]}</span> ${trump[1]}` : "حکم هنوز انتخاب نشده"}</b>
+        <small>دست ${faNum(tbl.handNumber || 1)} · هدف مسابقه: ${faNum(7)} امتیاز</small></div>
     </div>`;
   }
-  function pasurLastPlayHTML(tbl) {
-    const lp = tbl.lastPlay;
-    if (!lp || !lp.card) return "";
-    const seat = pasurSeats(tbl)[lp.seat];
-    const captured = Array.isArray(lp.captured) ? lp.captured : [];
-    return `<p class="hg-pasur-last" role="status">${esc(seat?.name || "بازیکن")} ${esc(pasurCardFa(lp.card))} را بازی کرد${captured.length ? ` و ${faNum(captured.length)} کارت گرفت` : " و روی زمین گذاشت"}${lp.sur ? " · ⭐ سور!" : ""}</p>`;
-  }
-  function pasurHandScoreHTML(tbl) {
-    const hs = tbl.lastHandScore;
-    if (hs == null) return "";
-    let rows = "";
-    if (Array.isArray(hs)) {
-      rows = hs.map((v, team) => `<li>تیم ${faNum(team + 1)}: ${faNum(typeof v === "object" ? (v.total ?? v.points ?? 0) : v)} امتیاز</li>`).join("");
-    } else if (typeof hs === "object") {
-      const labels = { clubs: "اکثریت گشنیز", twoClubs: "۲ گشنیز", tenDiamonds: "۱۰ خشت",
-        jacks: "سربازها", aces: "آس‌ها", surs: "سور", sur: "سور", total: "جمع دست" };
-      rows = Object.entries(hs).filter(([, v]) => typeof v === "number" ||
-        (Array.isArray(v) && v.every((x) => typeof x === "number")))
-        .map(([k, v]) => `<li>${esc(labels[k] || k)}: ${Array.isArray(v) ? v.map(faNum).join(" / ") : faNum(v)}</li>`).join("");
+  function hokmLastHTML(tbl) {
+    const phase = hokmPhase(tbl);
+    const seats = hokmSeats(tbl);
+    if ((phase === "handEnd" || phase === "matchEnd") && tbl.lastHand) {
+      const lh = tbl.lastHand;
+      const winner = lh.winnerTeam ?? lh.team ?? tbl.winnerTeam;
+      const points = lh.points ?? lh.score;
+      const kind = lh.hakemKot ? "👑 حاکم‌کوت!" : lh.kot ? "⭐ کوت!" : "";
+      if (winner != null) return `<p class="hg-hokm-last" role="status">🏆 تیم ${faNum(winner + 1)} این دست را برد${points != null ? ` و ${faNum(points)} امتیاز گرفت` : ""}${kind ? ` · ${kind}` : ""}</p>`;
     }
-    return rows ? `<div class="hg-pasur-breakdown"><b>امتیاز این دست</b><ul>${rows}</ul></div>` : "";
+    const lt = tbl.lastTrick;
+    if (lt && lt.winnerSeat != null && !(tbl.trick || []).length) {
+      return `<p class="hg-hokm-last" role="status">دور قبل را ${esc(seats[lt.winnerSeat]?.name || "بازیکن")} برد</p>`;
+    }
+    return "";
   }
-  function pasurLobbyHTML() {
+  function hokmLobbyHTML() {
     const offline = myId() == null;
-    const list = (P.list || []).map((t) => `<div class="hg-pasur-table-row">
-        <span><b dir="ltr">${esc(t.code)}</b><small>میزبان: ${esc(t.hostName || "—")} · ${faNum(t.seated ?? 0)}/${faNum(4)} بازیکن${t.spectators ? ` · ${faNum(t.spectators)} تماشاگر` : ""} · ${pasurPhase(t) === "lobby" ? "در انتظار شروع" : "در حال بازی"}</small></span>
-        <span class="hg-pasur-row-btns">
-          <button type="button" class="hg-btn primary hg-pasur-mini" data-act="pasur-join" data-code="${esc(t.code)}" ${offline ? "disabled" : ""}>نشستن</button>
-          <button type="button" class="hg-btn hg-pasur-mini" data-act="pasur-spectate" data-code="${esc(t.code)}" ${offline ? "disabled" : ""}>تماشا</button>
+    const list = (H.list || []).map((t) => `<div class="hg-hokm-table-row">
+        <span><b dir="ltr">${esc(t.code)}</b><small>میزبان: ${esc(t.hostName || "—")} · ${faNum(t.seated ?? 0)}/${faNum(4)} بازیکن${t.spectators ? ` · ${faNum(t.spectators)} تماشاگر` : ""} · ${hokmPhase(t) === "lobby" ? "در انتظار شروع" : "در حال بازی"}</small></span>
+        <span class="hg-hokm-row-btns">
+          <button type="button" class="hg-btn primary hg-hokm-mini" data-act="hokm-join" data-code="${esc(t.code)}" ${offline ? "disabled" : ""}>نشستن</button>
+          <button type="button" class="hg-btn hg-hokm-mini" data-act="hokm-spectate" data-code="${esc(t.code)}" ${offline ? "disabled" : ""}>تماشا</button>
         </span></div>`).join("");
-    return `<div class="hg-pasur" dir="rtl" lang="fa">
+    return `<div class="hg-hokm" dir="rtl" lang="fa">
       ${kindSeg()}
-      <p class="hg-pasur-title">🃏 پاسور چهارنفرهٔ تیمی</p>
-      <p class="hg-pasur-sub">${offline ? "برای بازی پاسور باید به دفتر وصل باشی." :
+      <p class="hg-hokm-title">🃏 حکم چهارنفرهٔ تیمی</p>
+      <p class="hg-hokm-sub">${offline ? "برای بازی حکم باید به دفتر وصل باشی." :
         "میز بساز و کدش را به هم‌تیمی‌ها بده، یا با کد وارد میز شو. صندلی خالی را ربات پر می‌کند."}</p>
-      ${P.error ? `<p class="hg-pasur-error" role="alert">${esc(P.error)}</p>` : ""}
+      ${H.error ? `<p class="hg-hokm-error" role="alert">${esc(H.error)}</p>` : ""}
       <div class="hg-actions">
-        <button type="button" class="hg-btn primary" data-act="pasur-create" ${offline ? "disabled" : ""}>➕ ساخت میز</button>
-        <button type="button" class="hg-btn" data-act="pasur-quick-bots" ${offline ? "disabled" : ""}>🤖 بازی با ربات‌ها</button>
-        <button type="button" class="hg-btn" data-act="pasur-refresh" ${offline ? "disabled" : ""}>🔄 تازه‌سازی فهرست</button>
+        <button type="button" class="hg-btn primary" data-act="hokm-create" ${offline ? "disabled" : ""}>➕ ساخت میز</button>
+        <button type="button" class="hg-btn" data-act="hokm-quick-bots" ${offline ? "disabled" : ""}>🤖 بازی با ربات‌ها</button>
+        <button type="button" class="hg-btn" data-act="hokm-refresh" ${offline ? "disabled" : ""}>🔄 تازه‌سازی فهرست</button>
       </div>
-      <div class="hg-pasur-join">
-        <label for="hg-pasur-code">کد میز:</label>
-        <input class="hg-input" id="hg-pasur-code" data-field="pasur-code" dir="ltr"
+      <div class="hg-hokm-join">
+        <label for="hg-hokm-code">کد میز:</label>
+        <input class="hg-input" id="hg-hokm-code" data-field="hokm-code" dir="ltr"
           inputmode="text" autocomplete="off" maxlength="12" placeholder="CODE"
-          value="${esc(P.joinCode)}">
-        <button type="button" class="hg-btn primary" data-act="pasur-join-code" ${offline ? "disabled" : ""}>ورود</button>
-        <button type="button" class="hg-btn" data-act="pasur-spectate-code" ${offline ? "disabled" : ""}>تماشا</button>
+          value="${esc(H.joinCode)}">
+        <button type="button" class="hg-btn primary" data-act="hokm-join-code" ${offline ? "disabled" : ""}>ورود</button>
+        <button type="button" class="hg-btn" data-act="hokm-spectate-code" ${offline ? "disabled" : ""}>تماشا</button>
       </div>
-      <div class="hg-pasur-list">${list || `<p class="hg-pasur-sub">فعلاً میز بازی نیست؛ اولین میز را تو بساز.</p>`}</div>
-      ${pasurRulesHTML()}
+      <div class="hg-hokm-list">${list || `<p class="hg-hokm-sub">فعلاً میز بازی نیست؛ اولین میز را تو بساز.</p>`}</div>
+      ${hokmRulesHTML()}
     </div>`;
   }
-  function pasurTableHTML(tbl) {
-    const phase = pasurPhase(tbl);
-    const seats = pasurSeats(tbl);
+  function hokmTableHTML(tbl) {
+    const phase = hokmPhase(tbl);
+    const seats = hokmSeats(tbl);
     const seated = seats.filter(Boolean).length;
-    const mine = pasurSeated(tbl) ? seats[tbl.mySeat] : null;
-    const spectating = !pasurSeated(tbl);
+    const mine = hokmSeated(tbl) ? seats[tbl.mySeat] : null;
+    const spectating = !hokmSeated(tbl);
     const allReady = seated === 4 && seats.every((s) => s && (s.ready || s.bot));
-    const myTurn = pasurMyTurn(tbl);
-    const legal = P.selCard ? pasurLegalCaptures(P.selCard, tbl.floor || []) : [];
-    const pickable = new Set(legal.flat());
-    const captureValid = P.selCard && (legal.length === 0
-      ? P.selCapture.size === 0
-      : legal.some((set) => set.length === P.selCapture.size &&
-          set.every((c) => P.selCapture.has(c))));
+    const myTurn = hokmMyTurn(tbl);
+    const myTrump = hokmMyTrumpChoice(tbl);
+    const legal = myTurn ? hokmLegalCards(tbl) : new Set();
     let status = "";
     if (phase === "lobby") status = spectating ? "👀 داری تماشا می‌کنی؛ بازی هنوز شروع نشده"
       : seated < 4 ? `منتظر بازیکن‌ها (${faNum(seated)} از ${faNum(4)})`
       : allReady ? "همه آماده‌اند؛ میزبان می‌تواند شروع کند" : "همه باید آماده شوند";
+    else if (phase === "trump") status = myTrump
+      ? "👑 تو حاکمی؛ با همین ۵ کارت خال حکم را انتخاب کن"
+      : `👑 حاکم ${esc(seats[tbl.hakem]?.name || "بازیکن")} است و دارد خال حکم را انتخاب می‌کند`;
     else if (phase === "playing") status = spectating
       ? `👀 تماشاگر · نوبت ${esc(seats[tbl.turn]?.name || "بازیکن")} است`
-      : myTurn ? "نوبت توست؛ یک کارت انتخاب کن"
+      : myTurn ? ((tbl.trick || []).length ? "نوبت توست؛ اگر هم‌خال داری باید همان خال را بازی کنی" : "نوبت توست؛ دور را شروع کن")
       : `نوبت ${esc(seats[tbl.turn]?.name || "بازیکن")} است`;
     else if (phase === "handEnd") status = "دست تمام شد";
     else if (phase === "matchEnd") status = tbl.winnerTeam != null
       ? `🏆 تیم ${faNum(tbl.winnerTeam + 1)} برندهٔ مسابقه شد` : "مسابقه تمام شد";
-    const floorCards = (tbl.floor || []).map((id) => pasurCardHTML(id, {
-      act: myTurn && P.selCard ? "pasur-floor-card" : null,
-      sel: P.selCapture.has(id), pickable: pickable.has(id),
-      disabled: !(myTurn && P.selCard && pickable.has(id)),
+    const trickCards = (tbl.trick || []).map((play) => `<span class="hg-hokm-trick-slot">
+        ${hokmCardHTML(play.card, { trumpCard: hokmSuit(play.card) === tbl.trump })}
+        <small>${esc(seats[play.seat]?.name || "بازیکن")}</small></span>`).join("");
+    const drawCards = Array.isArray(tbl.hakemDraw) && tbl.hakemDraw.length && phase === "trump"
+      ? `<div class="hg-hokm-draw"><span class="hg-hokm-zone-label">تعیین حاکم با اولین A</span>
+          <div class="hg-hokm-cards">${tbl.hakemDraw.map((d) => `<span class="hg-hokm-trick-slot">
+            ${hokmCardHTML(d.card, { small: true })}<small>${esc(seats[d.seat]?.name || "بازیکن")}</small></span>`).join("")}</div></div>` : "";
+    const handCards = hokmSortedHand(tbl).map((id) => hokmCardHTML(id, {
+      act: phase === "playing" && !spectating ? "hokm-hand-card" : null,
+      legal: myTurn && legal.has(id),
+      dim: myTurn && !legal.has(id),
+      trumpCard: hokmSuit(id) === tbl.trump,
+      disabled: !myTurn || !legal.has(id),
     })).join("");
-    const handCards = (tbl.myHand || []).map((id) => pasurCardHTML(id, {
-      act: "pasur-hand-card", sel: P.selCard === id, disabled: !myTurn,
-    })).join("");
-    let hint = "";
-    if (myTurn && P.selCard) {
-      hint = legal.length === 0
-        ? `${pasurCardFa(P.selCard)} چیزی نمی‌گیرد و روی زمین می‌ماند.`
-        : legal.length === 1
-          ? `گرفتن اجباری است؛ ${faNum(legal[0].length)} کارت زمین انتخاب شد.`
-          : `چند ترکیب ممکن است؛ کارت‌های زمین را طوری انتخاب کن که جمعشان با ${pasurCardFa(P.selCard)} شود ۱۱.`;
-    }
-    return `<div class="hg-pasur" dir="rtl" lang="fa">
+    return `<div class="hg-hokm" dir="rtl" lang="fa">
       ${kindSeg()}
-      <div class="hg-pasur-head">
+      <div class="hg-hokm-head">
         <span>میز <b dir="ltr">${esc(tbl.code || "")}</b></span>
-        <button type="button" class="hg-btn hg-pasur-mini" data-act="pasur-copy">📋 کپی کد</button>
-        ${spectating ? `<span class="hg-pasur-badge">👀 تماشاگر</span>` : ""}
-        ${tbl.spectatorCount ? `<span class="hg-pasur-badge">${faNum(tbl.spectatorCount)} تماشاگر</span>` : ""}
+        <button type="button" class="hg-btn hg-hokm-mini" data-act="hokm-copy">📋 کپی کد</button>
+        ${spectating ? `<span class="hg-hokm-badge">👀 تماشاگر</span>` : ""}
+        ${tbl.spectatorCount ? `<span class="hg-hokm-badge">${faNum(tbl.spectatorCount)} تماشاگر</span>` : ""}
       </div>
-      ${P.error ? `<p class="hg-pasur-error" role="alert">${esc(P.error)}</p>` : ""}
-      <p class="hg-pasur-status" role="status">${status}</p>
-      ${pasurScoreHTML(tbl)}
-      <div class="hg-pasur-seats">${[0, 1, 2, 3].map((i) => pasurSeatHTML(tbl, i)).join("")}</div>
-      ${pasurLastPlayHTML(tbl)}
-      ${phase !== "lobby" ? `<div class="hg-pasur-floor" aria-label="کارت‌های زمین">
-          <span class="hg-pasur-zone-label">زمین</span>
-          <div class="hg-pasur-cards">${floorCards || `<span class="hg-pasur-empty">زمین خالی است</span>`}</div>
+      ${H.error ? `<p class="hg-hokm-error" role="alert">${esc(H.error)}</p>` : ""}
+      <p class="hg-hokm-status" role="status">${status}</p>
+      ${hokmScoreHTML(tbl)}
+      <div class="hg-hokm-seats">${[0, 1, 2, 3].map((i) => hokmSeatHTML(tbl, i)).join("")}</div>
+      ${hokmLastHTML(tbl)}
+      ${drawCards}
+      ${phase === "playing" || phase === "handEnd" || phase === "matchEnd" ? `<div class="hg-hokm-floor" aria-label="کارت‌های دور جاری">
+          <span class="hg-hokm-zone-label">دور جاری${tbl.leader != null && phase === "playing" ? ` · شروع با ${esc(seats[tbl.leader]?.name || "بازیکن")}` : ""}</span>
+          <div class="hg-hokm-cards">${trickCards || `<span class="hg-hokm-empty">هنوز کارتی بازی نشده</span>`}</div>
         </div>` : ""}
-      ${phase === "handEnd" || phase === "matchEnd" ? pasurHandScoreHTML(tbl) : ""}
-      ${!spectating && phase !== "lobby" ? `<div class="hg-pasur-hand" aria-label="کارت‌های دست شما">
-          <span class="hg-pasur-zone-label">دست شما${mine ? ` · تیم ${faNum((tbl.mySeat % 2) + 1)}` : ""}</span>
-          <div class="hg-pasur-cards">${handCards || `<span class="hg-pasur-empty">کارتی در دست نداری</span>`}</div>
-          ${hint ? `<p class="hg-pasur-hint" role="status">${esc(hint)}</p>` : ""}
+      ${!spectating && phase !== "lobby" && (phase !== "trump" || myTrump) ? `<div class="hg-hokm-hand" aria-label="کارت‌های دست شما">
+          <span class="hg-hokm-zone-label">${phase === "trump" && myTrump ? "پنج کارت اول شما" : "دست شما"}${mine ? ` · تیم ${faNum((tbl.mySeat % 2) + 1)}` : ""}</span>
+          <div class="hg-hokm-cards hg-hokm-hand-cards">${handCards || `<span class="hg-hokm-empty">کارتی در دست نداری</span>`}</div>
         </div>` : ""}
-      <div class="hg-actions hg-pasur-actions">
+      ${myTrump ? `<div class="hg-hokm-trump-choice" role="group" aria-label="انتخاب خال حکم">
+          <span class="hg-hokm-zone-label">خال حکم را انتخاب کن:</span>
+          <div class="hg-hokm-suit-btns">${["s", "h", "d", "c"].map((suit) => `
+            <button type="button" class="hg-btn hg-hokm-suit-btn${suit === "d" || suit === "h" ? " red" : ""}"
+              data-act="hokm-trump" data-suit="${suit}"><span aria-hidden="true">${HOKM_SUITS[suit][0]}</span> ${HOKM_SUITS[suit][1]}</button>`).join("")}
+          </div></div>` : ""}
+      <div class="hg-actions hg-hokm-actions">
         ${phase === "lobby" && !spectating ? `
-          <button type="button" class="hg-btn ${mine?.ready ? "" : "primary"}" data-act="pasur-ready">
+          <button type="button" class="hg-btn ${mine?.ready ? "" : "primary"}" data-act="hokm-ready">
             ${mine?.ready ? "↩️ آماده نیستم" : "✅ آماده‌ام"}</button>
-          ${pasurIsHost(tbl) && seated < 4 ? `<button type="button" class="hg-btn" data-act="pasur-add-bot">🤖 افزودن ربات</button>` : ""}
-          ${pasurIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="pasur-start" ${allReady ? "" : "disabled"}>▶️ شروع بازی</button>` : ""}
+          ${hokmIsHost(tbl) && seated < 4 ? `<button type="button" class="hg-btn" data-act="hokm-add-bot">🤖 افزودن ربات</button>` : ""}
+          ${hokmIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="hokm-start" ${allReady ? "" : "disabled"}>▶️ شروع بازی</button>` : ""}
         ` : ""}
-        ${phase === "playing" && !spectating ? `
-          <button type="button" class="hg-btn primary" data-act="pasur-play" ${myTurn && captureValid ? "" : "disabled"}>
-            ${P.selCard ? (legal.length ? "گرفتن و بازی‌کردن" : "بازی‌کردن روی زمین") : "اول کارت انتخاب کن"}</button>
-          ${P.selCard ? `<button type="button" class="hg-btn" data-act="pasur-clear-sel">لغو انتخاب</button>` : ""}
-        ` : ""}
-        ${phase === "handEnd" && pasurIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="pasur-rematch">▶️ دست بعد</button>` : ""}
-        ${phase === "matchEnd" && pasurIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="pasur-rematch">🔁 بازی دوباره</button>` : ""}
-        ${(phase === "handEnd" || phase === "matchEnd") && !pasurIsHost(tbl) && !spectating ? `<span class="hg-pasur-badge">منتظر میزبان برای ادامه</span>` : ""}
-        <button type="button" class="hg-btn warn" data-act="pasur-leave">${spectating ? "پایان تماشا" : "ترک میز"}</button>
+        ${phase === "handEnd" && hokmIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="hokm-rematch">▶️ دست بعد</button>` : ""}
+        ${phase === "matchEnd" && hokmIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="hokm-rematch">🔁 بازی دوباره</button>` : ""}
+        ${(phase === "handEnd" || phase === "matchEnd") && !hokmIsHost(tbl) && !spectating ? `<span class="hg-hokm-badge">منتظر میزبان برای ادامه</span>` : ""}
+        <button type="button" class="hg-btn warn" data-act="hokm-leave">${spectating ? "پایان تماشا" : "ترک میز"}</button>
       </div>
-      ${pasurRulesHTML()}
+      ${hokmRulesHTML()}
     </div>`;
   }
-  function pasurHTML() {
-    return P.table ? pasurTableHTML(P.table) : pasurLobbyHTML();
+  function hokmHTML() {
+    return H.table ? hokmTableHTML(H.table) : hokmLobbyHTML();
   }
-  function pasurRerender() {
-    if (isOpen() && tab === "games" && kindSel === "pasur") renderGames();
+  function hokmRerender() {
+    if (isOpen() && tab === "games" && kindSel === "hokm") renderGames();
     updateBadge();
   }
-  function onPasurList(msg) {
-    P.list = Array.isArray(msg?.tables) ? msg.tables : [];
-    pasurRerender();
+  function onHokmList(msg) {
+    H.list = Array.isArray(msg?.tables) ? msg.tables : [];
+    hokmRerender();
   }
-  function onPasurSeat(msg) {
+  function onHokmSeat(msg) {
     if (msg?.code && msg?.seatToken) {
-      store.set("nestwork-pasur-seat", { code: msg.code, seat: msg.seat, seatToken: msg.seatToken });
+      store.set("nestwork-hokm-seat", { code: msg.code, seat: msg.seat, seatToken: msg.seatToken });
     }
   }
-  function onPasurError(msg) {
-    P.error = String(msg?.message || "خطایی پیش آمد؛ دوباره تلاش کن");
-    if (/صندلی شما پیدا نشد|چنین میزی پیدا نشد/.test(P.error)) {
-      try { localStorage.removeItem("nestwork-pasur-seat"); } catch (_) {}
-      P.error = "";
-      pasurRerender();
+  function onHokmError(msg) {
+    H.error = String(msg?.message || "خطایی پیش آمد؛ دوباره تلاش کن");
+    if (/صندلی شما پیدا نشد|چنین میزی پیدا نشد/.test(H.error)) {
+      try { localStorage.removeItem("nestwork-hokm-seat"); } catch (_) {}
+      H.error = "";
+      hokmRerender();
       return;
     }
-    P.quickBots = false;
-    toast(P.error);
-    pasurRerender();
+    H.quickBots = false;
+    toast(H.error);
+    hokmRerender();
   }
-  function onPasurState(msg) {
+  function onHokmState(msg) {
     const tbl = msg?.table || null;
-    if (!tbl) { P.table = null; P.selCard = null; P.selCapture.clear(); pasurRerender(); return; }
-    if (typeof tbl.seq === "number" && tbl.seq < P.lastSeq && P.table?.code === tbl.code) return;
-    if (typeof tbl.seq === "number") P.lastSeq = tbl.seq;
-    const prevTurn = P.table && pasurMyTurn(P.table);
-    P.table = tbl;
-    P.error = "";
-    if (!pasurMyTurn(tbl) || !(tbl.myHand || []).includes(P.selCard)) {
-      P.selCard = null; P.selCapture.clear();
-    }
-    if (!prevTurn && pasurMyTurn(tbl)) toast("🃏 نوبت توست در پاسور");
+    if (!tbl) { H.table = null; hokmRerender(); return; }
+    if (typeof tbl.seq === "number" && tbl.seq < H.lastSeq && H.table?.code === tbl.code) return;
+    if (typeof tbl.seq === "number") H.lastSeq = tbl.seq;
+    const prevTurn = H.table && (hokmMyTurn(H.table) || hokmMyTrumpChoice(H.table));
+    H.table = tbl;
+    H.error = "";
+    if (!prevTurn && hokmMyTrumpChoice(tbl)) toast("👑 تو حاکمی؛ خال حکم را انتخاب کن");
+    else if (!prevTurn && hokmMyTurn(tbl)) toast("🃏 نوبت توست در حکم");
     // Quick-bots automation: fill seats, ready up, start.
-    if (P.quickBots && pasurPhase(tbl) === "lobby" && pasurIsHost(tbl)) {
-      const seats = pasurSeats(tbl);
+    if (H.quickBots && hokmPhase(tbl) === "lobby" && hokmIsHost(tbl)) {
+      const seats = hokmSeats(tbl);
       const seated = seats.filter(Boolean).length;
-      if (seated < 4) pasurSend("addBot", { code: tbl.code });
+      if (seated < 4) hokmSend("addBot", { code: tbl.code });
       else {
-        const mine = pasurSeated(tbl) ? seats[tbl.mySeat] : null;
-        if (mine && !mine.ready) pasurSend("ready", { code: tbl.code, ready: true });
+        const mine = hokmSeated(tbl) ? seats[tbl.mySeat] : null;
+        if (mine && !mine.ready) hokmSend("ready", { code: tbl.code, ready: true });
         else if (seats.every((s) => s && (s.ready || s.bot))) {
-          P.quickBots = false;
-          pasurSend("start", { code: tbl.code });
+          H.quickBots = false;
+          hokmSend("start", { code: tbl.code });
         }
       }
-    } else if (pasurPhase(tbl) !== "lobby") P.quickBots = false;
-    pasurRerender();
+    } else if (hokmPhase(tbl) !== "lobby") H.quickBots = false;
+    hokmRerender();
   }
-  function pasurSelectHandCard(cardId) {
-    const tbl = P.table;
-    if (!pasurMyTurn(tbl)) return;
-    if (P.selCard === cardId) { P.selCard = null; P.selCapture.clear(); }
-    else {
-      P.selCard = cardId;
-      const legal = pasurLegalCaptures(cardId, tbl.floor || []);
-      P.selCapture = new Set(legal.length === 1 ? legal[0] : []);
+  function hokmPlayCard(cardId) {
+    const tbl = H.table;
+    if (!hokmMyTurn(tbl)) return;
+    if (!hokmLegalCards(tbl).has(cardId)) {
+      toast("باید هم‌خالِ کارت شروع دور بازی کنی");
+      return;
     }
-    pasurRerender();
+    hokmSend("play", { code: tbl.code, card: cardId });
   }
-  function pasurToggleFloorCard(cardId) {
-    const tbl = P.table;
-    if (!pasurMyTurn(tbl) || !P.selCard) return;
-    const legal = pasurLegalCaptures(P.selCard, tbl.floor || []);
-    if (!legal.flat().includes(cardId)) return;
-    if (P.selCapture.has(cardId)) P.selCapture.delete(cardId);
-    else P.selCapture.add(cardId);
-    pasurRerender();
+  function onHokmLeft() {
+    try { localStorage.removeItem("nestwork-hokm-seat"); } catch (_) {}
+    H.table = null; H.quickBots = false; H.lastSeq = -1;
+    hokmRerender();
   }
-  function pasurPlay() {
-    const tbl = P.table;
-    if (!pasurMyTurn(tbl) || !P.selCard) return;
-    const legal = pasurLegalCaptures(P.selCard, tbl.floor || []);
-    const valid = legal.length === 0 ? P.selCapture.size === 0
-      : legal.some((set) => set.length === P.selCapture.size &&
-          set.every((c) => P.selCapture.has(c)));
-    if (!valid) { toast("ترکیب انتخابی درست نیست؛ جمع کارت‌ها باید ۱۱ شود"); return; }
-    pasurSend("play", { code: tbl.code, card: P.selCard, capture: [...P.selCapture] });
-    P.selCard = null; P.selCapture.clear();
-    pasurRerender();
-  }
-  function onPasurLeft() {
-    try { localStorage.removeItem("nestwork-pasur-seat"); } catch (_) {}
-    P.table = null; P.selCard = null; P.selCapture.clear(); P.quickBots = false; P.lastSeq = -1;
-    pasurRerender();
-  }
-  function pasurLeave() {
-    if (P.table) pasurSend("leave", { code: P.table.code });
-    try { localStorage.removeItem("nestwork-pasur-seat"); } catch (_) {}
-    P.table = null; P.selCard = null; P.selCapture.clear(); P.quickBots = false; P.lastSeq = -1;
-    pasurSend("list");
-    pasurRerender();
+  function hokmLeave() {
+    if (H.table) hokmSend("leave", { code: H.table.code });
+    try { localStorage.removeItem("nestwork-hokm-seat"); } catch (_) {}
+    H.table = null; H.quickBots = false; H.lastSeq = -1;
+    hokmSend("list");
+    hokmRerender();
   }
 
   // ---- Dock button + invite badge ----
@@ -2702,7 +2659,7 @@ export function init(ctx = {}) {
   function updateBadge() {
     if (!badgeEl) return;
     let show = false;
-    if (P.table && pasurMyTurn(P.table)) show = true;
+    if (H.table && (hokmMyTurn(H.table) || hokmMyTrumpChoice(H.table))) show = true;
     else if (G && isTableKind(G.kind)) {
       const meIdx = G.players.findIndex((p) => String(p.id) === String(myId()));
       show = (G.phase === "invite" && !tableExpired(G) && meIdx < 0 &&
@@ -2791,7 +2748,7 @@ export function init(ctx = {}) {
     if (act === "close") close();
     else if (act === "tab") setTab(btn.dataset.tab);
     else if (act === "mode") { mode = btn.dataset.mode; renderGames(); }
-    else if (act === "kind") { kindSel = btn.dataset.kind; if (kindSel === "pasur") { pasurReclaim(); pasurSend("list"); } renderGames(); }
+    else if (act === "kind") { kindSel = btn.dataset.kind; if (kindSel === "hokm") { hokmReclaim(); hokmSend("list"); } renderGames(); }
     else if (act === "create-invite") createInvite();
     else if (act === "create-table") createTable();
     else if (act === "table-join") joinTable();
@@ -2829,35 +2786,33 @@ export function init(ctx = {}) {
       store.set("nestwork-bot-level", botLevel);
       renderGames();
     }
-    else if (act === "pasur-create") { P.error = ""; pasurSend("create"); }
-    else if (act === "pasur-quick-bots") { P.error = ""; P.quickBots = true; pasurSend("create"); }
-    else if (act === "pasur-refresh") pasurSend("list");
-    else if (act === "pasur-join") pasurSend("join", { code: btn.dataset.code });
-    else if (act === "pasur-spectate") pasurSend("spectate", { code: btn.dataset.code });
-    else if (act === "pasur-join-code") {
-      const code = (P.joinCode || "").trim().toUpperCase();
-      if (code) pasurSend("join", { code }); else toast("کد میز را وارد کن");
+    else if (act === "hokm-create") { H.error = ""; hokmSend("create"); }
+    else if (act === "hokm-quick-bots") { H.error = ""; H.quickBots = true; hokmSend("create"); }
+    else if (act === "hokm-refresh") hokmSend("list");
+    else if (act === "hokm-join") hokmSend("join", { code: btn.dataset.code });
+    else if (act === "hokm-spectate") hokmSend("spectate", { code: btn.dataset.code });
+    else if (act === "hokm-join-code") {
+      const code = (H.joinCode || "").trim().toUpperCase();
+      if (code) hokmSend("join", { code }); else toast("کد میز را وارد کن");
     }
-    else if (act === "pasur-spectate-code") {
-      const code = (P.joinCode || "").trim().toUpperCase();
-      if (code) pasurSend("spectate", { code }); else toast("کد میز را وارد کن");
+    else if (act === "hokm-spectate-code") {
+      const code = (H.joinCode || "").trim().toUpperCase();
+      if (code) hokmSend("spectate", { code }); else toast("کد میز را وارد کن");
     }
-    else if (act === "pasur-ready") {
-      const mine = pasurSeated(P.table) ? pasurSeats(P.table)[P.table.mySeat] : null;
-      pasurSend("ready", { code: P.table?.code, ready: !mine?.ready });
+    else if (act === "hokm-ready") {
+      const mine = hokmSeated(H.table) ? hokmSeats(H.table)[H.table.mySeat] : null;
+      hokmSend("ready", { code: H.table?.code, ready: !mine?.ready });
     }
-    else if (act === "pasur-add-bot") pasurSend("addBot", { code: P.table?.code });
-    else if (act === "pasur-remove-bot") pasurSend("removeBot", { code: P.table?.code, seat: +btn.dataset.seat });
-    else if (act === "pasur-start") pasurSend("start", { code: P.table?.code });
-    else if (act === "pasur-rematch") pasurSend("rematch", { code: P.table?.code });
-    else if (act === "pasur-leave") pasurLeave();
-    else if (act === "pasur-hand-card") pasurSelectHandCard(btn.dataset.card);
-    else if (act === "pasur-floor-card") pasurToggleFloorCard(btn.dataset.card);
-    else if (act === "pasur-play") pasurPlay();
-    else if (act === "pasur-clear-sel") { P.selCard = null; P.selCapture.clear(); pasurRerender(); }
-    else if (act === "pasur-rules") { P.rulesOpen = !P.rulesOpen; pasurRerender(); }
-    else if (act === "pasur-copy") {
-      const code = P.table?.code || "";
+    else if (act === "hokm-add-bot") hokmSend("addBot", { code: H.table?.code });
+    else if (act === "hokm-remove-bot") hokmSend("removeBot", { code: H.table?.code, seat: +btn.dataset.seat });
+    else if (act === "hokm-start") hokmSend("start", { code: H.table?.code });
+    else if (act === "hokm-trump") hokmSend("trump", { code: H.table?.code, suit: btn.dataset.suit });
+    else if (act === "hokm-rematch") hokmSend("rematch", { code: H.table?.code });
+    else if (act === "hokm-leave") hokmLeave();
+    else if (act === "hokm-hand-card") hokmPlayCard(btn.dataset.card);
+    else if (act === "hokm-rules") { H.rulesOpen = !H.rulesOpen; hokmRerender(); }
+    else if (act === "hokm-copy") {
+      const code = H.table?.code || "";
       try {
         if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code);
         toast(`کد میز کپی شد: ${code}`);
@@ -2899,8 +2854,8 @@ export function init(ctx = {}) {
       store.set("nestwork-music-vol", musicLocal.volume);
       applyVolume();
       if (trackAudio) trackAudio.volume = musicLocal.listen ? Math.pow(musicLocal.volume, 1.5) * 0.9 : 0;
-    } else if (field === "pasur-code") {
-      P.joinCode = e.target.value.toUpperCase();
+    } else if (field === "hokm-code") {
+      H.joinCode = e.target.value.toUpperCase();
     } else if (field === "wish") {
       draftWish = e.target.value;
     }
@@ -2918,9 +2873,9 @@ export function init(ctx = {}) {
   overlay.addEventListener("keydown", (e) => {
     if (e.key === "Escape") close();
     if (e.key === "Enter" && e.target.dataset && e.target.dataset.field === "wish") makeWish();
-    if (e.key === "Enter" && e.target.dataset && e.target.dataset.field === "pasur-code") {
+    if (e.key === "Enter" && e.target.dataset && e.target.dataset.field === "hokm-code") {
       const code = (P.joinCode || "").trim().toUpperCase();
-      if (code) pasurSend("join", { code });
+      if (code) hokmSend("join", { code });
     }
   });
   document.addEventListener("pointerdown", () => {
@@ -3023,14 +2978,14 @@ export function init(ctx = {}) {
   if (typeof net.on === "function") {
     net.on("sync", handleSyncPayload);
     net.on("welcome", handleSyncPayload);
-    // Pasur is server-authoritative over dedicated message types (net.js
+    // Hokm is server-authoritative over dedicated message types (net.js
     // emits every incoming msg.t); reconnect reclaims the seat by token.
-    net.on("pasur-list", onPasurList);
-    net.on("pasur-state", onPasurState);
-    net.on("pasur-error", onPasurError);
-    net.on("pasur-seat", onPasurSeat);
-    net.on("pasur-left", onPasurLeft);
-    net.on("welcome", () => { pasurReclaim(); if (kindSel === "pasur") pasurSend("list"); });
+    net.on("hokm-list", onHokmList);
+    net.on("hokm-state", onHokmState);
+    net.on("hokm-error", onHokmError);
+    net.on("hokm-seat", onHokmSeat);
+    net.on("hokm-left", onHokmLeft);
+    net.on("welcome", () => { hokmReclaim(); if (kindSel === "hokm") hokmSend("list"); });
   }
 
   const handle = {
@@ -3038,7 +2993,7 @@ export function init(ctx = {}) {
     openGames: () => open("games"),
     openMusic: () => open("music"),
     openFountain: () => open("fountain"),
-    state: () => ({ game: G, music: M, bot: B, pasur: P.table, pasurList: P.list }),
+    state: () => ({ game: G, music: M, bot: B, hokm: H.table, hokmList: H.list }),
   };
   window.__nestworkGames = handle;
   return handle;
