@@ -210,8 +210,10 @@ def upload_dist(project):
             full = os.path.join(root, n)
             files.append(("/" + os.path.relpath(full, DIST), full))
     files.sort()
+    # Pages asset hashes: blake3(base64(contents) + extension)[:32],
+    # computed by the repo-local tools/hash.mjs (no external tooling).
     hashes = json.loads(subprocess.check_output(
-        ["node", os.path.expanduser("~/workspace/tools/shot/hash.mjs"), DIST]))
+        ["node", os.path.join(HERE, "hash.mjs"), DIST]))
     manifest = {rel: hashes[rel] for rel, _ in files}
     print("manifest", manifest)
 

@@ -164,6 +164,520 @@ function roomCodeOf(request) {
   return "main";
 }
 
+// === PASUR BEGIN ==========================================================
+// Authoritative Pasur (پاسور) tables. The full state (deck + every hand)
+// lives only here on the server; each client receives an individualized
+// projection containing only its own hand. web/modules/pasur.js is the
+// client/test mirror of these rules — keep the two in sync.
+// Rules: 4 players, teams are seats 0+2 vs 1+3. Each player 4 cards, 4 on
+// the floor, redeal 4 each until the deck is gone. Numeric cards (Ace=1)
+// capture floor combinations summing with the played card to 11; capture is
+// mandatory when the played card can capture, the player chooses the set.
+// Jack takes all numeric cards and Jacks on the floor (never Queen/King);
+// Queen takes ALL Queens, King takes ALL Kings. Clearing the floor with a
+// non-Jack is a sur (5 pts), except in the final deal or for a team that
+// started the hand on 50+; a sur cancels one opponent sur first. An initial
+// floor Jack is buried under the deck and replaced. Leftover floor cards go
+// to the team that captured last. Scoring: 7+ clubs 7, 2♣ 2, 10♦ 3, each
+// Jack 1, each Ace 1, each net sur 5. Match target 62; a tie at 62+ plays
+// another hand. Leaving/disconnecting mid-game hands the seat to a bot
+// until the owner reclaims it with the private seatToken; rematch after a
+// hand starts the next hand, after a match it resets scores to the lobby.
+const PASUR_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const PASUR_CARD_RE = /^(1[0-3]|[1-9])[cdhs]$/;
+const pasurRank = (card) => parseInt(card, 10);
+const pasurSuit = (card) => card[card.length - 1];
+
+function pasurDeck(rng) {
+  const deck = [];
+  for (const suit of ["c", "d", "h", "s"])
+    for (let rank = 1; rank <= 13; rank++) deck.push(rank + suit);
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function createPasurMatch() {
+  return {
+    phase: "lobby", scores: [0, 0], handNumber: 0, dealer: 0, turn: 0,
+    dealIndex: 0, deck: [], hands: [[], [], [], []], floor: [],
+    captured: [[], []], surNet: [0, 0], lastCaptureTeam: -1,
+    lastPlay: null, lastHandScore: null, winnerTeam: -1,
+    handStartScores: [0, 0],
+  };
+}
+
+function startPasurHand(state, rng = Math.random) {
+  if (state.handNumber > 0) state.dealer = (state.dealer + 1) % 4;
+  state.deck = pasurDeck(rng);
+  state.floor = [];
+  while (state.floor.length < 4) {
+    const card = state.deck.pop();
+    if (pasurRank(card) === 11) { state.deck.unshift(card); continue; }
+    state.floor.push(card);
+  }
+  state.hands = [[], [], [], []];
+  for (let seat = 0; seat < 4; seat++)
+    for (let i = 0; i < 4; i++) state.hands[seat].push(state.deck.pop());
+  state.captured = [[], []];
+  state.surNet = [0, 0];
+  state.lastCaptureTeam = -1;
+  state.lastPlay = null;
+  state.lastHandScore = null;
+  state.winnerTeam = -1;
+  state.handStartScores = [...state.scores];
+  state.dealIndex = 0;
+  state.handNumber += 1;
+  state.turn = (state.dealer + 1) % 4;
+  state.phase = "playing";
+  return state;
+}
+
+function legalPasurCaptures(state, seat, card) {
+  if (!state.hands[seat] || !state.hands[seat].includes(card)) return [];
+  const rank = pasurRank(card);
+  if (rank === 11) {
+    const take = state.floor.filter((c) => pasurRank(c) <= 11);
+    return take.length ? [take] : [];
+  }
+  if (rank === 12 || rank === 13) {
+    const take = state.floor.filter((c) => pasurRank(c) === rank);
+    return take.length ? [take] : [];
+  }
+  const target = 11 - rank;
+  const pool = state.floor.filter((c) => pasurRank(c) <= 10);
+  const out = [];
+  const walk = (idx, sum, chosen) => {
+    if (sum === target) { out.push([...chosen]); return; }
+    if (idx >= pool.length || sum > target) return;
+    chosen.push(pool[idx]);
+    walk(idx + 1, sum + pasurRank(pool[idx]), chosen);
+    chosen.pop();
+    walk(idx + 1, sum, chosen);
+  };
+  walk(0, 0, []);
+  return out;
+}
+
+function scorePasurHand(captured, surNet) {
+  return [0, 1].map((team) => {
+    const cards = captured[team];
+    let score = surNet[team] * 5;
+    if (cards.filter((c) => pasurSuit(c) === "c").length >= 7) score += 7;
+    for (const card of cards) {
+      if (card === "2c") score += 2;
+      else if (card === "10d") score += 3;
+      else if (pasurRank(card) === 11) score += 1;
+      else if (pasurRank(card) === 1) score += 1;
+    }
+    return score;
+  });
+}
+
+function pasurEndHand(state) {
+  if (state.floor.length && state.lastCaptureTeam >= 0) {
+    state.captured[state.lastCaptureTeam].push(...state.floor);
+  }
+  state.floor = [];
+  state.lastHandScore = scorePasurHand(state.captured, state.surNet);
+  state.scores = [
+    state.scores[0] + state.lastHandScore[0],
+    state.scores[1] + state.lastHandScore[1],
+  ];
+  const [a, b] = state.scores;
+  if ((a >= 62 || b >= 62) && a !== b) {
+    state.phase = "matchEnd";
+    state.winnerTeam = a > b ? 0 : 1;
+  } else {
+    state.phase = "handEnd";
+    state.winnerTeam = -1;
+  }
+}
+
+function applyPasurPlay(state, seat, card, captureIds) {
+  const fail = (error) => ({ ok: false, error });
+  if (state.phase !== "playing") return fail("not-playing");
+  if (state.turn !== seat) return fail("not-your-turn");
+  if (!state.hands[seat] || !state.hands[seat].includes(card)) return fail("card-not-in-hand");
+  const capture = Array.isArray(captureIds) ? captureIds : [];
+  if (new Set(capture).size !== capture.length) return fail("bad-capture");
+  if (!capture.every((c) => state.floor.includes(c))) return fail("bad-capture");
+  const legal = legalPasurCaptures(state, seat, card);
+  if (legal.length) {
+    const wanted = [...capture].sort().join(",");
+    if (!legal.some((set) => [...set].sort().join(",") === wanted)) return fail("must-capture");
+  } else if (capture.length) return fail("bad-capture");
+
+  const team = seat % 2;
+  state.hands[seat] = state.hands[seat].filter((c) => c !== card);
+  let sur = false;
+  if (capture.length) {
+    state.floor = state.floor.filter((c) => !capture.includes(c));
+    state.captured[team].push(card, ...capture);
+    state.lastCaptureTeam = team;
+    if (
+      state.floor.length === 0 && pasurRank(card) !== 11 &&
+      state.dealIndex < 2 && state.handStartScores[team] < 50
+    ) {
+      if (state.surNet[1 - team] > 0) state.surNet[1 - team] -= 1;
+      else state.surNet[team] += 1;
+      sur = true;
+    }
+  } else {
+    state.floor.push(card);
+  }
+  state.lastPlay = { seat, card, captured: [...capture], sur };
+
+  if (state.hands.every((hand) => hand.length === 0)) {
+    if (state.deck.length >= 16) {
+      for (let s = 0; s < 4; s++)
+        for (let i = 0; i < 4; i++) state.hands[s].push(state.deck.pop());
+      state.dealIndex += 1;
+    } else {
+      pasurEndHand(state);
+      return { ok: true, captured: capture, sur };
+    }
+  }
+  state.turn = (seat + 1) % 4;
+  return { ok: true, captured: capture, sur };
+}
+
+function choosePasurBotMove(state, seat, rng = Math.random) {
+  const value = (card) =>
+    card === "2c" ? 2 : card === "10d" ? 3 :
+    pasurRank(card) === 11 || pasurRank(card) === 1 ? 1 :
+    pasurSuit(card) === "c" ? 0.55 : 0.1;
+  let best = null;
+  for (const card of state.hands[seat]) {
+    const legal = legalPasurCaptures(state, seat, card);
+    const options = legal.length ? legal : [[]];
+    for (const capture of options) {
+      let score = capture.reduce((sum, c) => sum + value(c), 0);
+      if (capture.length) score += value(card) + 0.2;
+      const clears = capture.length && capture.length === state.floor.length;
+      if (clears && pasurRank(card) !== 11 && state.dealIndex < 2) score += 5;
+      if (!capture.length && pasurRank(card) === 11) score -= 1.5; // keep the jack
+      if (!capture.length) score -= value(card) * 0.4; // don't gift scoring cards
+      score += rng() * 0.05;
+      if (!best || score > best.score) best = { card, capture, score };
+    }
+  }
+  return best ? { card: best.card, capture: best.capture } : null;
+}
+
+function pasurProjection(state, mySeat) {
+  return {
+    phase: state.phase, scores: [...state.scores],
+    handNumber: state.handNumber, dealer: state.dealer, turn: state.turn,
+    dealIndex: state.dealIndex, deckCount: state.deck.length,
+    floor: [...state.floor],
+    handCounts: state.hands.map((hand) => hand.length),
+    capturedCounts: state.captured.map((cards) => cards.length),
+    surNet: [...state.surNet], lastCaptureTeam: state.lastCaptureTeam,
+    lastPlay: state.lastPlay, lastHandScore: state.lastHandScore,
+    winnerTeam: state.winnerTeam, mySeat,
+    myHand: mySeat >= 0 ? [...state.hands[mySeat]] : [],
+  };
+}
+
+// Table manager. host = { sendTo(id, obj), broadcast(obj) }.
+function createPasurManager(host) {
+  const tables = new Map();
+  const BOT_NAMES = ["ربات آوا", "ربات سام", "ربات نیلو", "ربات کیان"];
+  const newToken = () =>
+    (crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).replace(/-/g, "");
+  const err = (id, message) => host.sendTo(id, { t: "pasur-error", message });
+
+  function expire(now) {
+    for (const [code, table] of tables) {
+      const idle = now - table.updatedAt;
+      const limit = table.engine.phase === "lobby" ? 30 * 60 * 1000 : 10 * 60 * 1000;
+      const anyHuman = table.seats.some((s) => s && !s.bot && s.connected);
+      if (idle > limit && !anyHuman) tables.delete(code);
+    }
+  }
+  const list = () => [...tables.values()].map((table) => ({
+    code: table.code,
+    hostName: table.seats[table.hostSeat]?.name || "",
+    phase: table.engine.phase,
+    seated: table.seats.filter(Boolean).length,
+    spectators: table.spectators.size,
+    scores: [...table.engine.scores],
+  }));
+  const broadcastList = () => host.broadcast({ t: "pasur-list", tables: list() });
+
+  function projection(table, mySeat) {
+    return {
+      ...pasurProjection(table.engine, mySeat),
+      code: table.code,
+      hostId: table.seats[table.hostSeat]?.id || null,
+      hostSeat: table.hostSeat,
+      seats: table.seats.map((seat, i) => seat && {
+        id: seat.id, name: seat.name, bot: seat.bot, ready: seat.ready,
+        connected: seat.connected, left: !!seat.left, team: i % 2,
+      }),
+      spectatorCount: table.spectators.size,
+      spectatorNames: [...table.spectators.values()],
+      seq: table.seq,
+    };
+  }
+  function sendState(table) {
+    table.seq += 1;
+    table.updatedAt = Date.now();
+    table.seats.forEach((seat, i) => {
+      if (seat && !seat.bot && seat.connected)
+        host.sendTo(seat.id, { t: "pasur-state", table: projection(table, i) });
+    });
+    for (const id of table.spectators.keys())
+      host.sendTo(id, { t: "pasur-state", table: projection(table, -1) });
+  }
+  const seatIndexOf = (table, id) => table.seats.findIndex((s) => s && !s.bot && s.id === id);
+  function tableOf(id) {
+    for (const table of tables.values())
+      if (seatIndexOf(table, id) >= 0 || table.spectators.has(id)) return table;
+    return null;
+  }
+  function newSeat(id, name, bot) {
+    return {
+      id, name, bot, ready: bot, connected: true, left: false,
+      botCover: false, token: bot ? "" : newToken(),
+    };
+  }
+  function sendSeat(table, seatIdx) {
+    const seat = table.seats[seatIdx];
+    host.sendTo(seat.id, {
+      t: "pasur-seat", code: table.code, seat: seatIdx, seatToken: seat.token,
+    });
+  }
+  function scheduleBot(table) {
+    if (table.botTimer || table.engine.phase !== "playing") return;
+    const seatIdx = table.engine.turn;
+    const seat = table.seats[seatIdx];
+    if (!seat || !(seat.bot || seat.botCover || !seat.connected)) return;
+    table.botTimer = setTimeout(() => {
+      table.botTimer = null;
+      if (!tables.has(table.code) || table.engine.phase !== "playing") return;
+      if (table.engine.turn !== seatIdx) { scheduleBot(table); return; }
+      const move = choosePasurBotMove(table.engine, seatIdx);
+      if (move) applyPasurPlay(table.engine, seatIdx, move.card, move.capture);
+      sendState(table);
+      if (table.engine.phase !== "playing") broadcastList();
+      scheduleBot(table);
+    }, seat.bot || seat.left ? 650 : 8000); // reconnect grace before bot covers a dropped player
+  }
+  function closeIfEmpty(table) {
+    const humans = table.seats.some((s) => s && !s.bot);
+    if (!humans && table.spectators.size === 0) {
+      if (table.botTimer) clearTimeout(table.botTimer);
+      tables.delete(table.code);
+      return true;
+    }
+    return false;
+  }
+  function transferHost(table) {
+    const hostSeat = table.seats[table.hostSeat];
+    if (hostSeat && !hostSeat.bot && !hostSeat.left && hostSeat.connected) return;
+    const next = table.seats.findIndex(
+      (s) => s && !s.bot && !s.left && s.connected);
+    if (next >= 0) table.hostSeat = next;
+  }
+
+  function handle(id, name, msg, now = Date.now()) {
+    expire(now);
+    const action = msg.action;
+    if (action === "list") {
+      host.sendTo(id, { t: "pasur-list", tables: list() });
+      return;
+    }
+    if (action === "create") {
+      if (tableOf(id)) return err(id, "اول از میز قبلی خارج شوید.");
+      if (tables.size >= 20) return err(id, "میزها پر هستند؛ کمی بعد دوباره تلاش کنید.");
+      let code = "";
+      do {
+        code = Array.from({ length: 5 }, () =>
+          PASUR_CODE_ALPHABET[Math.floor(Math.random() * PASUR_CODE_ALPHABET.length)]).join("");
+      } while (tables.has(code));
+      const table = {
+        code, hostSeat: 0, seq: 0, botTimer: null, updatedAt: now,
+        seats: [newSeat(id, name, false), null, null, null],
+        spectators: new Map(), engine: createPasurMatch(),
+      };
+      tables.set(code, table);
+      sendSeat(table, 0);
+      sendState(table);
+      broadcastList();
+      return;
+    }
+    let code = typeof msg.code === "string" ? msg.code.trim().toUpperCase() : "";
+    if (!code) code = tableOf(id)?.code || "";
+    if (!/^[A-Z2-9]{5}$/.test(code)) return err(id, "کد میز درست نیست.");
+    const table = tables.get(code);
+    if (!table) return err(id, "چنین میزی پیدا نشد.");
+    const mySeat = seatIndexOf(table, id);
+
+    if (action === "join") {
+      if (mySeat >= 0) { sendState(table); return; }
+      const other = tableOf(id);
+      if (other && other !== table) return err(id, "اول از میز قبلی خارج شوید.");
+      if (table.engine.phase !== "lobby")
+        return err(id, "بازی شروع شده است؛ می‌توانید تماشا کنید.");
+      let seatIdx = Number.isInteger(msg.seat) ? msg.seat : -1;
+      if (seatIdx < 0 || seatIdx > 3 || table.seats[seatIdx])
+        seatIdx = table.seats.findIndex((s) => !s);
+      if (seatIdx < 0) return err(id, "میز پر است؛ می‌توانید تماشا کنید.");
+      table.spectators.delete(id);
+      table.seats[seatIdx] = newSeat(id, name, false);
+      sendSeat(table, seatIdx);
+      sendState(table);
+      broadcastList();
+      return;
+    }
+    if (action === "spectate") {
+      if (mySeat >= 0) { sendState(table); return; }
+      const other = tableOf(id);
+      if (other && other !== table) return err(id, "اول از میز قبلی خارج شوید.");
+      table.spectators.set(id, name);
+      sendState(table);
+      broadcastList();
+      return;
+    }
+    if (action === "reclaim") {
+      const token = typeof msg.seatToken === "string" ? msg.seatToken : "";
+      const seatIdx = table.seats.findIndex(
+        (s) => s && !s.bot && s.token && s.token === token);
+      if (seatIdx < 0) return err(id, "صندلی شما پیدا نشد.");
+      const seat = table.seats[seatIdx];
+      seat.id = id; seat.name = name; seat.connected = true;
+      seat.left = false; seat.botCover = false;
+      table.spectators.delete(id);
+      sendSeat(table, seatIdx);
+      sendState(table);
+      broadcastList();
+      return;
+    }
+    if (action === "leave") {
+      if (table.spectators.delete(id)) {
+        host.sendTo(id, { t: "pasur-left", code });
+        if (!closeIfEmpty(table)) sendState(table);
+        broadcastList();
+        return;
+      }
+      if (mySeat < 0) return err(id, "در این میز نیستید.");
+      const seat = table.seats[mySeat];
+      host.sendTo(id, { t: "pasur-left", code });
+      if (table.engine.phase === "lobby") {
+        table.seats[mySeat] = null;
+        transferHost(table);
+        if (!closeIfEmpty(table)) sendState(table);
+      } else {
+        seat.left = true; seat.connected = false; seat.botCover = true;
+        transferHost(table);
+        sendState(table);
+        scheduleBot(table);
+      }
+      broadcastList();
+      return;
+    }
+    if (mySeat < 0) return err(id, "در این میز صندلی ندارید.");
+    const isHost = mySeat === table.hostSeat;
+
+    if (action === "ready") {
+      table.seats[mySeat].ready = !!msg.ready;
+      sendState(table);
+      return;
+    }
+    if (action === "addBot" || action === "removeBot") {
+      if (!isHost) return err(id, "فقط میزبان می‌تواند ربات اضافه یا حذف کند.");
+      if (table.engine.phase !== "lobby") return err(id, "ربات فقط پیش از شروع بازی تغییر می‌کند.");
+      if (action === "addBot") {
+        const seatIdx = table.seats.findIndex((s) => !s);
+        if (seatIdx < 0) return err(id, "میز پر است.");
+        table.seats[seatIdx] = newSeat(
+          `bot:${code}:${seatIdx}`, BOT_NAMES[seatIdx], true);
+      } else {
+        const seatIdx = Number.isInteger(msg.seat) ? msg.seat : -1;
+        if (!table.seats[seatIdx]?.bot) return err(id, "در این صندلی رباتی نیست.");
+        table.seats[seatIdx] = null;
+      }
+      sendState(table);
+      broadcastList();
+      return;
+    }
+    if (action === "start") {
+      if (!isHost) return err(id, "فقط میزبان می‌تواند بازی را شروع کند.");
+      if (table.engine.phase !== "lobby") return err(id, "بازی قبلاً شروع شده است.");
+      if (table.seats.some((s) => !s)) return err(id, "هر چهار صندلی باید پر باشد.");
+      if (table.seats.some((s) => !s.bot && !s.ready))
+        return err(id, "همهٔ بازیکن‌ها باید آماده باشند.");
+      startPasurHand(table.engine);
+      sendState(table);
+      broadcastList();
+      scheduleBot(table);
+      return;
+    }
+    if (action === "play") {
+      const card = typeof msg.card === "string" ? msg.card : "";
+      const capture = Array.isArray(msg.capture) ? msg.capture : null;
+      if (!PASUR_CARD_RE.test(card) || !capture || capture.length > 12 ||
+          !capture.every((c) => typeof c === "string" && PASUR_CARD_RE.test(c)))
+        return err(id, "حرکت درست نیست.");
+      const result = applyPasurPlay(table.engine, mySeat, card, capture);
+      if (!result.ok)
+        return err(id, result.error === "not-your-turn"
+          ? "الان نوبت شما نیست." : "این حرکت مجاز نیست.");
+      sendState(table);
+      if (table.engine.phase !== "playing") broadcastList();
+      scheduleBot(table);
+      return;
+    }
+    if (action === "rematch") {
+      if (!isHost) return err(id, "فقط میزبان می‌تواند دست یا بازی بعدی را شروع کند.");
+      if (table.engine.phase === "handEnd") {
+        startPasurHand(table.engine);
+      } else if (table.engine.phase === "matchEnd") {
+        table.engine = createPasurMatch();
+        table.seats = table.seats.map((seat) => {
+          if (!seat) return null;
+          if (seat.bot) return seat;
+          if (seat.left) return null;
+          seat.ready = false;
+          return seat;
+        });
+        transferHost(table);
+      } else return err(id, "بازی هنوز تمام نشده است.");
+      sendState(table);
+      broadcastList();
+      scheduleBot(table);
+      return;
+    }
+    return err(id, "درخواست شناخته نشد.");
+  }
+
+  function disconnect(id) {
+    const table = tableOf(id);
+    if (!table) return;
+    if (table.spectators.delete(id)) {
+      if (!closeIfEmpty(table)) sendState(table);
+      broadcastList();
+      return;
+    }
+    const seatIdx = seatIndexOf(table, id);
+    if (seatIdx < 0) return;
+    const seat = table.seats[seatIdx];
+    seat.connected = false;
+    if (table.engine.phase !== "lobby") seat.botCover = true;
+    transferHost(table);
+    sendState(table);
+    broadcastList();
+    scheduleBot(table);
+  }
+
+  return { handle, disconnect, list, tables };
+}
+// === PASUR END ============================================================
+
 export class OfficeRoom {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -172,6 +686,10 @@ export class OfficeRoom {
     this.note = ""; // notice-board text, memory only
     this.sync = {}; // channel -> last data, memory only
     this.turnCache = null; // {expiresAt, payload} | {expiresAt, error:true}
+    this.pasur = createPasurManager({
+      sendTo: (id, obj) => { const e = this.findById(id); if (e) this.send(e.ws, obj); },
+      broadcast: (obj) => this.broadcast(obj),
+    });
     this.turnGlobalWin = 0;
     this.turnGlobalCount = 0;
   }
@@ -672,6 +1190,7 @@ export class OfficeRoom {
       turnTokenHash: "", turnTokenExp: 0, lastTurnToken: 0,
       turnWin: 0, turnCount: 0,
       musicUpWin: 0, musicUpCount: 0,
+      pasurWin: 0, pasurCount: 0,
     });
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -1185,6 +1704,16 @@ export class OfficeRoom {
         return;
       }
 
+      case "pasur": {
+        if (!this.rateOk(state, "pasurWin", "pasurCount", 40, 10000, now)) {
+          this.save(ws, state);
+          return;
+        }
+        this.save(ws, state);
+        this.pasur.handle(state.id, state.name, msg, now);
+        return;
+      }
+
       default:
         this.noteBad(ws, state, now, "unknown message type");
     }
@@ -1240,6 +1769,7 @@ export class OfficeRoom {
       map: { w: MAP_W, h: MAP_H },
     });
     this.broadcast({ t: "join", peer: peerOf(state) }, ws);
+    this.send(ws, { t: "pasur-list", tables: this.pasur.list() });
   }
 
   cleanup(ws) {
@@ -1248,6 +1778,7 @@ export class OfficeRoom {
     state.left = true;
     state.joined = false;
     this.save(ws, state);
+    if (state.id) this.pasur.disconnect(state.id);
     this.broadcast({ t: "leave", id: state.id }, ws);
   }
 

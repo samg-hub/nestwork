@@ -557,3 +557,104 @@
     animation: none !important;
   }
 }
+
+/* ---- Pasur (پاسور): Persian RTL card table ---- */
+.hg-pasur { direction: rtl; text-align: right; font-family: var(--font, inherit); }
+.hg-pasur .hg-kind-grid { direction: ltr; }
+.hg-pasur-title { text-align: center; font-size: 21px; font-weight: 900;
+  color: var(--teal, #173f35); margin: 8px 0 2px; }
+.hg-pasur-sub { text-align: center; color: var(--ink-soft, #5a6b63);
+  font-size: 13.5px; line-height: 1.9; margin: 4px 0 10px; }
+.hg-pasur-error { background: #fde8e7; color: #a52a26; border-radius: 12px;
+  padding: 9px 13px; font-weight: 800; font-size: 13.5px; line-height: 1.8; }
+.hg-pasur-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  justify-content: center; font-weight: 900; color: var(--teal, #173f35); margin: 8px 0 2px; }
+.hg-pasur-head b { font-size: 18px; letter-spacing: 1px; }
+.hg-pasur-badge { background: var(--cream, #f7ecd9); border-radius: 999px;
+  padding: 4px 12px; font-size: 12.5px; font-weight: 900; }
+.hg-pasur-status { text-align: center; font-weight: 900; font-size: 16.5px;
+  color: var(--teal, #173f35); margin: 8px 0 4px; min-height: 26px; line-height: 1.7; }
+.hg-pasur-mini { padding: 8px 13px; font-size: 13px; min-height: 40px; }
+.hg-pasur-join { display: flex; gap: 8px; align-items: center; justify-content: center;
+  flex-wrap: wrap; margin: 12px 0; font-weight: 800; color: var(--teal, #173f35); }
+.hg-pasur-join input { width: 130px; text-align: center; font-weight: 900;
+  letter-spacing: 2px; text-transform: uppercase; min-height: 44px; }
+.hg-pasur-list { display: flex; flex-direction: column; gap: 8px; margin: 10px auto;
+  width: min(520px, 100%); }
+.hg-pasur-table-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 13px; border-radius: 14px; background: #fffdf7; border: 2px solid #e3d5ba; }
+.hg-pasur-table-row > span:first-child { flex: 1 1 200px; display: flex;
+  flex-direction: column; gap: 2px; }
+.hg-pasur-table-row small { color: var(--ink-soft, #5a6b63); font-weight: 700; line-height: 1.7; }
+.hg-pasur-row-btns { display: flex; gap: 7px; }
+.hg-pasur-scores { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 8px 0; }
+.hg-pasur-score { flex: 1 1 130px; max-width: 200px; border-radius: 14px; padding: 8px 12px;
+  background: #fffdf7; border: 3px solid #e3d5ba; display: flex; flex-direction: column; gap: 1px; }
+.hg-pasur-score.team0 { border-color: #2a9d8f; }
+.hg-pasur-score.team1 { border-color: #ef6461; }
+.hg-pasur-score b { color: var(--teal, #173f35); font-size: 15.5px; }
+.hg-pasur-score small { color: var(--ink-soft, #5a6b63); font-weight: 700; line-height: 1.7; }
+.hg-pasur-seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.hg-pasur-seat { border-radius: 14px; padding: 9px 12px; background: #fffdf7;
+  border: 3px solid #e3d5ba; display: flex; flex-direction: column; gap: 1px; min-height: 64px; }
+.hg-pasur-seat.team0 { border-inline-start: 9px solid #2a9d8f; }
+.hg-pasur-seat.team1 { border-inline-start: 9px solid #ef6461; }
+.hg-pasur-seat.turn { box-shadow: 0 0 0 3px rgba(244,162,89,.55); transform: translateY(-2px); }
+.hg-pasur-seat.empty { opacity: .55; border-style: dashed; }
+.hg-pasur-seat b { color: var(--ink, #22302b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hg-pasur-seat small { color: var(--ink-soft, #5a6b63); font-weight: 700; line-height: 1.7; }
+.hg-pasur-seat .hg-pasur-mini { align-self: flex-start; margin-top: 5px; }
+.hg-pasur-last { text-align: center; font-weight: 800; color: #a52a26;
+  font-size: 13.5px; line-height: 1.8; margin: 4px 0; }
+.hg-pasur-floor, .hg-pasur-hand { border-radius: 18px; padding: 12px 12px 14px; margin: 10px 0; }
+.hg-pasur-floor { background: linear-gradient(160deg, #1f5c4d, #173f35);
+  box-shadow: inset 0 2px 12px rgba(0,0,0,.35); }
+.hg-pasur-hand { background: var(--cream, #f7ecd9); border: 2px solid #e3d5ba; }
+.hg-pasur-zone-label { display: block; font-weight: 900; font-size: 13px; margin-bottom: 8px; }
+.hg-pasur-floor .hg-pasur-zone-label { color: #ffe9a8; }
+.hg-pasur-hand .hg-pasur-zone-label { color: var(--teal, #173f35); }
+.hg-pasur-cards { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.hg-pasur-empty { color: #fff7ea; font-weight: 800; padding: 18px 6px; }
+.hg-pasur-hand .hg-pasur-empty { color: var(--ink-soft, #5a6b63); }
+.hg-pasur-card { position: relative; width: 64px; min-height: 92px; border-radius: 11px;
+  background: linear-gradient(160deg, #ffffff, #f7ecd9); border: 2px solid #d8c69c;
+  box-shadow: 0 5px 14px rgba(0,0,0,.28); padding: 5px 6px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  font-family: inherit; color: #22302b; }
+.hg-pasur-card.red { color: #c62828; }
+.hg-pasur-card-corner { align-self: flex-start; font-weight: 900; font-size: 13px;
+  line-height: 1.15; display: flex; flex-direction: column; align-items: center; }
+.hg-pasur-card-corner i { font-style: normal; font-size: 15px; }
+.hg-pasur-card-suit { font-size: 34px; line-height: 1; }
+.hg-pasur-card-name { font-size: 11px; font-weight: 800; opacity: .75; }
+button.hg-pasur-card { cursor: pointer; min-width: 56px; min-height: 92px;
+  -webkit-tap-highlight-color: transparent; transition: transform .12s, box-shadow .12s; }
+button.hg-pasur-card:not(:disabled):hover { transform: translateY(-4px); }
+button.hg-pasur-card:disabled { cursor: default; opacity: .92; }
+.hg-pasur-card.pickable { border-color: var(--amber, #f4a259);
+  box-shadow: 0 0 0 3px rgba(244,162,89,.65), 0 5px 14px rgba(0,0,0,.28); }
+.hg-pasur-card.sel { border-color: var(--mint, #2a9d8f); transform: translateY(-8px);
+  box-shadow: 0 0 0 3px rgba(42,157,143,.7), 0 10px 20px rgba(0,0,0,.32); }
+.hg-pasur-hint { text-align: center; font-weight: 800; color: var(--teal, #173f35);
+  font-size: 13.5px; line-height: 1.9; margin: 10px 0 0; }
+.hg-pasur-breakdown { background: #fdf3d7; border: 2px dashed var(--gold, #e9c46a);
+  border-radius: 14px; padding: 11px 15px; margin: 10px 0; line-height: 1.9; }
+.hg-pasur-breakdown ul { margin: 4px 0; padding-inline-start: 20px; }
+.hg-pasur-actions .hg-btn { min-height: 48px; }
+.hg-pasur-rules { margin: 14px auto 0; width: min(540px, 100%); }
+.hg-pasur-rules-btn { width: 100%; min-height: 46px; }
+.hg-pasur-rules ul { background: #fffdf7; border: 2px solid #e3d5ba; border-radius: 14px;
+  margin: 8px 0 0; padding: 12px 16px 12px 12px; padding-inline-start: 30px;
+  line-height: 2; font-size: 13.5px; color: var(--ink, #22302b); }
+@media (max-width: 560px) {
+  .hg-pasur-seats { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .hg-pasur-seat { padding: 8px 9px; min-height: 58px; }
+  .hg-pasur-card { width: 58px; min-height: 86px; }
+  button.hg-pasur-card { min-height: 86px; }
+  .hg-pasur-card-suit { font-size: 29px; }
+  .hg-pasur-score { flex-basis: 104px; }
+  .hg-pasur-table-row { padding: 9px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hg-pasur-card, .hg-pasur-seat { transition: none !important; }
+}

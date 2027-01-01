@@ -23,6 +23,7 @@ import {
   applyBgLeave, chooseBgBotSequence, sanitizeBackgammon, renderBgBoard,
   describeBgMove, bgPipCount,
 } from "./backgammon.js";
+import { PASUR_RULES_FA } from "./pasur.js";
 
 export const TTT_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -363,7 +364,7 @@ export function init(ctx = {}) {
   const toastedKeys = new Set();
   const toastOnce = (key, msg) => { if (!toastedKeys.has(key)) { toastedKeys.add(key); toast(msg); } };
 
-  const KIND_NAME = { ttt: "tic-tac-toe", c4: "Connect Four", ludo: "Ludo", bg: "Backgammon" };
+  const KIND_NAME = { ttt: "tic-tac-toe", c4: "Connect Four", ludo: "Ludo", bg: "Backgammon", pasur: "Pasur" };
   const isTableKind = (kind) => kind === "ludo" || kind === "bg";
   const emptyBoard = (kind) => new Array(kind === "ttt" ? 9 : 42).fill(0);
   // Ludo/Backgammon "table" (online snapshot in G, or solo-vs-bots in T).
@@ -375,6 +376,9 @@ export function init(ctx = {}) {
   let lastAnimKey = "";       // seq of last animated table state
   let prevTableState = null;  // state before the latest one (slide animation)
   let prevTableKind = "";
+  // Pasur (server-authoritative; see pasurHTML below)
+  const P = { list: [], table: null, selCard: null, selCapture: new Set(),
+    joinCode: "", rulesOpen: false, quickBots: false, lastSeq: -1, error: "" };
   const tableOf = () => (mode === "online" ? (G && isTableKind(G.kind) ? G : null)
     : (T && T.kind === kindSel ? T : null));
   const myTableIndex = (tbl) => !tbl || !Array.isArray(tbl.players) ? -1
@@ -542,6 +546,7 @@ export function init(ctx = {}) {
     tab = which;
     lastFocus = document.activeElement;
     overlay.hidden = false;
+    if (tab === "games") { pasurReclaim(); pasurSend("list"); }
     renderAll();
     const closeBtn = overlay.querySelector(".hg-close");
     if (closeBtn) closeBtn.focus();
@@ -613,18 +618,20 @@ export function init(ctx = {}) {
     const tbl = tableOf();
     const card = overlay.querySelector(".hg-card");
     if (card) card.classList.toggle("hg-wide",
-      isTableKind(kindSel) || !!(G && isTableKind(G.kind) && mode === "online"));
+      isTableKind(kindSel) || kindSel === "pasur" || !!(G && isTableKind(G.kind) && mode === "online"));
     const seg = `<div class="hg-seg" role="tablist" aria-label="Opponent type">
       <button data-act="mode" data-mode="online" class="${mode === "online" ? "on" : ""}">👥 With teammates</button>
       <button data-act="mode" data-mode="bot" class="${mode === "bot" ? "on" : ""}">🤖 Solo vs bots</button>
     </div>`;
-    el.innerHTML = seg + (tbl && tbl.phase !== "idle" ? tableHTML(tbl)
+    el.innerHTML = kindSel === "pasur" ? pasurHTML()
+      : seg + (tbl && tbl.phase !== "idle" ? tableHTML(tbl)
       : mode === "online" ? onlineHTML() : botHTML());
     scheduleTableBots();
   }
   const KIND_CARDS = [
     { kind: "ludo", icon: "🎲", name: "Ludo", desc: "Race 4 tokens home. Capture rivals, hide on safe stars.", meta: "2-4 players · bots can fill seats" },
     { kind: "bg", icon: "♟️", name: "Backgammon", desc: "Roll, hit blots, build primes, bear off first.", meta: "2 players · gammon counts double" },
+    { kind: "pasur", icon: "🃏", name: "Pasur · پاسور", desc: "بازی پاسور چهارنفرهٔ تیمی؛ کارت بگیر، سور بزن، تا ۶۲ امتیاز.", meta: "4 players · 2 teams · bots can fill seats" },
     { kind: "ttt", icon: "✕○", name: "Tic-tac-toe", desc: "Three in a row wins. A one-minute classic.", meta: "2 players" },
     { kind: "c4", icon: "🔴🟡", name: "Connect Four", desc: "Drop discs, connect four before your rival.", meta: "2 players" },
   ];
@@ -2317,12 +2324,386 @@ export function init(ctx = {}) {
     toast("Chat is not available right now");
   }
 
+  // ---- Pasur (پاسور): server-authoritative 4-player team game ----
+  // Protocol: client {t:"pasur", action, ...}; server replies
+  // pasur-list / pasur-state (per-player projection: only myHand is mine) /
+  // pasur-error / pasur-seat. net.js emits every incoming msg.t, so we
+  // subscribe with net.on("pasur-state") etc. and send via net.sendQueued.
+  const faNum = (n) => String(n ?? 0).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
+  const PASUR_SUITS = { c: ["♣", "گشنیز"], d: ["♦", "خشت"], h: ["♥", "دل"], s: ["♠", "پیک"] };
+  const pasurRank = (id) => parseInt(String(id), 10) || 0;
+  const pasurSuit = (id) => String(id).slice(-1);
+  const pasurRankFa = (r) => r === 1 ? "آس" : r === 11 ? "سرباز" : r === 12 ? "بی‌بی"
+    : r === 13 ? "شاه" : faNum(r);
+  const pasurCardFa = (id) => `${pasurRankFa(pasurRank(id))} ${PASUR_SUITS[pasurSuit(id)]?.[1] || ""}`;
+  const PASUR_RULES_FALLBACK = [
+    "چهار نفر در دو تیم دونفره بازی می‌کنند؛ هم‌تیمی‌ها روبه‌روی هم می‌نشینند.",
+    "به هر بازیکن ۴ کارت و روی زمین ۴ کارت داده می‌شود؛ وقتی کارت‌های دست تمام شد، دوباره ۴ کارت پخش می‌شود تا دسته تمام شود.",
+    "کارت عددی (آس = ۱) کارت یا ترکیب کارت‌های عددی زمین را می‌گیرد که جمعشان با آن ۱۱ شود. اگر کارت انتخابی امکان گرفتن دارد، گرفتن اجباری است ولی انتخاب ترکیب با بازیکن است.",
+    "سرباز همهٔ کارت‌های عددی و سربازهای زمین را می‌گیرد؛ بی‌بی همهٔ بی‌بی‌ها و شاه همهٔ شاه‌های زمین را می‌گیرد.",
+    "خالی‌کردن کامل زمین با کارت غیرسرباز «سور» است و ۵ امتیاز دارد؛ در پخش آخر و برای تیم ۵۰+ سور حساب نمی‌شود و سور یک تیم، سور تیم مقابل را خنثی می‌کند.",
+    "کارت‌های باقی‌ماندهٔ زمین در پایان دست به تیمی می‌رسد که آخرین گرفتن را انجام داده است.",
+    "امتیاز دست: اکثریت گشنیز ۷، ۲ گشنیز ۲، ۱۰ خشت ۳، هر سرباز ۱، هر آس ۱ و هر سور خالص ۵. اولین تیمی که به ۶۲ برسد برندهٔ مسابقه است.",
+  ];
+  function pasurSend(action, extra = {}) {
+    const msg = { t: "pasur", action, ...extra };
+    try {
+      if (typeof net.sendQueued === "function") return net.sendQueued(msg);
+      if (typeof net.rawSend === "function") return net.rawSend(msg);
+    } catch (_) {}
+    toast("اتصال برقرار نیست؛ کمی صبر کن و دوباره تلاش کن");
+    return false;
+  }
+  function pasurStoredSeat() {
+    const v = store.get("nestwork-pasur-seat", null);
+    return v && v.code && v.seatToken ? v : null;
+  }
+  function pasurReclaim() {
+    const saved = pasurStoredSeat();
+    if (saved && !P.table) pasurSend("reclaim", { code: saved.code, seatToken: saved.seatToken });
+  }
+  // All legal capture sets for a card against the floor (mirrors engine rules).
+  function pasurLegalCaptures(cardId, floor) {
+    const r = pasurRank(cardId);
+    const cards = (floor || []).filter(Boolean);
+    if (r === 11) {
+      const set = cards.filter((c) => pasurRank(c) <= 11);
+      return set.length ? [set] : [];
+    }
+    if (r === 12 || r === 13) {
+      const set = cards.filter((c) => pasurRank(c) === r);
+      return set.length ? [set] : [];
+    }
+    if (r < 1 || r > 10) return [];
+    const numeric = cards.filter((c) => pasurRank(c) >= 1 && pasurRank(c) <= 10);
+    const need = 11 - r, out = [];
+    const walk = (i, sum, picked) => {
+      if (sum === need && picked.length) { out.push([...picked]); return; }
+      if (i >= numeric.length || sum > need) return;
+      picked.push(numeric[i]); walk(i + 1, sum + pasurRank(numeric[i]), picked); picked.pop();
+      walk(i + 1, sum, picked);
+    };
+    walk(0, 0, []);
+    return out;
+  }
+  const pasurPhase = (tbl) => {
+    const ph = String(tbl?.phase || "lobby");
+    if (["lobby", "invite", "waiting"].includes(ph)) return "lobby";
+    if (["playing", "play"].includes(ph)) return "playing";
+    if (["handEnd", "hand-end", "roundEnd"].includes(ph)) return "handEnd";
+    if (["matchEnd", "match-end", "finished", "done", "ended"].includes(ph)) return "matchEnd";
+    return ph;
+  };
+  const pasurSeats = (tbl) => Array.from({ length: 4 }, (_, i) => tbl?.seats?.[i] || null);
+  const pasurIsHost = (tbl) => tbl && String(tbl.hostId) === String(myId());
+  const pasurSeated = (tbl) => tbl && Number.isInteger(tbl.mySeat) && tbl.mySeat >= 0 && tbl.mySeat <= 3;
+  const pasurMyTurn = (tbl) => tbl && pasurPhase(tbl) === "playing" &&
+    pasurSeated(tbl) && Number(tbl.turn) === Number(tbl.mySeat);
+  function pasurCardHTML(id, opts = {}) {
+    const r = pasurRank(id), suit = PASUR_SUITS[pasurSuit(id)] || ["?", ""];
+    const red = pasurSuit(id) === "d" || pasurSuit(id) === "h";
+    const cls = ["hg-pasur-card", red ? "red" : "black", opts.sel ? "sel" : "",
+      opts.pickable ? "pickable" : "", opts.small ? "small" : ""].join(" ");
+    const inner = `<span class="hg-pasur-card-corner">${pasurRankFa(r)}<i>${suit[0]}</i></span>
+      <span class="hg-pasur-card-suit" aria-hidden="true">${suit[0]}</span>
+      <span class="hg-pasur-card-name">${suit[1]}</span>`;
+    if (opts.act) return `<button type="button" class="${cls}" data-act="${opts.act}" data-card="${esc(id)}"
+      ${opts.disabled ? "disabled" : ""} aria-pressed="${!!opts.sel}"
+      aria-label="${esc(pasurCardFa(id))}">${inner}</button>`;
+    return `<span class="${cls}" role="img" aria-label="${esc(pasurCardFa(id))}">${inner}</span>`;
+  }
+  function pasurRulesHTML() {
+    const rules = Array.isArray(PASUR_RULES_FA) && PASUR_RULES_FA.length
+      ? PASUR_RULES_FA : PASUR_RULES_FALLBACK;
+    return `<div class="hg-pasur-rules">
+      <button type="button" class="hg-btn hg-pasur-rules-btn" data-act="pasur-rules"
+        aria-expanded="${P.rulesOpen}">📖 قوانین پاسور ${P.rulesOpen ? "▴" : "▾"}</button>
+      ${P.rulesOpen ? `<ul>${rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+    </div>`;
+  }
+  function pasurSeatHTML(tbl, i) {
+    const seat = pasurSeats(tbl)[i];
+    const team = i % 2;
+    const handCount = Array.isArray(tbl.handCounts) && tbl.handCounts.length === 4
+      ? tbl.handCounts[i] : null;
+    const capCount = Array.isArray(tbl.capturedCounts) && tbl.capturedCounts.length === 4
+      ? tbl.capturedCounts[i] : null;
+    const isTurn = pasurPhase(tbl) === "playing" && Number(tbl.turn) === i;
+    const tags = [];
+    if (Number(tbl.dealer) === i && pasurPhase(tbl) !== "lobby") tags.push("🂠 پخش‌کننده");
+    if (seat && String(seat.id) === String(tbl.hostId)) tags.push("👑 میزبان");
+    if (tbl.mySeat === i) tags.push("شما");
+    if (seat?.bot) tags.push("🤖 ربات");
+    if (seat && seat.connected === false) tags.push("🔌 قطع");
+    if (pasurPhase(tbl) === "lobby" && seat) tags.push(seat.ready || seat.bot ? "✅ آماده" : "⏳ آماده نیست");
+    return `<div class="hg-pasur-seat team${team}${isTurn ? " turn" : ""}${seat ? "" : " empty"}">
+      <b>${seat ? esc(seat.name || "بازیکن") : "صندلی خالی"}</b>
+      <small>تیم ${faNum(team + 1)}${handCount != null && pasurPhase(tbl) !== "lobby" ? ` · 🂠 ${faNum(handCount)} کارت` : ""}${capCount != null && pasurPhase(tbl) !== "lobby" ? ` · گرفته: ${faNum(capCount)}` : ""}</small>
+      ${tags.length ? `<small class="hg-pasur-tags">${tags.join(" · ")}</small>` : ""}
+      ${pasurPhase(tbl) === "lobby" && seat?.bot && pasurIsHost(tbl)
+        ? `<button type="button" class="hg-btn warn hg-pasur-mini" data-act="pasur-remove-bot" data-seat="${i}">حذف ربات</button>` : ""}
+    </div>`;
+  }
+  function pasurScoreHTML(tbl) {
+    const scores = Array.isArray(tbl.scores) ? tbl.scores : [0, 0];
+    const sur = Array.isArray(tbl.surNet) ? tbl.surNet
+      : typeof tbl.surNet === "number" ? [Math.max(0, tbl.surNet), Math.max(0, -tbl.surNet)] : [0, 0];
+    const capTeam = Array.isArray(tbl.capturedCounts) && tbl.capturedCounts.length === 2
+      ? tbl.capturedCounts : null;
+    return `<div class="hg-pasur-scores" role="status">
+      ${[0, 1].map((team) => `<div class="hg-pasur-score team${team}">
+        <b>تیم ${faNum(team + 1)}: ${faNum(scores[team] || 0)}</b>
+        <small>${sur[team] ? `⭐ سور: ${faNum(sur[team])}` : "بدون سور"}${capTeam ? ` · کارت گرفته: ${faNum(capTeam[team] || 0)}` : ""}</small>
+      </div>`).join("")}
+      <div class="hg-pasur-score meta"><b>هدف: ${faNum(62)}</b>
+        <small>دست ${faNum(tbl.handNumber || 1)} · پخش ${faNum((tbl.dealIndex ?? 0) + 1)} از ${faNum(3)} · دسته: ${faNum(tbl.deckCount ?? 0)}</small></div>
+    </div>`;
+  }
+  function pasurLastPlayHTML(tbl) {
+    const lp = tbl.lastPlay;
+    if (!lp || !lp.card) return "";
+    const seat = pasurSeats(tbl)[lp.seat];
+    const captured = Array.isArray(lp.captured) ? lp.captured : [];
+    return `<p class="hg-pasur-last" role="status">${esc(seat?.name || "بازیکن")} ${esc(pasurCardFa(lp.card))} را بازی کرد${captured.length ? ` و ${faNum(captured.length)} کارت گرفت` : " و روی زمین گذاشت"}${lp.sur ? " · ⭐ سور!" : ""}</p>`;
+  }
+  function pasurHandScoreHTML(tbl) {
+    const hs = tbl.lastHandScore;
+    if (hs == null) return "";
+    let rows = "";
+    if (Array.isArray(hs)) {
+      rows = hs.map((v, team) => `<li>تیم ${faNum(team + 1)}: ${faNum(typeof v === "object" ? (v.total ?? v.points ?? 0) : v)} امتیاز</li>`).join("");
+    } else if (typeof hs === "object") {
+      const labels = { clubs: "اکثریت گشنیز", twoClubs: "۲ گشنیز", tenDiamonds: "۱۰ خشت",
+        jacks: "سربازها", aces: "آس‌ها", surs: "سور", sur: "سور", total: "جمع دست" };
+      rows = Object.entries(hs).filter(([, v]) => typeof v === "number" ||
+        (Array.isArray(v) && v.every((x) => typeof x === "number")))
+        .map(([k, v]) => `<li>${esc(labels[k] || k)}: ${Array.isArray(v) ? v.map(faNum).join(" / ") : faNum(v)}</li>`).join("");
+    }
+    return rows ? `<div class="hg-pasur-breakdown"><b>امتیاز این دست</b><ul>${rows}</ul></div>` : "";
+  }
+  function pasurLobbyHTML() {
+    const offline = myId() == null;
+    const list = (P.list || []).map((t) => `<div class="hg-pasur-table-row">
+        <span><b dir="ltr">${esc(t.code)}</b><small>میزبان: ${esc(t.hostName || "—")} · ${faNum(t.seated ?? 0)}/${faNum(4)} بازیکن${t.spectators ? ` · ${faNum(t.spectators)} تماشاگر` : ""} · ${pasurPhase(t) === "lobby" ? "در انتظار شروع" : "در حال بازی"}</small></span>
+        <span class="hg-pasur-row-btns">
+          <button type="button" class="hg-btn primary hg-pasur-mini" data-act="pasur-join" data-code="${esc(t.code)}" ${offline ? "disabled" : ""}>نشستن</button>
+          <button type="button" class="hg-btn hg-pasur-mini" data-act="pasur-spectate" data-code="${esc(t.code)}" ${offline ? "disabled" : ""}>تماشا</button>
+        </span></div>`).join("");
+    return `<div class="hg-pasur" dir="rtl" lang="fa">
+      ${kindSeg()}
+      <p class="hg-pasur-title">🃏 پاسور چهارنفرهٔ تیمی</p>
+      <p class="hg-pasur-sub">${offline ? "برای بازی پاسور باید به دفتر وصل باشی." :
+        "میز بساز و کدش را به هم‌تیمی‌ها بده، یا با کد وارد میز شو. صندلی خالی را ربات پر می‌کند."}</p>
+      ${P.error ? `<p class="hg-pasur-error" role="alert">${esc(P.error)}</p>` : ""}
+      <div class="hg-actions">
+        <button type="button" class="hg-btn primary" data-act="pasur-create" ${offline ? "disabled" : ""}>➕ ساخت میز</button>
+        <button type="button" class="hg-btn" data-act="pasur-quick-bots" ${offline ? "disabled" : ""}>🤖 بازی با ربات‌ها</button>
+        <button type="button" class="hg-btn" data-act="pasur-refresh" ${offline ? "disabled" : ""}>🔄 تازه‌سازی فهرست</button>
+      </div>
+      <div class="hg-pasur-join">
+        <label for="hg-pasur-code">کد میز:</label>
+        <input class="hg-input" id="hg-pasur-code" data-field="pasur-code" dir="ltr"
+          inputmode="text" autocomplete="off" maxlength="12" placeholder="CODE"
+          value="${esc(P.joinCode)}">
+        <button type="button" class="hg-btn primary" data-act="pasur-join-code" ${offline ? "disabled" : ""}>ورود</button>
+        <button type="button" class="hg-btn" data-act="pasur-spectate-code" ${offline ? "disabled" : ""}>تماشا</button>
+      </div>
+      <div class="hg-pasur-list">${list || `<p class="hg-pasur-sub">فعلاً میز بازی نیست؛ اولین میز را تو بساز.</p>`}</div>
+      ${pasurRulesHTML()}
+    </div>`;
+  }
+  function pasurTableHTML(tbl) {
+    const phase = pasurPhase(tbl);
+    const seats = pasurSeats(tbl);
+    const seated = seats.filter(Boolean).length;
+    const mine = pasurSeated(tbl) ? seats[tbl.mySeat] : null;
+    const spectating = !pasurSeated(tbl);
+    const allReady = seated === 4 && seats.every((s) => s && (s.ready || s.bot));
+    const myTurn = pasurMyTurn(tbl);
+    const legal = P.selCard ? pasurLegalCaptures(P.selCard, tbl.floor || []) : [];
+    const pickable = new Set(legal.flat());
+    const captureValid = P.selCard && (legal.length === 0
+      ? P.selCapture.size === 0
+      : legal.some((set) => set.length === P.selCapture.size &&
+          set.every((c) => P.selCapture.has(c))));
+    let status = "";
+    if (phase === "lobby") status = spectating ? "👀 داری تماشا می‌کنی؛ بازی هنوز شروع نشده"
+      : seated < 4 ? `منتظر بازیکن‌ها (${faNum(seated)} از ${faNum(4)})`
+      : allReady ? "همه آماده‌اند؛ میزبان می‌تواند شروع کند" : "همه باید آماده شوند";
+    else if (phase === "playing") status = spectating
+      ? `👀 تماشاگر · نوبت ${esc(seats[tbl.turn]?.name || "بازیکن")} است`
+      : myTurn ? "نوبت توست؛ یک کارت انتخاب کن"
+      : `نوبت ${esc(seats[tbl.turn]?.name || "بازیکن")} است`;
+    else if (phase === "handEnd") status = "دست تمام شد";
+    else if (phase === "matchEnd") status = tbl.winnerTeam != null
+      ? `🏆 تیم ${faNum(tbl.winnerTeam + 1)} برندهٔ مسابقه شد` : "مسابقه تمام شد";
+    const floorCards = (tbl.floor || []).map((id) => pasurCardHTML(id, {
+      act: myTurn && P.selCard ? "pasur-floor-card" : null,
+      sel: P.selCapture.has(id), pickable: pickable.has(id),
+      disabled: !(myTurn && P.selCard && pickable.has(id)),
+    })).join("");
+    const handCards = (tbl.myHand || []).map((id) => pasurCardHTML(id, {
+      act: "pasur-hand-card", sel: P.selCard === id, disabled: !myTurn,
+    })).join("");
+    let hint = "";
+    if (myTurn && P.selCard) {
+      hint = legal.length === 0
+        ? `${pasurCardFa(P.selCard)} چیزی نمی‌گیرد و روی زمین می‌ماند.`
+        : legal.length === 1
+          ? `گرفتن اجباری است؛ ${faNum(legal[0].length)} کارت زمین انتخاب شد.`
+          : `چند ترکیب ممکن است؛ کارت‌های زمین را طوری انتخاب کن که جمعشان با ${pasurCardFa(P.selCard)} شود ۱۱.`;
+    }
+    return `<div class="hg-pasur" dir="rtl" lang="fa">
+      ${kindSeg()}
+      <div class="hg-pasur-head">
+        <span>میز <b dir="ltr">${esc(tbl.code || "")}</b></span>
+        <button type="button" class="hg-btn hg-pasur-mini" data-act="pasur-copy">📋 کپی کد</button>
+        ${spectating ? `<span class="hg-pasur-badge">👀 تماشاگر</span>` : ""}
+        ${tbl.spectatorCount ? `<span class="hg-pasur-badge">${faNum(tbl.spectatorCount)} تماشاگر</span>` : ""}
+      </div>
+      ${P.error ? `<p class="hg-pasur-error" role="alert">${esc(P.error)}</p>` : ""}
+      <p class="hg-pasur-status" role="status">${status}</p>
+      ${pasurScoreHTML(tbl)}
+      <div class="hg-pasur-seats">${[0, 1, 2, 3].map((i) => pasurSeatHTML(tbl, i)).join("")}</div>
+      ${pasurLastPlayHTML(tbl)}
+      ${phase !== "lobby" ? `<div class="hg-pasur-floor" aria-label="کارت‌های زمین">
+          <span class="hg-pasur-zone-label">زمین</span>
+          <div class="hg-pasur-cards">${floorCards || `<span class="hg-pasur-empty">زمین خالی است</span>`}</div>
+        </div>` : ""}
+      ${phase === "handEnd" || phase === "matchEnd" ? pasurHandScoreHTML(tbl) : ""}
+      ${!spectating && phase !== "lobby" ? `<div class="hg-pasur-hand" aria-label="کارت‌های دست شما">
+          <span class="hg-pasur-zone-label">دست شما${mine ? ` · تیم ${faNum((tbl.mySeat % 2) + 1)}` : ""}</span>
+          <div class="hg-pasur-cards">${handCards || `<span class="hg-pasur-empty">کارتی در دست نداری</span>`}</div>
+          ${hint ? `<p class="hg-pasur-hint" role="status">${esc(hint)}</p>` : ""}
+        </div>` : ""}
+      <div class="hg-actions hg-pasur-actions">
+        ${phase === "lobby" && !spectating ? `
+          <button type="button" class="hg-btn ${mine?.ready ? "" : "primary"}" data-act="pasur-ready">
+            ${mine?.ready ? "↩️ آماده نیستم" : "✅ آماده‌ام"}</button>
+          ${pasurIsHost(tbl) && seated < 4 ? `<button type="button" class="hg-btn" data-act="pasur-add-bot">🤖 افزودن ربات</button>` : ""}
+          ${pasurIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="pasur-start" ${allReady ? "" : "disabled"}>▶️ شروع بازی</button>` : ""}
+        ` : ""}
+        ${phase === "playing" && !spectating ? `
+          <button type="button" class="hg-btn primary" data-act="pasur-play" ${myTurn && captureValid ? "" : "disabled"}>
+            ${P.selCard ? (legal.length ? "گرفتن و بازی‌کردن" : "بازی‌کردن روی زمین") : "اول کارت انتخاب کن"}</button>
+          ${P.selCard ? `<button type="button" class="hg-btn" data-act="pasur-clear-sel">لغو انتخاب</button>` : ""}
+        ` : ""}
+        ${phase === "handEnd" && pasurIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="pasur-rematch">▶️ دست بعد</button>` : ""}
+        ${phase === "matchEnd" && pasurIsHost(tbl) ? `<button type="button" class="hg-btn primary" data-act="pasur-rematch">🔁 بازی دوباره</button>` : ""}
+        ${(phase === "handEnd" || phase === "matchEnd") && !pasurIsHost(tbl) && !spectating ? `<span class="hg-pasur-badge">منتظر میزبان برای ادامه</span>` : ""}
+        <button type="button" class="hg-btn warn" data-act="pasur-leave">${spectating ? "پایان تماشا" : "ترک میز"}</button>
+      </div>
+      ${pasurRulesHTML()}
+    </div>`;
+  }
+  function pasurHTML() {
+    return P.table ? pasurTableHTML(P.table) : pasurLobbyHTML();
+  }
+  function pasurRerender() {
+    if (isOpen() && tab === "games" && kindSel === "pasur") renderGames();
+    updateBadge();
+  }
+  function onPasurList(msg) {
+    P.list = Array.isArray(msg?.tables) ? msg.tables : [];
+    pasurRerender();
+  }
+  function onPasurSeat(msg) {
+    if (msg?.code && msg?.seatToken) {
+      store.set("nestwork-pasur-seat", { code: msg.code, seat: msg.seat, seatToken: msg.seatToken });
+    }
+  }
+  function onPasurError(msg) {
+    P.error = String(msg?.message || "خطایی پیش آمد؛ دوباره تلاش کن");
+    if (/صندلی شما پیدا نشد|چنین میزی پیدا نشد/.test(P.error)) {
+      try { localStorage.removeItem("nestwork-pasur-seat"); } catch (_) {}
+      P.error = "";
+      pasurRerender();
+      return;
+    }
+    P.quickBots = false;
+    toast(P.error);
+    pasurRerender();
+  }
+  function onPasurState(msg) {
+    const tbl = msg?.table || null;
+    if (!tbl) { P.table = null; P.selCard = null; P.selCapture.clear(); pasurRerender(); return; }
+    if (typeof tbl.seq === "number" && tbl.seq < P.lastSeq && P.table?.code === tbl.code) return;
+    if (typeof tbl.seq === "number") P.lastSeq = tbl.seq;
+    const prevTurn = P.table && pasurMyTurn(P.table);
+    P.table = tbl;
+    P.error = "";
+    if (!pasurMyTurn(tbl) || !(tbl.myHand || []).includes(P.selCard)) {
+      P.selCard = null; P.selCapture.clear();
+    }
+    if (!prevTurn && pasurMyTurn(tbl)) toast("🃏 نوبت توست در پاسور");
+    // Quick-bots automation: fill seats, ready up, start.
+    if (P.quickBots && pasurPhase(tbl) === "lobby" && pasurIsHost(tbl)) {
+      const seats = pasurSeats(tbl);
+      const seated = seats.filter(Boolean).length;
+      if (seated < 4) pasurSend("addBot", { code: tbl.code });
+      else {
+        const mine = pasurSeated(tbl) ? seats[tbl.mySeat] : null;
+        if (mine && !mine.ready) pasurSend("ready", { code: tbl.code, ready: true });
+        else if (seats.every((s) => s && (s.ready || s.bot))) {
+          P.quickBots = false;
+          pasurSend("start", { code: tbl.code });
+        }
+      }
+    } else if (pasurPhase(tbl) !== "lobby") P.quickBots = false;
+    pasurRerender();
+  }
+  function pasurSelectHandCard(cardId) {
+    const tbl = P.table;
+    if (!pasurMyTurn(tbl)) return;
+    if (P.selCard === cardId) { P.selCard = null; P.selCapture.clear(); }
+    else {
+      P.selCard = cardId;
+      const legal = pasurLegalCaptures(cardId, tbl.floor || []);
+      P.selCapture = new Set(legal.length === 1 ? legal[0] : []);
+    }
+    pasurRerender();
+  }
+  function pasurToggleFloorCard(cardId) {
+    const tbl = P.table;
+    if (!pasurMyTurn(tbl) || !P.selCard) return;
+    const legal = pasurLegalCaptures(P.selCard, tbl.floor || []);
+    if (!legal.flat().includes(cardId)) return;
+    if (P.selCapture.has(cardId)) P.selCapture.delete(cardId);
+    else P.selCapture.add(cardId);
+    pasurRerender();
+  }
+  function pasurPlay() {
+    const tbl = P.table;
+    if (!pasurMyTurn(tbl) || !P.selCard) return;
+    const legal = pasurLegalCaptures(P.selCard, tbl.floor || []);
+    const valid = legal.length === 0 ? P.selCapture.size === 0
+      : legal.some((set) => set.length === P.selCapture.size &&
+          set.every((c) => P.selCapture.has(c)));
+    if (!valid) { toast("ترکیب انتخابی درست نیست؛ جمع کارت‌ها باید ۱۱ شود"); return; }
+    pasurSend("play", { code: tbl.code, card: P.selCard, capture: [...P.selCapture] });
+    P.selCard = null; P.selCapture.clear();
+    pasurRerender();
+  }
+  function onPasurLeft() {
+    try { localStorage.removeItem("nestwork-pasur-seat"); } catch (_) {}
+    P.table = null; P.selCard = null; P.selCapture.clear(); P.quickBots = false; P.lastSeq = -1;
+    pasurRerender();
+  }
+  function pasurLeave() {
+    if (P.table) pasurSend("leave", { code: P.table.code });
+    try { localStorage.removeItem("nestwork-pasur-seat"); } catch (_) {}
+    P.table = null; P.selCard = null; P.selCapture.clear(); P.quickBots = false; P.lastSeq = -1;
+    pasurSend("list");
+    pasurRerender();
+  }
+
   // ---- Dock button + invite badge ----
   let badgeEl = null;
   function updateBadge() {
     if (!badgeEl) return;
     let show = false;
-    if (G && isTableKind(G.kind)) {
+    if (P.table && pasurMyTurn(P.table)) show = true;
+    else if (G && isTableKind(G.kind)) {
       const meIdx = G.players.findIndex((p) => String(p.id) === String(myId()));
       show = (G.phase === "invite" && !tableExpired(G) && meIdx < 0 &&
           G.players.length < TABLE_MAX[G.kind]) ||
@@ -2410,7 +2791,7 @@ export function init(ctx = {}) {
     if (act === "close") close();
     else if (act === "tab") setTab(btn.dataset.tab);
     else if (act === "mode") { mode = btn.dataset.mode; renderGames(); }
-    else if (act === "kind") { kindSel = btn.dataset.kind; renderGames(); }
+    else if (act === "kind") { kindSel = btn.dataset.kind; if (kindSel === "pasur") { pasurReclaim(); pasurSend("list"); } renderGames(); }
     else if (act === "create-invite") createInvite();
     else if (act === "create-table") createTable();
     else if (act === "table-join") joinTable();
@@ -2448,6 +2829,40 @@ export function init(ctx = {}) {
       store.set("nestwork-bot-level", botLevel);
       renderGames();
     }
+    else if (act === "pasur-create") { P.error = ""; pasurSend("create"); }
+    else if (act === "pasur-quick-bots") { P.error = ""; P.quickBots = true; pasurSend("create"); }
+    else if (act === "pasur-refresh") pasurSend("list");
+    else if (act === "pasur-join") pasurSend("join", { code: btn.dataset.code });
+    else if (act === "pasur-spectate") pasurSend("spectate", { code: btn.dataset.code });
+    else if (act === "pasur-join-code") {
+      const code = (P.joinCode || "").trim().toUpperCase();
+      if (code) pasurSend("join", { code }); else toast("کد میز را وارد کن");
+    }
+    else if (act === "pasur-spectate-code") {
+      const code = (P.joinCode || "").trim().toUpperCase();
+      if (code) pasurSend("spectate", { code }); else toast("کد میز را وارد کن");
+    }
+    else if (act === "pasur-ready") {
+      const mine = pasurSeated(P.table) ? pasurSeats(P.table)[P.table.mySeat] : null;
+      pasurSend("ready", { code: P.table?.code, ready: !mine?.ready });
+    }
+    else if (act === "pasur-add-bot") pasurSend("addBot", { code: P.table?.code });
+    else if (act === "pasur-remove-bot") pasurSend("removeBot", { code: P.table?.code, seat: +btn.dataset.seat });
+    else if (act === "pasur-start") pasurSend("start", { code: P.table?.code });
+    else if (act === "pasur-rematch") pasurSend("rematch", { code: P.table?.code });
+    else if (act === "pasur-leave") pasurLeave();
+    else if (act === "pasur-hand-card") pasurSelectHandCard(btn.dataset.card);
+    else if (act === "pasur-floor-card") pasurToggleFloorCard(btn.dataset.card);
+    else if (act === "pasur-play") pasurPlay();
+    else if (act === "pasur-clear-sel") { P.selCard = null; P.selCapture.clear(); pasurRerender(); }
+    else if (act === "pasur-rules") { P.rulesOpen = !P.rulesOpen; pasurRerender(); }
+    else if (act === "pasur-copy") {
+      const code = P.table?.code || "";
+      try {
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code);
+        toast(`کد میز کپی شد: ${code}`);
+      } catch (_) { toast(`کد میز: ${code}`); }
+    }
     else if (act === "music-mood") {
       // Picking a mood while music plays switches it for everyone
       if (M.playing) playMusic(btn.dataset.mood);
@@ -2484,6 +2899,8 @@ export function init(ctx = {}) {
       store.set("nestwork-music-vol", musicLocal.volume);
       applyVolume();
       if (trackAudio) trackAudio.volume = musicLocal.listen ? Math.pow(musicLocal.volume, 1.5) * 0.9 : 0;
+    } else if (field === "pasur-code") {
+      P.joinCode = e.target.value.toUpperCase();
     } else if (field === "wish") {
       draftWish = e.target.value;
     }
@@ -2501,6 +2918,10 @@ export function init(ctx = {}) {
   overlay.addEventListener("keydown", (e) => {
     if (e.key === "Escape") close();
     if (e.key === "Enter" && e.target.dataset && e.target.dataset.field === "wish") makeWish();
+    if (e.key === "Enter" && e.target.dataset && e.target.dataset.field === "pasur-code") {
+      const code = (P.joinCode || "").trim().toUpperCase();
+      if (code) pasurSend("join", { code });
+    }
   });
   document.addEventListener("pointerdown", () => {
     if (musicLocal.pending && M.playing && musicLocal.listen) tryStartMusicAudio();
@@ -2602,6 +3023,14 @@ export function init(ctx = {}) {
   if (typeof net.on === "function") {
     net.on("sync", handleSyncPayload);
     net.on("welcome", handleSyncPayload);
+    // Pasur is server-authoritative over dedicated message types (net.js
+    // emits every incoming msg.t); reconnect reclaims the seat by token.
+    net.on("pasur-list", onPasurList);
+    net.on("pasur-state", onPasurState);
+    net.on("pasur-error", onPasurError);
+    net.on("pasur-seat", onPasurSeat);
+    net.on("pasur-left", onPasurLeft);
+    net.on("welcome", () => { pasurReclaim(); if (kindSel === "pasur") pasurSend("list"); });
   }
 
   const handle = {
@@ -2609,7 +3038,7 @@ export function init(ctx = {}) {
     openGames: () => open("games"),
     openMusic: () => open("music"),
     openFountain: () => open("fountain"),
-    state: () => ({ game: G, music: M, bot: B }),
+    state: () => ({ game: G, music: M, bot: B, pasur: P.table, pasurList: P.list }),
   };
   window.__nestworkGames = handle;
   return handle;
