@@ -34,12 +34,6 @@ input,textarea{font-family:var(--font)}
   animation:rise .55s cubic-bezier(.2,.9,.3,1.2);
 }
 @keyframes rise{from{opacity:0;transform:translateY(26px) scale(.97)}to{opacity:1;transform:none}}
-.brand-mark{position:relative;width:96px;height:64px;margin:0 auto 4px}
-.bm-dot{position:absolute;top:2px;width:26px;height:26px;border-radius:50%;border:3px solid var(--paper)}
-.bm-body{position:absolute;bottom:0;width:44px;height:30px;border-radius:22px 22px 8px 8px}
-.bm-a{inset-inline-start:8px;background:var(--amber)}
-.bm-b{inset-inline-end:8px;background:var(--mint)}
-.bm-dot.bm-a{inset-inline-start:17px}.bm-dot.bm-b{inset-inline-end:17px}
 .login-card h1{margin:2px 0 4px;font-size:44px;font-weight:900;letter-spacing:-.5px;color:var(--teal)}
 .login-sub{margin:0 0 22px;color:var(--ink-soft);font-size:15px;line-height:1.9}
 .field-label{display:block;text-align:start;font-weight:700;font-size:14px;margin:16px 2px 8px;color:var(--teal)}
@@ -531,8 +525,7 @@ body .decor-chip{backdrop-filter:blur(6px);font-size:13px;opacity:.85}
 @media(max-height:500px) and (orientation:landscape){
   body #login{align-items:flex-start}
   body .login-card{padding:18px 24px 16px}
-  body .brand-mark{display:none}
-  body .login-card h1{font-size:30px}
+  body   body .login-card h1{font-size:30px}
   body .login-sub{margin-bottom:0}
   body .field-label{margin-top:var(--sp-3)}
   body .avatar-opt{min-height:52px}
@@ -1189,3 +1182,13 @@ body #video-bar{left:calc(12px + var(--sal))!important;right:auto!important;
 body .ux-entry-ready{display:none!important}
 body .ux-entry-hint[data-state="info"],body .ux-entry-hint[data-state="ok"]{display:none!important}
 @media(max-width:760px){body .ux-av-key{display:none!important}}
+
+/* Nestwork logo 3 (N monogram + koi) */
+.gold-n{color:#c99b4a}
+.entry-logo{display:block;width:104px;height:auto;margin:0 auto 2px;filter:drop-shadow(0 6px 16px rgba(23,63,53,.28))}
+.login-card h1 .gold-n{color:#c99b4a}
+.logo{display:inline-flex;align-items:center;gap:8px}
+.top-logo{width:26px;height:auto;flex:none}
+.help-title{display:flex;align-items:center;gap:10px}
+.help-logo{width:34px;height:auto}
+@media (max-width:640px){.entry-logo{width:84px}.top-logo{width:22px}}
