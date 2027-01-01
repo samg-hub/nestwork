@@ -11,33 +11,9 @@
 // Hot loop: pooled draw list, preallocated vertex buffer, deterministic
 // hash-based particles — no per-frame allocation beyond tiny scratch.
 import { buildAtlas } from './atlas.js';
-
-const MAP_W = 64, MAP_H = 50;
-// Floor-painting rect per zone id [x, y, w, h] in tiles. Zone rects
-// from the core stop one tile short of the walls/partitions between
-// rooms, which left a beige corridor strip showing between every
-// room floor and its wall. These rects extend each room floor flush
-// to its wall/partition centreline (and under the perimeter walls),
-// so floors meet walls with no gap strip anywhere. The only true
-// corridor floor left is the west hall south of the focus rooms.
-// Gameplay zones (zone_at in the core) are unchanged. Verified by
-// tools/qa-wall-gaps.mjs (whole-map sweep, zero gap tiles).
-const FLOOR_RECT = [
-  [0, 28, 26, 22],   // 0 lobby: west to perimeter, east to terrace partition x26, north to y28 separator
-  [49, 0, 15, 12],   // 1 meeting
-  [37, 12, 12, 16],  // 2 cafe
-  [0, 0, 7, 8],      // 3 focus A
-  [7, 0, 7, 8],      // 4 focus B (west strip x7 is B side of the A/B wall)
-  [30, 0, 19, 12],   // 5 open work (east strip x48 up to meeting wall)
-  [41, 21, 8, 6],    // 6 cafe private corner (inside cafe)
-  null,              // 7 corridor remainder
-  [14, 0, 16, 12],   // 8 library (west x14, east x29 up to partitions)
-  [0, 12, 15, 16],   // 9 game room
-  [26, 28, 23, 22],  // 10 terrace (east x48 up to focus C wall)
-  [49, 12, 15, 16],  // 11 studio
-  [49, 28, 15, 22],  // 12 focus C
-  [15, 12, 22, 16],  // 13 lounge (west x15, east x36 up to partitions)
-];
+import { MAP_W, MAP_H, FLOOR_RECT, ZONE_STYLE, FLAT_TYPES, SWAY, DECOR, STATUS_COLOR,
+  clamp, lerp, frac, hash1, hash2, buildZoneGrid, floorTile, objectSprite, flatSprite,
+  wallQuads } from './map-art.js';
 const MAX_QUADS = 16384;
 const FLOATS_PER_VERT = 8; // x, y, u, v, r, g, b, a
 const TERRACE = { x: 26, y: 29, w: 22, h: 20 };
@@ -63,68 +39,7 @@ in vec4 vColor;
 out vec4 outColor;
 void main() { outColor = texture(uTex, vUv) * vColor; }`;
 
-// ---- zone styles v2 (ids per CONTRACT-V2) ----
-// floors: candidate atlas names, first existing wins; tint multiplies the
-// floor sprite so new zones stay distinct even on the v1 atlas.
-const ZONE_STYLE = [
-  { floors: ['floor_lobby', 'floor_wood'], tint: [1.05, 1.03, 0.99], inlay: [0.90, 0.70, 0.30], light: [1.0, 0.82, 0.55], lightA: 0.09, span: 2 }, // 0 lobby (marble, gold inlay, warm light)
-  { floors: ['floor_meeting', 'floor_carpet'], tint: [0.95, 1.02, 1.0], inlay: [0.55, 0.85, 0.78], light: [0.75, 0.95, 0.90], lightA: 0.06, span: 2 }, // 1 meeting
-  { floors: ['floor_cafe'], tint: [1.0, 0.99, 0.96], inlay: [0.78, 0.42, 0.26], light: [1.0, 0.74, 0.46], lightA: 0.08, span: 1 }, // 2 cafe
-  { floors: ['floor_focus', 'floor_carpet'], tint: [1.0, 0.98, 1.03], inlay: [0.78, 0.72, 0.95], light: [0.82, 0.78, 1.0], lightA: 0.05, span: 2 }, // 3 focus A
-  { floors: ['floor_focus2', 'floor_focus', 'floor_carpet'], tint: [0.97, 1.02, 0.98], inlay: [0.65, 0.88, 0.72], light: [0.78, 0.95, 0.82], lightA: 0.05, span: 2 }, // 4 focus B
-  { floors: ['floor_work', 'floor_open', 'floor_carpet'], tint: [1.0, 1.0, 1.02], inlay: [0.62, 0.74, 0.92], light: [0.85, 0.90, 1.0], lightA: 0.05, span: 2 }, // 5 open work
-  { floors: ['floor_cafe_nook', 'floor_wood', 'floor_cafe'], tint: [1.04, 0.94, 0.84], inlay: [0.85, 0.62, 0.40], light: [1.0, 0.72, 0.44], lightA: 0.09, span: 2 }, // 6 cafe nook (private)
-  { floors: ['floor_stone', 'floor_wood'], tint: [0.96, 0.95, 0.94], inlay: [0.6, 0.55, 0.45], light: [1.0, 0.85, 0.62], lightA: 0.03, span: 2 }, // 7 corridor
-  { floors: ['floor_library', 'floor_wood'], tint: [0.88, 0.74, 0.58], inlay: [0.72, 0.52, 0.30], light: [1.0, 0.76, 0.48], lightA: 0.08, span: 2 }, // 8 library
-  { floors: ['floor_game', 'floor_carpet'], tint: [0.82, 0.78, 1.08], inlay: [0.95, 0.55, 0.85], light: [0.85, 0.65, 1.0], lightA: 0.07, span: 2 }, // 9 game room
-  { floors: ['floor_terrace', 'floor_grass', 'floor_stone'], tint: [0.72, 0.95, 0.66], inlay: [0.55, 0.80, 0.50], light: [1.0, 0.92, 0.66], lightA: 0.06, span: 2 }, // 10 terrace
-  { floors: ['floor_studio', 'floor_carpet'], tint: [0.90, 0.98, 1.06], inlay: [0.50, 0.85, 0.95], light: [0.80, 0.92, 1.0], lightA: 0.06, span: 2 }, // 11 studio (private)
-  { floors: ['floor_focus3', 'floor_focus2', 'floor_focus', 'floor_carpet'], tint: [0.94, 0.90, 1.04], inlay: [0.70, 0.66, 0.98], light: [0.80, 0.76, 1.0], lightA: 0.05, span: 2 }, // 12 focus C (private)
-  { floors: ['floor_lounge', 'floor_wood'], tint: [1.05, 0.92, 0.80], inlay: [0.90, 0.58, 0.38], light: [1.0, 0.74, 0.50], lightA: 0.08, span: 2 }, // 13 lounge
-];
 
-// ---- object sprites: type -> [candidate names, extra height, width scale]
-const OBJ_SPRITE = {
-  1: [['desk', 'desk2'], 0.55, 1.05], 2: [['chair', 'chair2'], 0.45, 1.10],
-  3: [['plant', 'plant2'], 0.90, 1.15], 4: [['sofa', 'sofa2'], 0.38, 1.03],
-  5: [['meeting_table'], 0.60, 1.02], 6: [['whiteboard'], 1.35, 1.00],
-  7: [['notice'], 1.20, 1.00], 8: [['coffee'], 0.95, 1.10],
-  10: [['bookshelf'], 1.55, 1.02], 11: [['lamp'], 1.65, 1.15],
-  12: [['counter'], 1.00, 1.02],
-  14: [['stool', 'stool2'], 0.42, 1.10], 15: [['partition'], 1.15, 1.02],
-  17: [['tree', 'tree2', 'tree3'], 1.70, 1.30],                // tree
-  18: [['pond'], 0.0, 1.0],                                    // pond (flat)
-  19: [['bench', 'bench2'], 0.40, 1.05],                       // bench
-  20: [['arcade', 'arcade2'], 1.15, 1.10],                     // arcade
-  21: [['game_table', 'games_table'], 0.55, 1.02],             // game_table
-  22: [['piano'], 0.75, 1.05],                                 // piano
-  23: [['fountain'], 0.85, 1.05],                              // fountain
-  24: [['window', 'window2'], 1.00, 1.00],                     // window
-  25: [['fireplace'], 1.00, 1.02],                             // fireplace
-  26: [['beanbag', 'beanbag2', 'beanbag3'], 0.32, 1.12],       // beanbag
-  27: [['pingpong', 'ping_pong'], 0.55, 1.02],                 // pingpong
-  28: [['umbrella', 'umbrella2'], 1.45, 1.25],                 // umbrella
-  29: [['flowerbed', 'flowerbed2'], 0.35, 1.05],               // flowerbed
-  30: [['taskboard', 'task_board'], 1.35, 1.00],               // taskboard
-  31: [['calendar'], 1.15, 1.00],                              // calendar
-  32: [['plant_large', 'plant2', 'plant'], 1.35, 1.20],        // plant_large
-  33: [['rug_round'], 0.0, 1.0],                               // rug_round (flat)
-  34: [['path_stone', 'stone_path'], 0.0, 1.0],                // path_stone (flat)
-};
-// Zone-aware lobby variants: preferred when the object centre is in
-// zone 0 (lobby) and the atlas has the sprite; otherwise the base
-// OBJ_SPRITE name is used. Type 4 is width-dependent (see
-// lobbySpriteName); types 2 (chair) and 29 (flowerbed) deliberately
-// keep their base sprite in the lobby.
-const LOBBY_SPRITE = {
-  3: 'plant_lobby', 5: 'round_table_lobby', 11: 'lamp_lobby',
-  12: 'counter_lobby', 19: 'bench_lobby', 23: 'fountain_lobby',
-  24: 'window_arch_lobby', 32: 'plant_large_lobby',
-  33: 'rug_round_lobby', // flat; handled in the flat-object pass
-};
-const FLAT_TYPES = { 9: 1, 16: 1, 18: 1, 33: 1, 34: 1 }; // drawn under everything
-const SWAY = { 3: 0.030, 17: 0.020, 28: 0.015, 32: 0.035 }; // type -> sway rad
-const STATUS_COLOR = [[0.24, 0.86, 0.52], [0.63, 0.42, 1.0], [1.0, 0.35, 0.35]];
 
 // ---- day-cycle palettes: day / dusk / night ----
 // shadowDx/Dy/Len: one coherent sun vector. Day sun is high (short
@@ -150,43 +65,16 @@ const PHASES = [
     dustA: 0.12, starA: 1.0, fireflyA: 1.0, sunA: 0.55, vig: 1.1 },
 ];
 
-// Per-room furniture tint (multiplies seat/desk sprites) and floor
-// warmth at night, so each room keeps its identity after dark and
-// identical furniture stops reading as copy-paste. Index = zone id.
-const ZONE_TINT = [
-  [1.06, 1.0, 0.94], [0.96, 1.04, 1.02], [1.08, 0.96, 0.86], [1.0, 0.96, 1.10],
-  [0.94, 1.06, 0.96], [0.96, 1.0, 1.10], [1.10, 0.94, 0.82], [1, 1, 1],
-  [1.08, 0.94, 0.80], [1.04, 0.90, 1.12], [1.02, 1.04, 0.92], [0.94, 1.02, 1.10],
-  [1.06, 0.94, 1.04], [1.10, 0.94, 0.84],
-];
 const ZONE_WARM = [0.55, 0.3, 0.85, 0.5, 0.5, 0.15, 0.85, 0.4, 0.8, 0.6, 0.2, 0.3, 0.7, 0.85];
 
 // Ceiling pendant lights removed everywhere at Amir's order
 // (2027-01-01): no hanging fixtures, no pendant pools. Interior
-// light comes from floor/desk lamps, fireplace and windows.
-// Wall decor on north walls: [sprite, x, y, w, h]. Paintings/clock
-// existed in the atlas but were never drawn.
-const DECOR = [
-  ['wall_clock', 50.0, 0.8, 1.1, 1.2], // meeting
-  ['wall_clock', 34.2, 12.7, 1.1, 1.2], // lounge
-];
 // Terrace string lights: spans between poles/trees [x1,y1,x2,y2].
 const STRING_LIGHTS = [
   [27.5, 32.5, 35.5, 31.8], [35.5, 31.8, 44.5, 32.8],
   [27.5, 43.0, 35.5, 46.8], [41.0, 43.4, 46.5, 40.0],
 ];
 
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const lerp = (a, b, t) => a + (b - a) * t;
-const frac = (v) => v - Math.floor(v);
-const hash2 = (x, y) => {
-  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
-  n ^= n >>> 16; n = Math.imul(n, 0x85ebca6b);
-  n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35);
-  n ^= n >>> 16;
-  return (n >>> 0) / 4294967296;
-};
-const hash1 = (i) => hash2(i * 17 + 3, i * 131 + 7);
 
 export function createRenderer(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
@@ -197,18 +85,6 @@ export function createRenderer(canvas) {
   const U = (name) => R[name] || R.white;
   const WHITE = U('white'), DISC = U('disc'), RING = U('ring'), DOT = U('dot'),
     ROUNDED = U('rounded'), VIGNETTE = R.vignette || null;
-
-  // resolve sprite candidates once against whatever atlas we got
-  const objSpec = {}; // type -> {names:[existing], extraH, wScale} | null
-  for (const t in OBJ_SPRITE) {
-    const s = OBJ_SPRITE[t];
-    const names = s[0].filter((n) => R[n]);
-    objSpec[t] = names.length ? { names, extraH: s[1], wScale: s[2] } : null;
-  }
-  const zoneFloorReg = ZONE_STYLE.map((z) => {
-    for (const n of z.floors) if (R[n]) return R[n];
-    return R.floor_wood || WHITE;
-  });
 
   function shader(type, src) {
     const s = gl.createShader(type);
@@ -399,7 +275,7 @@ export function createRenderer(canvas) {
     winTint: [1, 1, 1], winTintA: 0,
     dustA: 0, starA: 0, fireflyA: 0, sunA: 0, vig: 1,
   };
-  const zoneGrid = new Int8Array(MAP_W * MAP_H);
+  let zoneGrid = new Int8Array(MAP_W * MAP_H);
   let zoneChecksum = -1;
   const drawList = []; // pooled Y-sort entries
   const sortByBaseY = (a, b) => a.baseY - b.baseY;
@@ -606,206 +482,27 @@ export function createRenderer(canvas) {
     pal.sunA = lerp(A.sunA, B.sunA, t); pal.vig = lerp(A.vig, B.vig, t);
   }
 
+  // Wall / object sprite resolution lives in map-art.js, shared with
+  // the map editor so both show identical real pictures.
   function drawWall(o, objects) {
-    const { x, y, w, h } = o;
-    const base = y + h;
-    if (w >= h) { // horizontal segment: front face + top cap
-      const wallH = 1.08, capH = 0.30, top = base - wallH;
-      for (let tx = x; tx < x + w - 0.001; tx += 2) {
-        const tw = Math.min(2, x + w - tx);
-        quadW(tx, top + capH, tw + 0.012, wallH - capH, U('wall_front'), 1, 0.99, 0.96, 1);
-        quadW(tx, top, tw + 0.012, capH, U('wall_top'), 1.02, 1.0, 0.97, 1);
+    for (const q of wallQuads(o, objects, R)) {
+      const t = q.tint || [1, 1, 1];
+      if (q.name === 'window' && pal.winTintA > 0.03) {
+        quadW(q.x, q.y, q.w, q.h, q.reg, 1, 1, 1, q.alpha);
+        glowW(q.x + 0.10, q.y + 0.16, 1.5, 0.80, WHITE,
+          pal.winTint[0], pal.winTint[1], pal.winTint[2], pal.winTintA * 0.9);
+      } else {
+        quadW(q.x, q.y, q.w, q.h, q.reg, t[0], t[1], t[2], q.alpha);
       }
-      quadW(x, base - 0.045, w, 0.045, WHITE, 0.32, 0.24, 0.16, 0.35);
-      // wave100: ambient-occlusion shadow pooling at the wall foot
-      quadW(x - 0.05, base, w + 0.10, 0.42, DISC, 0.16, 0.11, 0.07, 0.20);
-      quadW(x, base, w, 0.16, WHITE, 0.16, 0.11, 0.07, 0.22);
-      // windows on the outer north wall (skip where window objects sit)
-      if (y < 1.0 && w >= 7 && R.window) {
-        for (let wx = x + 1.6; wx + 1.7 < x + w - 0.6; wx += 5.6) {
-          let blocked = false;
-          for (const ob of objects) {
-            if ((ob.type === 6 || ob.type === 7 || ob.type === 10 || ob.type === 13 || ob.type === 24 || ob.type === 30) &&
-                ob.y < 2.4 && ob.x < wx + 1.7 && ob.x + ob.w > wx) { blocked = true; break; }
-          }
-          if (!blocked) {
-            quadW(wx, top + 0.10, 1.7, 0.92, R.window, 1, 1, 1, 0.98);
-            if (pal.winTintA > 0.03)
-              glowW(wx + 0.10, top + 0.16, 1.5, 0.80, WHITE,
-                pal.winTint[0], pal.winTint[1], pal.winTint[2], pal.winTintA * 0.9);
-          }
-        }
-      }
-    } else { // vertical segment: column with cap and side shading
-      const top = y - 0.55;
-      quadW(x, top, w, base - top, U('wall_front'), 0.94, 0.92, 0.89, 1);
-      for (let ty = top + 2; ty < base - 0.4; ty += 2)
-        quadW(x + 0.06, ty, w - 0.12, 0.035, WHITE, 0.55, 0.44, 0.32, 0.22);
-      quadW(x - 0.03, top, w + 0.06, 0.30, U('wall_top'), 1.02, 1.0, 0.97, 1);
-      quadW(x, top + 0.30, 0.055, base - top - 0.30, WHITE, 0.45, 0.36, 0.26, 0.30);
-      quadW(x + w - 0.055, top + 0.30, 0.055, base - top - 0.30, WHITE, 1, 0.98, 0.92, 0.35);
     }
   }
-
-  // Lobby variant name for an object whose centre is in zone 0, else
-  // null. zoneGrid is (re)built in draw() before any object is drawn,
-  // and objectDrawRect is only called from draw() (object pass and
-  // interact marker), so the grid is current here.
-  function lobbySpriteName(o) {
-    const cx = clamp(Math.floor(o.x + o.w / 2), 0, MAP_W - 1);
-    const cy = clamp(Math.floor(o.y + o.h / 2), 0, MAP_H - 1);
-    if (zoneGrid[cy * MAP_W + cx] !== 0) return null;
-    if (o.type === 4) return Math.max(o.w, o.h) >= 1.9 ? 'sofa_lobby' : 'armchair_lobby';
-    return LOBBY_SPRITE[o.type] || null;
-  }
-
-  // fills scratch with draw rect; returns false if no sprite (fallback)
-  // Facing of a seat, mirroring Blood's seat_dir: toward the nearest
-  // table/counter (gap <= 0.85) or pond/fountain/fireplace (<= 1.8),
-  // dominant axis (0 south, 1 north, 2 west, 3 east). Fallback: a
-  // vertical long seat faces the room centre side, others south.
-  function seatFacing(o, objects) {
-    let best = 1e9, dir = -1;
-    for (const t of objects) {
-      const isTable = t.type === 1 || t.type === 5 || t.type === 12 ||
-        t.type === 21 || t.type === 27;
-      const isFeature = t.type === 18 || t.type === 23 || t.type === 25;
-      if (!isTable && !isFeature) continue;
-      const gx = Math.max(t.x - (o.x + o.w), o.x - (t.x + t.w), 0);
-      const gy = Math.max(t.y - (o.y + o.h), o.y - (t.y + t.h), 0);
-      const gap = Math.hypot(gx, gy);
-      if (gap > (isFeature ? 1.8 : 0.85) || gap >= best) continue;
-      const dx = (t.x + t.w / 2) - (o.x + o.w / 2);
-      const dy = (t.y + t.h / 2) - (o.y + o.h / 2);
-      const cand = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 1 : 0);
-      // A long seat cannot face along its own length (mirrors Blood).
-      if ((o.w > o.h * 1.4 && cand >= 2) || (o.h > o.w * 1.4 && cand < 2)) continue;
-      best = gap;
-      dir = cand;
-    }
-    if (dir >= 0) return dir;
-    if (o.h > o.w * 1.4) return o.x + o.w / 2 < 32 ? 3 : 2;
-    return 0;
-  }
-  function zoneIdAt(x, y) {
-    const cx = clamp(Math.floor(x), 0, MAP_W - 1);
-    const cy = clamp(Math.floor(y), 0, MAP_H - 1);
-    return zoneGrid[cy * MAP_W + cx];
-  }
-
   // fills scratch with draw rect; returns false if no sprite (fallback)
   function objectDrawRect(o, objects) {
-    const spec = objSpec[o.type];
-    const lobbyName = lobbySpriteName(o);
-    const useLobby = !!(lobbyName && R[lobbyName]);
-    if (!spec && !useLobby) return false;
-    const hv = hash2(Math.round(o.x * 13 + o.y * 7), Math.round(o.y * 11 - o.x * 5));
-    let name = useLobby ? lobbyName
-      : spec.names[Math.min(spec.names.length - 1, (hv * spec.names.length) | 0)];
-    scratch.flip = false; scratch.rot = 0; scratch.tint = null;
-    const zid = zoneIdAt(o.x + o.w / 2, o.y + o.h / 2);
-    // Natural variation: hash flip for asymmetric furniture, small
-    // angle jitter for loose seats, per-room tint for seats/desks.
-    if (o.type === 1 || o.type === 2 || o.type === 4 || o.type === 14 ||
-        o.type === 26) scratch.tint = ZONE_TINT[zid];
-    if ((o.type === 3 || o.type === 17 || o.type === 22 || o.type === 32) && hv > 0.5)
-      scratch.flip = true;
-    const jitter = (hv - 0.5) * 2;
-    if (o.type === 2) scratch.rot = jitter * 0.045;
-    else if (o.type === 14) scratch.rot = jitter * 0.06;
-    else if (o.type === 26) scratch.rot = jitter * 0.11;
-    else if (o.type === 4 && Math.max(o.w, o.h) < 1.9) scratch.rot = jitter * 0.028;
-    if (!useLobby && o.type === 5 && o.w < 2.3 && R.round_table) name = 'round_table';
-    // --- orientation views: front / back / side by facing ---
-    if (objects && (o.type === 2 || o.type === 4 || o.type === 19)) {
-      const dir = seatFacing(o, objects);
-      const variant = hv > 0.5 ? '2' : '';
-      if (o.type === 2) {
-        if (dir === 0 && R.chair_front) name = 'chair_front';
-        else if (dir === 2 || dir === 3) {
-          if (R['chair_side' + variant]) name = 'chair_side' + variant;
-          scratch.flip = dir === 2;
-        }
-      } else if (o.type === 4 && Math.max(o.w, o.h) >= 1.9) { // sofa (either orientation; vertical sofas are 1.1 wide x ~3 long and were misdrawn as giant stretched armchairs)
-        if (o.h > o.w) { // vertical sofa: profile view
-          const side = useLobby ? 'sofa_side' : 'sofa_side' + variant;
-          if (R[side]) name = side;
-          scratch.flip = dir === 2;
-        } else if (dir === 1) {
-          const back = useLobby ? 'sofa_back_lobby' : 'sofa_back' + variant;
-          if (R[back]) name = back;
-        } else if (useLobby) name = 'sofa_lobby';
-        else name = 'sofa' + variant;
-        if (hv > 0.72 && dir !== 2 && dir !== 3) scratch.flip = true;
-      } else if (o.type === 4) { // armchair
-        if (dir === 1) {
-          const back = useLobby ? 'armchair_back_lobby' : 'armchair_back';
-          if (R[back]) name = back;
-        } else if (dir === 2 || dir === 3) {
-          const side = useLobby ? 'armchair_side_lobby' : 'armchair_side';
-          if (R[side]) name = side;
-          scratch.flip = dir === 2;
-        } else if (useLobby) name = 'armchair_lobby';
-        else if (R.armchair) name = 'armchair';
-      } else if (o.type === 19) { // bench
-        if (o.h > o.w) {
-          if (R.bench_side) name = 'bench_side';
-          scratch.flip = dir === 2;
-        } else if (dir === 1 && R.bench_back) name = 'bench_back';
-        else if (useLobby) name = 'bench_lobby';
-      }
-    }
-    // Desk seen from behind when its chair sits on the north side.
-    if (o.type === 1 && objects) {
-      for (const t of objects) {
-        if (t.type === 2 && t.y + t.h <= o.y + 0.35 && t.y + t.h > o.y - 1.4 &&
-            t.x + t.w > o.x && t.x < o.x + o.w) {
-          const back = 'desk_back' + (hv > 0.5 ? '2' : '');
-          if (R[back]) name = back;
-          break;
-        }
-      }
-      if (name === 'desk' || name === 'desk2') scratch.flip = hv > 0.66;
-    }
-    const reg = R[name] || R[spec ? spec.names[0] : name];
-    if (!reg) return false;
-    const raw = OBJ_SPRITE[o.type];
-    const wScale = spec ? spec.wScale : raw ? raw[2] : 1;
-    const extraH = spec ? spec.extraH : raw ? raw[1] : 0;
-    let dw = Math.max(o.w, 0.3) * wScale;
-    let dh = clamp(dw * reg.aspect, Math.max(o.h * 0.80, 0.3), o.h + extraH);
-    // Furniture scale audit vs avatar (0.98 x 1.30 tiles, Amir
-    // 2027-01-01): uniform per-type shrink anchored bottom-centre so
-    // seats/tables read believable next to a person. Collision rects
-    // (Blood) are unchanged, so corridors/seat positions stay valid;
-    // visuals now sit inside their collision footprint.
-    const FURN_SCALE = { 1: 0.92, 2: 0.94, 3: 0.90, 5: 0.86, 8: 0.82,
-      10: 0.92, 12: 0.86, 14: 0.94, 19: 0.90, 20: 0.94, 21: 0.88,
-      22: 0.88, 23: 0.84, 25: 0.88, 26: 0.80, 27: 0.92, 17: 0.94,
-      28: 1.08, 32: 0.86 };
-    let furnScale = FURN_SCALE[o.type] || 1;
-    if (o.type === 4) furnScale = Math.max(o.w, o.h) >= 1.9 ? 0.90 : 0.82;
-    if (o.type === 5 && o.w > 3) furnScale = 0.94; // big meeting tables keep footprint
-    dw *= furnScale; dh *= furnScale;
-    // Vertical sofa/bench: the profile sprite spans the whole rect.
-    if ((o.type === 4 || o.type === 19) && o.h > o.w * 1.4) {
-      dw = o.w * 1.08; dh = o.h * 1.0;
-      scratch.y = o.y + o.h - dh;
-      scratch.x = o.x + o.w / 2 - dw / 2;
-      scratch.reg = reg; scratch.w = dw; scratch.h = dh;
-      return true;
-    }
-    // Windows on the east/west walls are tall narrow rects: draw the
-    // window sprite squeezed into the wall, not sprawling on the floor.
-    if (o.type === 24 && o.h > o.w) { dw = o.w * 2.4; dh = o.h * 0.92; }
-    if (o.type === 24 && o.y > 48) dh = Math.min(dh, 1.15); // south wall
-    scratch.reg = reg;
-    scratch.x = o.x + o.w / 2 - dw / 2;
-    scratch.y = o.y + o.h - dh;
-    // A few desk chairs sit pulled out / pushed in unevenly.
-    if (o.type === 2 && hv > 0.78) scratch.y += 0.13;
-    else if (o.type === 2 && hv < 0.14) scratch.y -= 0.07;
-    scratch.w = dw; scratch.h = dh;
+    const s = objectSprite(o, objects, R, zoneGrid);
+    if (!s) return false;
+    scratch.reg = s.reg; scratch.x = s.x; scratch.y = s.y;
+    scratch.w = s.w; scratch.h = s.h;
+    scratch.flip = s.flip; scratch.rot = s.rot; scratch.tint = s.tint;
     return true;
   }
 
@@ -1503,43 +1200,22 @@ export function createRenderer(canvas) {
     for (const z of zones) checksum += (z.id | 0) * 131 + z.x * 17 + z.y * 31 + z.w * 7 + z.h * 13;
     if (checksum !== zoneChecksum) {
       zoneChecksum = checksum;
-      zoneGrid.fill(7);
-      for (let zy = 0; zy < MAP_H; zy++) for (let zx = 0; zx < MAP_W; zx++) {
-        let best = 7, area = Infinity;
-        for (const z of zones) {
-          // Paint floors flush to walls (FLOOR_RECT), not just to
-          // the gameplay zone rect, so no corridor strip shows
-          // between a room floor and its wall/partition.
-          const fr = FLOOR_RECT[clamp(z.id | 0, 0, 13)];
-          const rx = fr ? fr[0] : z.x, ry = fr ? fr[1] : z.y;
-          const rw = fr ? fr[2] : z.w, rh = fr ? fr[3] : z.h;
-          if (zx + 0.5 >= rx && zx + 0.5 < rx + rw && zy + 0.5 >= ry && zy + 0.5 < ry + rh) {
-            const a = rw * rh;
-            if (a <= area) { area = a; best = clamp(z.id | 0, 0, 13); }
-          }
-        }
-        zoneGrid[zy * MAP_W + zx] = best;
-      }
+      zoneGrid = buildZoneGrid(zones);
     }
     const x0 = Math.max(0, Math.floor(viewL - 1)), x1 = Math.min(MAP_W - 1, Math.ceil(viewL + viewW + 1));
     const y0 = Math.max(0, Math.floor(viewT - 1)), y1 = Math.min(MAP_H - 1, Math.ceil(viewT + viewH + 1));
     const uvScratch = draw.uvScratch || (draw.uvScratch = [0, 0, 0, 0]);
     for (let ty2 = y0; ty2 <= y1; ty2++) for (let tx2 = x0; tx2 <= x1; tx2++) {
-      const zid = zoneGrid[ty2 * MAP_W + tx2];
-      const st = ZONE_STYLE[zid], reg = zoneFloorReg[zid];
-      const t = 0.985 + hash2(tx2, ty2) * 0.03;
-      let tr = t * st.tint[0], tg = t * st.tint[1], tb = t * st.tint[2];
-      if (zid === 9 && ((tx2 + ty2) & 1)) { tr *= 1.10; tg *= 0.94; tb *= 1.12; } // game checker
+      const ft = floorTile(zoneGrid, tx2, ty2, R);
+      const zid = ft.zid;
+      let [tr, tg, tb] = ft.tint;
       { // warm rooms stay warm after dark, cool rooms go blue
         const nightMix = clamp(phaseVal - 0.6, 0, 1) * ZONE_WARM[zid];
         tr *= 1 + nightMix * 0.30; tg *= 1 + nightMix * 0.12; tb *= 1 - nightMix * 0.10;
       }
-      if (zid === 8 && (ty2 & 1)) { tr *= 0.96; tg *= 0.95; }                    // library rows
-      const span = st.span;
-      const du = (reg.u1 - reg.u0) / span, dv = (reg.v1 - reg.v0) / span;
-      const u0 = reg.u0 + (tx2 % span) * du, v0 = reg.v0 + (ty2 % span) * dv;
-      uvScratch[0] = u0; uvScratch[1] = v0; uvScratch[2] = u0 + du; uvScratch[3] = v0 + dv;
-      quadW(tx2, ty2, 1.012, 1.012, reg, tr, tg, tb, 1, false, uvScratch);
+      uvScratch[0] = ft.uv[0]; uvScratch[1] = ft.uv[1];
+      uvScratch[2] = ft.uv[2]; uvScratch[3] = ft.uv[3];
+      quadW(tx2, ty2, 1.012, 1.012, ft.reg, tr, tg, tb, 1, false, uvScratch);
       if (zid === 10 && quality > 0 && hash2(tx2 * 3 + 1, ty2 * 5 + 2) > 0.80)
         quadW(tx2 + 0.08, ty2 + 0.16, 0.84, 0.68, DISC, 0.30, 0.58, 0.28, 0.20); // grass patch
     }
@@ -1618,35 +1294,12 @@ export function createRenderer(canvas) {
     // ---- flat objects (rugs, door mats, pond, round rug, path) ----
     for (const o of objects) {
       if (!FLAT_TYPES[o.type] || !inView(o.x, o.y, o.w, o.h, 1)) continue;
-      if (o.type === 9) {
-        // Per-room rug identity: pick the rug sprite by the zone under
-        // the rug centre so each room reads differently at a glance.
-        const cx = clamp(Math.floor(o.x + o.w / 2), 0, MAP_W - 1);
-        const cy = clamp(Math.floor(o.y + o.h / 2), 0, MAP_H - 1);
-        const zid = zoneGrid[cy * MAP_W + cx];
-        const rugName = { 0: 'rug_lobby', 1: 'rug_meeting', 2: 'rug_cafe',
-          3: 'rug_focus', 4: 'rug_focus', 6: 'rug_cafe', 8: 'rug_library',
-          5: 'rug_work', 9: 'rug_game', 11: 'rug_studio', 12: 'rug_focus',
-          13: 'rug_lounge' }[zid]
-          || (hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5 ? 'rug2' : 'rug');
-        const reg = U(rugName) || U('rug');
+      const f = flatSprite(o, R, zoneGrid);
+      if (!f) { drawFallbackObject(o, time); continue; }
+      if (o.type === 9)
         quadW(o.x - 0.04, o.y + 0.05, o.w + 0.08, o.h, ROUNDED, 0.08, 0.05, 0.04, 0.28);
-        quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.97);
-      } else if (o.type === 16) {
-        // Clean brass threshold; vertical variant for E-W doorways.
-        quadW(o.x, o.y, o.w, o.h, U(o.w >= o.h ? 'door_mat' : 'door_mat_v') || U('door_mat'), 1, 1, 1, 0.97);
-      } else {
-        // Flat lobby variant (type 33 rug_round -> rug_round_lobby),
-        // falling back to the base sprite if the atlas lacks it.
-        const lobbyName = o.type === 33 ? lobbySpriteName(o) : null;
-        const flatNames = objSpec[o.type] ? objSpec[o.type].names : [];
-        const reg = (lobbyName && R[lobbyName]) ||
-          (o.type === 33 && R.rug_round2 &&
-            hash2(Math.round(o.x * 4), Math.round(o.y * 4)) > 0.5
-            ? R.rug_round2 : flatNames.length ? R[flatNames[0]] : null);
-        if (reg) quadW(o.x, o.y, o.w, o.h, reg, 1, 1, 1, 0.98);
-        else drawFallbackObject(o, time);
-      }
+      const t = f.tint || [1, 1, 1];
+      quadW(f.x, f.y, f.w, f.h, f.reg, t[0], t[1], t[2], f.alpha, f.flip);
     }
 
     // ---- light pools on the floor (over rugs, under furniture) ----

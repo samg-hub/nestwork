@@ -14,7 +14,7 @@ button:disabled{opacity:.45;cursor:default}
 #main{flex:1;display:flex;min-height:0}
 #side{width:290px;background:#20242e;border-right:1px solid #333a48;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:12px}
 #wrap{flex:1;position:relative;min-width:0;background:#101318}
-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#9fb0c3}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -22,6 +22,8 @@ label{font-size:12px;color:#b9c4d4;display:flex;flex-direction:column;gap:3px}
 label input,label select{width:100%}
 #palette{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #palette button{text-align:left;font-size:12px;padding:6px 8px}
+.palBtn{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.palThumb{width:64px;height:43px;background:linear-gradient(#3a4a52,#2c3a40);border-radius:6px}
 #list{max-height:220px;overflow:auto;border:1px solid #333a48;border-radius:8px}
 #list div{padding:5px 8px;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #list div.sel{background:#237a6e}#list div:hover{background:#2a303d}
@@ -84,6 +86,6 @@ label input,label select{width:100%}
   <div id="loginErr"></div>
   <button class="primary" type="submit">Log in</button>
 </form></div>
-<script src="edit-map.js"></script>
+<script type="module" src="edit-map.js"></script>
 </body>
 </html>
