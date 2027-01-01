@@ -574,7 +574,9 @@ export function init(ctx = {}) {
         return `<button class="${cls}" data-cell="${i}" ${!interactive || v ? "disabled" : ""}
           aria-label="Cell ${i + 1}${v ? (v === 1 ? ", X" : ", O") : ""}">${mark}</button>`;
       }).join("");
-      return `<div class="hg-board-ttt" role="grid" aria-label="Tic-tac-toe board">${cells}</div>`;
+      const line = opts.winLine && opts.winLine.length === 3 ? opts.winLine : null;
+      const strike = line ? `<span class="hg-ttt-strike s${line.join("")}" aria-hidden="true"></span>` : "";
+      return `<div class="hg-board-ttt" role="grid" aria-label="Tic-tac-toe board">${cells}${strike}</div>`;
     }
     const cols = Array.from({ length: 7 }, (_, c) =>
       `<button class="hg-c4-col" data-col="${c}" ${!interactive || c4DropRow(board, c) < 0 ? "disabled" : ""}
@@ -585,8 +587,10 @@ export function init(ctx = {}) {
       return `<button class="${cls}" data-col="${i % 7}" ${!interactive ? "disabled" : ""}
         aria-label="Column ${(i % 7) + 1}${v ? (v === 1 ? ", red disc" : ", yellow disc") : ""}"></button>`;
     }).join("");
+    const nums = Array.from({ length: 7 }, (_, c) => `<span>${c + 1}</span>`).join("");
     return `<div class="hg-c4-wrap"><div class="hg-c4-cols">${cols}</div>
-      <div class="hg-board-c4" role="grid" aria-label="Connect Four board">${cells}</div></div>`;
+      <div class="hg-board-c4" role="grid" aria-label="Connect Four board">${cells}</div>
+      <div class="hg-c4-nums" aria-hidden="true">${nums}</div></div>`;
   }
   const chipHTML = (name, score, color, isTurn, markLabel) =>
     `<span class="hg-chip${isTurn ? " turn" : ""}"><span class="hg-dot" style="background:${color}"></span>${esc(name)}${markLabel ? ` (${markLabel})` : ""}: ${score}</span>`;
@@ -626,9 +630,9 @@ export function init(ctx = {}) {
   ];
   function kindSeg() {
     return `<div class="hg-kind-grid" role="radiogroup" aria-label="Choose a game">
-      ${KIND_CARDS.map((c) => `<button class="hg-kind-card${kindSel === c.kind ? " on" : ""}"
+      ${KIND_CARDS.map((c) => `<button class="hg-kind-card k-${c.kind}${kindSel === c.kind ? " on" : ""}"
         data-act="kind" data-kind="${c.kind}" role="radio" aria-checked="${kindSel === c.kind}">
-        <span class="hg-kind-icon">${c.icon}</span><b>${c.name}</b>
+        <span class="hg-kind-art" aria-hidden="true"><span class="hg-kind-icon">${c.icon}</span>${kindSel === c.kind ? '<span class="hg-kind-check">✓</span>' : ""}</span><b>${c.name}</b>
         <span>${c.desc}</span><span class="hg-kind-meta">${c.meta}</span></button>`).join("")}
     </div>`;
   }
@@ -666,18 +670,24 @@ export function init(ctx = {}) {
   function confettiHTML() {
     if (reducedMotion()) return "";
     const colors = ["#ef6461", "#f4a259", "#e9c46a", "#2a9d8f", "#3e7bfa"];
-    const bits = Array.from({ length: 26 }, (_, i) =>
-      `<i style="left:${(hash01(99, i) * 96).toFixed(1)}%;background:${colors[i % colors.length]};
-        animation-delay:${(hash01(7, i) * 0.5).toFixed(2)}s"></i>`).join("");
+    const bits = Array.from({ length: 46 }, (_, i) =>
+      `<i class="${i % 5 === 4 ? "star" : i % 3 === 2 ? "ribbon" : ""}" style="left:${(hash01(99, i) * 96).toFixed(1)}%;background:${colors[i % colors.length]};
+        animation-delay:${(hash01(7, i) * 0.7).toFixed(2)}s"></i>`).join("");
     return `<div class="hg-confetti" aria-hidden="true">${bits}</div>`;
   }
+  const winHeroHTML = (title, sub = "") =>
+    `<div class="hg-win-hero" role="status"><span class="hg-win-trophy" aria-hidden="true">🏆</span>
+      <b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
+  // 18: classify a move-button label for its colored badge/stripe.
+  const moveKind = (txt) => /capture|hit!/i.test(txt) ? "hit"
+    : /home|off 🏁/i.test(txt) ? "home" : /safe|enters/i.test(txt) ? "safe" : "move";
   const DIE_PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8],
     5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
   function dieHTML(value, cls = "") {
     const pips = DIE_PIPS[value] || [];
     const cells = Array.from({ length: 9 }, (_, i) =>
       `<i class="${pips.includes(i) ? `on${value === 1 ? " red" : ""}` : ""}"></i>`).join("");
-    return `<span class="hg-die ${cls}" role="img" aria-label="Die showing ${value || "nothing yet"}">${cells}</span>`;
+    return `<span class="hg-die ${cls}${value === 6 ? " six" : ""}" role="img" aria-label="Die showing ${value || "nothing yet"}">${cells}</span>`;
   }
   function createFormHTML(note = "") {
     if (isTableKind(kindSel)) {
@@ -796,7 +806,8 @@ export function init(ctx = {}) {
       }
     }
     return `${G.phase === "done" && mark && G.winner === mark ? confettiHTML() : ""}
-      <p class="hg-status" aria-live="polite">${status}</p>${scores}
+      ${G.phase === "done" ? winHeroHTML(status, `Final score ${G.scores[1] || 0} – ${G.scores[2] || 0} · round ${G.round || 1}`)
+        : `<p class="hg-status" aria-live="polite">${status}</p>`}${scores}
       ${boardHTML(G.kind, G.board, { winLine: G.winLine, lastMove: G.lastMove, interactive })}
       ${actions ? `<div class="hg-actions">${actions}</div>` : ""}
       ${!mark ? `<p class="hg-sub">A two-player game is in progress; you can send an invite once it ends.</p>` : ""}`;
@@ -832,7 +843,8 @@ export function init(ctx = {}) {
     else if (B.thinking) status = "🤖 The bot is thinking…";
     else status = myTurn ? "🫵 Your turn" : "⏳ Bot's turn";
     return `${B.winner === B.myMark ? confettiHTML() : ""}
-      <p class="hg-status" aria-live="polite">${status}</p>
+      ${B.winner ? winHeroHTML(status, `You ${B.scores.me} – ${B.scores.bot} Bot · round ${B.round}`)
+        : `<p class="hg-status" aria-live="polite">${status}</p>`}
       <div class="hg-scores">
         ${chipHTML(myName(), B.scores.me, B.myMark === 1 ? "#ef6461" : "#e9c46a", myTurn, B.kind === "ttt" ? (B.myMark === 1 ? "✕" : "○") : (B.myMark === 1 ? "red" : "yellow"))}
         ${chipHTML("Bot", B.scores.bot, B.botMark === 1 ? "#ef6461" : "#e9c46a", !B.winner && B.turn === B.botMark, B.kind === "ttt" ? (B.botMark === 1 ? "✕" : "○") : (B.botMark === 1 ? "red" : "yellow"))}
@@ -1288,7 +1300,8 @@ export function init(ctx = {}) {
         const sp = st?.players[i];
         small = sp ? `🏠 ${ludoFinished(sp)}/4 home · ⚔️ ${sp.captures} · ★ ${tbl.scores?.[i] || 0}` : `★ ${tbl.scores?.[i] || 0}`;
         const pct = sp ? Math.round((ludoProgressScore(sp) / 224) * 100) : 0;
-        return `<span class="hg-player${isTurn ? " turn" : ""}${p.left ? " left" : ""}">
+        return `<span class="hg-player${isTurn ? " turn" : ""}${p.left ? " left" : ""}" style="--seat:${dot}">
+          ${isTurn ? '<span class="hg-turn-tag">TURN</span>' : ""}
           <span class="hg-dot" style="background:${dot}"></span>${esc(p.name)}${i === me ? " (you)" : ""}${p.left ? " 👋" : ""}
           <small>${small}</small>
           <span class="hg-progress"><i style="width:${pct}%;background:${dot}"></i></span></span>`;
@@ -1296,26 +1309,30 @@ export function init(ctx = {}) {
       dot = BG_PLAYERS[i].color;
       small = st ? `🏁 ${st.off[i]}/15 off · bar ${st.bar[i]} · ${bgPipCount(st, i)} pips · ★ ${tbl.scores?.[i] || 0}`
         : `★ ${tbl.scores?.[i] || 0}`;
-      return `<span class="hg-player${isTurn ? " turn" : ""}${p.left ? " left" : ""}">
+      const pct = st ? Math.max(0, Math.min(100, Math.round((1 - bgPipCount(st, i) / 167) * 100))) : 0;
+      return `<span class="hg-player${isTurn ? " turn" : ""}${p.left ? " left" : ""}" style="--seat:${dot === "#f7ecd9" ? "#b98d4f" : dot}">
+        ${isTurn ? '<span class="hg-turn-tag">TURN</span>' : ""}
         <span class="hg-dot" style="background:${dot}"></span>${esc(p.name)}${i === me ? " (you)" : ""}${p.left ? " 👋" : ""}
-        <small>${small}</small></span>`;
+        <small>${small}</small>
+        <span class="hg-progress"><i style="width:${pct}%;background:${dot === "#f7ecd9" ? "#b98d4f" : dot}"></i></span></span>`;
     }).join("")}</div>`;
   }
 
   function tableLobbyHTML(tbl) {
     const me = myTableIndex(tbl);
     const max = TABLE_MAX[tbl.kind];
-    const seatsPreview = tbl.kind === "ludo" ? ludoSeatsFor(Math.max(2, tbl.players.length)) : [0, 1];
+    const seatsPreview = tbl.kind === "ludo" ? ludoSeatsFor(max) : [0, 1];
     const expired = tableExpired(tbl);
     const rows = Array.from({ length: max }, (_, i) => {
       const p = tbl.players[i];
       const color = tbl.kind === "ludo"
         ? LUDO_SEATS[seatsPreview[i] ?? i].color : BG_PLAYERS[i].color;
-      if (!p) return `<div class="hg-lobby-seat empty"><span class="hg-dot" style="background:${color}"></span>
-        Empty seat<span class="hg-seat-tag">waiting…</span></div>`;
-      return `<div class="hg-lobby-seat"><span class="hg-dot" style="background:${color}"></span>
+      if (!p) return `<div class="hg-lobby-seat empty" style="--seat:${color}"><span class="hg-dot" style="background:${color}"></span>
+        Empty seat<span class="hg-seat-tag">waiting<span class="hg-wait-dots"><i>.</i><i>.</i><i>.</i></span></span></div>`;
+      const tag = String(p.id) === String(tbl.hostId) ? "👑 host" : p.bot ? "🤖 bot" : "🪑 player";
+      return `<div class="hg-lobby-seat" style="--seat:${color}"><span class="hg-dot" style="background:${color}"></span>
         ${esc(p.name)}${i === me ? " (you)" : ""}
-        <span class="hg-seat-tag">${String(p.id) === String(tbl.hostId) ? "host" : p.bot ? "bot" : "player"}</span></div>`;
+        <span class="hg-seat-tag">${tag}</span></div>`;
     }).join("");
     let actions = "";
     if (expired) {
@@ -1345,6 +1362,9 @@ export function init(ctx = {}) {
       actions = `<p class="hg-sub">This table is full; you can spectate once it starts.</p>`;
     }
     return `<p class="hg-turn-banner">${tbl.kind === "ludo" ? "🎲" : "♟️"} ${KIND_NAME[tbl.kind]} table · round ${tbl.round || 1}</p>
+      <div class="hg-ready-meter" role="img" aria-label="${tbl.players.length} of ${max} seats filled">
+        <i style="width:${Math.round((tbl.players.length / max) * 100)}%"></i>
+        <span>${tbl.players.length}/${max} seated</span></div>
       <div class="hg-lobby-list">${rows}</div>${actions}${howtoHTML(tbl.kind)}`;
   }
 
@@ -1378,14 +1398,19 @@ export function init(ctx = {}) {
     if (tbl.kind === "ludo") {
       const legal = myTurn && st.phase === "move"
         ? new Set(ludoLegalMoves(st, st.turn, st.dice)) : new Set();
-      board = renderLudoBoard(st, { legal, myTurn, prev });
-      const diceRow = `<div class="hg-dice-row">${dieHTML(st.dice, animate && st.dice ? "tumble" : "")}
+      board = renderLudoBoard(st, { legal, myTurn, prev, dice: st.dice });
+      const diceNote = st.dice === 6 ? "Six! Extra roll 🎉"
+        : st.phase === "move" ? `Rolled ${st.dice} — tap a glowing token or its ghost ring`
+        : st.dice ? `Rolled ${st.dice}` : "Your roll";
+      const diceRow = `<div class="hg-dice-row hg-dice-tray">${st.dice ? dieHTML(st.dice, animate ? "tumble" : "") : ""}
+        <span class="hg-dice-note">${diceNote}</span>
         ${myTurn && st.phase === "roll"
-          ? `<button class="hg-btn primary hg-roll-btn" data-act="table-roll">🎲 Roll</button>` : ""}</div>`;
+          ? `<button class="hg-btn primary hg-roll-btn" data-act="table-roll"><span class="hg-roll-die">🎲</span> Roll</button>` : ""}</div>`;
       const moveList = myTurn && st.phase === "move"
-        ? `<div class="hg-move-list">${[...legal].map((ti) =>
-            `<button class="hg-move-btn" data-act="ludo-move" data-token="${ti}">
-              ${esc(describeLudoMove(st, st.turn, ti, st.dice, names))}</button>`).join("")}</div>`
+        ? `<div class="hg-move-list">${[...legal].map((ti) => {
+            const txt = describeLudoMove(st, st.turn, ti, st.dice, names);
+            return `<button class="hg-move-btn mk-${moveKind(txt)}" data-act="ludo-move" data-token="${ti}">
+              <span class="hg-move-num">${ti + 1}</span>${esc(txt)}</button>`; }).join("")}</div>`
         : "";
       controls = diceRow + moveList;
     } else {
@@ -1397,24 +1422,28 @@ export function init(ctx = {}) {
         const left = [...st.diceLeft];
         const faces = Array.from({ length: total }, () => st.dice[0] === st.dice[1] ? st.dice[0] : null);
         if (total === 2) { faces[0] = st.dice[0]; faces[1] = st.dice[1]; }
-        diceRow = `<div class="hg-dice-row"><span class="hg-dice">${faces.map((f) => {
+        const diceNote = st.dice[0] === st.dice[1] ? `Doubles ${st.dice[0]}s — four moves! 🎉`
+          : st.phase === "move" ? `${st.diceLeft.length} move${st.diceLeft.length === 1 ? "" : "s"} left — tap a glowing checker`
+          : `Rolled ${st.dice[0]} + ${st.dice[1]}`;
+        diceRow = `<div class="hg-dice-row hg-dice-tray"><span class="hg-dice">${faces.map((f) => {
           const idx = left.indexOf(f);
           const spent = idx < 0;
           if (!spent) left.splice(idx, 1);
           return dieHTML(f, `${animate ? "tumble" : ""}${spent ? " spent" : ""}`);
-        }).join("")}</span>
+        }).join("")}</span><span class="hg-dice-note">${diceNote}</span>
         ${myTurn && st.phase === "roll"
-          ? `<button class="hg-btn primary hg-roll-btn" data-act="table-roll">🎲 Roll dice</button>` : ""}</div>`;
+          ? `<button class="hg-btn primary hg-roll-btn" data-act="table-roll"><span class="hg-roll-die">🎲</span> Roll dice</button>` : ""}</div>`;
       } else if (myTurn && st.phase === "roll") {
-        diceRow = `<div class="hg-dice-row">
-          <button class="hg-btn primary hg-roll-btn" data-act="table-roll">🎲 Roll dice</button></div>`;
+        diceRow = `<div class="hg-dice-row hg-dice-tray"><span class="hg-dice-note">Your roll</span>
+          <button class="hg-btn primary hg-roll-btn" data-act="table-roll"><span class="hg-roll-die">🎲</span> Roll dice</button></div>`;
       }
       const moveList = myTurn && st.phase === "move"
         ? `<div class="hg-move-list">${legal
             .filter((m) => bgSelected == null || m.from === bgSelected)
-            .map((m) => `<button class="hg-move-btn" data-act="bg-move"
+            .map((m) => { const txt = describeBgMove(st, m);
+              return `<button class="hg-move-btn mk-${moveKind(txt)}" data-act="bg-move"
               data-from="${m.from}" data-to="${m.to}" data-die="${m.die}">
-              ${esc(describeBgMove(st, m))}</button>`).join("")}</div>`
+              <span class="hg-move-num">${m.die}</span>${esc(txt)}</button>`; }).join("")}</div>`
         : "";
       controls = diceRow + moveList;
     }
@@ -1422,13 +1451,14 @@ export function init(ctx = {}) {
     let actions = "";
     if (tbl.phase === "done") {
       actions = `<div class="hg-actions">
-        ${me >= 0 ? `<button class="hg-btn primary" data-act="table-rematch">🔁 Play again (round ${(tbl.round || 1) + 1})</button>` : ""}
+        ${me >= 0 ? `<button class="hg-btn primary hg-rematch-btn" data-act="table-rematch">🔁 Play again (round ${(tbl.round || 1) + 1})</button>` : ""}
         ${mode === "bot"
           ? `<button class="hg-btn" data-act="table-solo-clear">Change opponents</button>`
           : me >= 0 ? `<button class="hg-btn" data-act="table-end">Close table</button>` : ""}
       </div>
       ${tbl.kind === "ludo" && st.places?.length
-        ? `<p class="hg-sub">Final places: ${st.places.map((pi, i) => `${i + 1}. ${esc(names[pi])}`).join(" · ")}</p>` : ""}`;
+        ? `<div class="hg-podium">${st.places.map((pi, i) =>
+            `<span class="hg-podium-step p${i + 1}"><b>${["🥇", "🥈", "🥉", "4th"][i] || `${i + 1}th`}</b>${esc(names[pi])}<small>★ ${tbl.scores?.[pi] || 0}</small></span>`).join("")}</div>` : ""}`;
     } else {
       const bits = [];
       if (tbl.kind === "bg" && myTurn && bgUndoStack.length) {
@@ -1444,10 +1474,38 @@ export function init(ctx = {}) {
       if (mode === "bot") bits.push(`<button class="hg-btn" data-act="table-solo-clear">Quit game</button>`);
       if (bits.length) actions = `<div class="hg-actions">${bits.join("")}</div>`;
     }
+    const turnColor = tbl.kind === "ludo"
+      ? LUDO_SEATS[tbl.players[st.turn]?.seat ?? st.turn]?.color
+      : (st.turn === 0 ? "#b98d4f" : "#5b3a29");
+    const bannerHTML = tbl.phase === "done"
+      ? winHeroHTML(banner, tbl.kind === "bg"
+          ? `${names[0]} ${st.off[0]}/15 off · ${names[1]} ${st.off[1]}/15 off`
+          : `Round ${tbl.round || 1} complete`)
+      : `<p class="hg-turn-banner hg-banner-pill${myTurn ? " mine" : ""}" aria-live="polite" style="--seat:${turnColor}">
+          <span class="hg-banner-dot"></span>${banner}${tbl.players[st.turn]?.bot && tbl.phase === "playing" ? '<span class="hg-wait-dots"><i>.</i><i>.</i><i>.</i></span>' : ""}</p>`;
+    const eventCls = /capture|hit/i.test(st.lastEvent || "") ? " hit"
+      : /win|gammon/i.test(st.lastEvent || "") ? " win" : "";
+    let meter = "";
+    if (tbl.phase !== "done" && tbl.kind === "ludo") {
+      meter = `<div class="hg-race" role="img" aria-label="Race progress">${tbl.players.map((pl, i) => {
+        const sp = st.players[i]; if (!sp) return "";
+        const pct = Math.round((ludoProgressScore(sp) / 224) * 100);
+        const col = LUDO_SEATS[pl.seat ?? i].color;
+        return `<span class="hg-race-dot" style="left:${pct}%;background:${col}" title="${esc(pl.name)} ${pct}%"></span>`;
+      }).join("")}<span class="hg-race-flag">🏁</span></div>`;
+    } else if (tbl.phase !== "done" && tbl.kind === "bg") {
+      const p0 = bgPipCount(st, 0), p1 = bgPipCount(st, 1);
+      const share = Math.round((p1 / Math.max(1, p0 + p1)) * 100);
+      const leader = p0 === p1 ? "Dead even" : p0 < p1 ? `${names[0]} leads by ${p1 - p0} pips` : `${names[1]} leads by ${p0 - p1} pips`;
+      meter = `<div class="hg-pip-meter" role="img" aria-label="Pip race: ${esc(leader)}">
+        <span class="hg-pip-fill" style="width:${share}%"></span>
+        <span class="hg-pip-label">🏁 ${esc(leader)} · ${p0} vs ${p1} pips</span></div>`;
+    }
     return `${tbl.phase === "done" && me === st.winner ? confettiHTML() : ""}
-      <p class="hg-turn-banner" aria-live="polite">${banner}</p>
-      ${event ? `<p class="hg-event">${esc(event)}</p>` : ""}
-      ${tablePlayersHTML(tbl)}${board}${controls}${actions}
+      ${bannerHTML}
+      ${event && tbl.phase !== "done" ? `<p class="hg-event hg-event-pill${eventCls}">${esc(event)}</p>` : ""}
+      ${tablePlayersHTML(tbl)}${meter}${board}
+      <div class="hg-controls">${controls}${actions}</div>
       <p class="hg-sub">${tbl.kind === "ludo"
         ? "★ safe squares · capture sends rivals back to their yard · exact roll to finish"
         : "Your home board is bottom-right · hit blots to the bar · bear off all 15 to win"}</p>

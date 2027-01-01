@@ -27,24 +27,24 @@ const CSS = `
 @keyframes ux-feedback-shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 @keyframes ux-feedback-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .ux-feedback-errors{position:fixed;top:calc(58px + env(safe-area-inset-top));inset-inline-end:12px;z-index:70;display:flex;flex-direction:column;gap:10px;width:min(92vw,372px)}
-.ux-feedback-error{display:flex;gap:12px;padding:14px 14px 12px;border-radius:18px;background:rgba(255,250,240,.97);color:#22302b;box-shadow:0 16px 40px rgba(20,40,32,.32);border:1px solid rgba(185,106,18,.35);border-top:4px solid #f4a259;animation:ux-feedback-rise .25s ease-out}
-.ux-feedback-error-icon{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:#fdeeda;font-size:19px}
+.ux-feedback-error{display:flex;gap:13px;padding:16px;border-radius:20px;background:rgba(255,250,240,.97);color:#22302b;box-shadow:0 16px 40px rgba(20,40,32,.32);border:1px solid rgba(185,106,18,.35);border-top:4px solid #f4a259;animation:ux-feedback-rise .25s ease-out}
+.ux-feedback-error-icon{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#fdeeda;font-size:19px}
 .ux-feedback-error-main{flex:1;min-width:0}
 .ux-feedback-error-title{margin:0 0 3px;font-size:15.5px;font-weight:900;color:#173f35}
 .ux-feedback-error-body{margin:0;font-size:13.5px;line-height:1.55;color:#5a6b63}
 .ux-feedback-error-status{margin:7px 0 0;font-size:12.5px;font-weight:800;color:#b96a12}
 .ux-feedback-error-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
-.ux-feedback-btn{padding:8px 14px;border-radius:999px;font-weight:900;font-size:13.5px;background:rgba(23,63,53,.09);color:#173f35}
+.ux-feedback-btn{min-height:44px;padding:10px 17px;border-radius:999px;font-weight:900;font-size:14px;background:rgba(23,63,53,.09);color:#173f35}
 .ux-feedback-btn:hover{background:rgba(23,63,53,.16)}
 .ux-feedback-btn-primary{background:#173f35;color:#fff7ea}
 .ux-feedback-btn-primary:hover{background:#1f5c4d}
 .ux-feedback-btn-danger{background:#a52a26;color:#fff}
 .ux-feedback-btn-danger:hover{background:#c0392f}
 .ux-feedback-btn[disabled]{opacity:.55;cursor:wait}
-.ux-feedback-error-close{flex:none;align-self:flex-start;width:28px;height:28px;border-radius:50%;background:rgba(23,63,53,.08);font-weight:900}
-.ux-feedback-empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:18px 16px;margin:8px;border-radius:16px;background:rgba(42,157,143,.09);border:1.5px dashed rgba(42,157,143,.45);cursor:default!important;list-style:none}
-.ux-feedback-empty-icon{font-size:26px;line-height:1}
-.ux-feedback-empty-title{font-weight:900;font-size:15px;color:#173f35}
+.ux-feedback-error-close{flex:none;align-self:flex-start;width:44px;height:44px;margin:-8px -8px 0 0;border-radius:50%;background:rgba(23,63,53,.08);font-weight:900}
+.ux-feedback-empty{display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;padding:24px 18px;margin:8px;border-radius:18px;background:rgba(42,157,143,.09);border:1.5px dashed rgba(42,157,143,.45);cursor:default!important;list-style:none}
+.ux-feedback-empty-icon{font-size:32px;line-height:1}
+.ux-feedback-empty-title{font-weight:900;font-size:16px;color:#173f35}
 .ux-feedback-empty-body{font-size:13px;line-height:1.55;color:#5a6b63;max-width:300px}
 .ux-feedback-empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin-top:6px}
 .ux-feedback-chat-empty{margin:auto;width:100%}
@@ -70,14 +70,18 @@ const CSS = `
 .ux-feedback-loading .chat-empty{display:none!important}
 .ux-feedback-note-dirty{display:inline-flex;align-items:center;gap:5px;margin-inline-end:auto;font-size:12.5px;font-weight:900;color:#b96a12}
 .ux-feedback-overlay{position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(16,36,30,.55);animation:ux-feedback-rise .18s ease-out}
-.ux-feedback-dialog{width:min(430px,100%);background:#fffaf0;border-radius:22px;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.4);color:#22302b}
+.ux-feedback-dialog{width:min(452px,100%);background:#fffaf0;border-radius:24px;padding:26px;box-shadow:0 30px 80px rgba(0,0,0,.4);color:#22302b}
 .ux-feedback-dialog-title{margin:0 0 8px;font-size:19px;font-weight:900;color:#173f35}
 .ux-feedback-dialog-body{margin:0;font-size:14.5px;line-height:1.6;color:#5a6b63}
 .ux-feedback-dialog-warning{margin:12px 0 0;padding:10px 12px;border-radius:12px;background:#fdeeda;color:#8a4d08;font-size:13.5px;font-weight:700;line-height:1.55}
 .ux-feedback-dialog-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
-.ux-feedback-dialog-actions .ux-feedback-btn{padding:10px 16px}
+.ux-feedback-dialog-actions .ux-feedback-btn{min-height:50px;padding:12px 20px;font-size:14.5px}
 .ux-feedback-btn:focus-visible,.ux-feedback-toast-action:focus-visible,.ux-feedback-toast-close:focus-visible,.ux-feedback-error-close:focus-visible{outline:3px solid rgba(42,157,143,.65);outline-offset:2px}
 @media (max-width:760px){
+  .ux-feedback-overlay{align-items:flex-end;padding:0}
+  .ux-feedback-dialog{width:100%;border-radius:26px 26px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom))}
+  .ux-feedback-dialog-actions{flex-direction:column-reverse}
+  .ux-feedback-dialog-actions .ux-feedback-btn{width:100%;min-height:52px}
   /* Toasts: small, top corner, temporary. Never centred over the avatar,
      never over the joystick (bottom-left) or the bottom control bar. */
   /* body prefix: outranks generic small-screen repositioning in other

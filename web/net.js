@@ -42,9 +42,8 @@ function resolveWsUrl(room) {
 function cleanTitle(title) {
   return typeof title === "string" ? title.slice(0, 32) : undefined;
 }
-// Mirror of LOOK_RANGES in web/gl/avatar.js (10 fields, night300).
-const LOOK_RANGES = { skin: 7, hairStyle: 9, hairColor: 11, body: 13, accessory: 8,
-  extra: 5, facialHair: 4, expression: 4, outfitColor: 6, blush: 3 };
+// Mirror of LOOK_RANGES in web/gl/avatar.js (11 fields, wave100).
+const LOOK_RANGES = { skin: 7, hairStyle: 12, hairColor: 14, body: 16, accessory: 10, extra: 6, facialHair: 4, expression: 7, outfitColor: 9, blush: 5, eyeColor: 5 };
 function cleanLook(look) {
   if (!look || typeof look !== "object") return undefined;
   const out = {};

@@ -301,6 +301,46 @@ export function init(ctx = {}) {
 .cp-poprow button{flex:1;padding:8px;border-radius:11px;font-weight:900;font-size:13.5px;background:rgba(23,63,53,.1)}
 .cp-poprow button.cp-primary{background:var(--mint,#2a9d8f);color:#fff}
 body.cp-dnd #labels .bubble{display:none!important}
+/* ---- wave100 E9-E12 ---- */
+.cp-actions.cp-act-row{position:static;opacity:1;display:flex;gap:6px;margin-top:5px}
+.msg.mine .cp-actions.cp-act-row{justify-content:flex-end}
+.cp-actions.cp-act-row button{width:auto;height:36px;min-height:36px;padding:6px 14px;border-radius:999px;
+  font-size:12.5px;font-weight:900;color:var(--teal,#173f35);background:rgba(23,63,53,.09);
+  box-shadow:none;border:1.5px solid rgba(23,63,53,.14);display:inline-flex;align-items:center;gap:5px}
+.cp-actions.cp-act-row button:hover{background:rgba(42,157,143,.24)}
+.cp-actions.cp-act-row .cp-act-react{background:#fdf0d5;border-color:rgba(233,161,59,.5);color:#8a5a08}
+.cp-reactions{margin-top:6px;gap:6px}
+.msg.mine .cp-reactions{justify-content:flex-end}
+.cp-chip{padding:5px 12px;font-size:15px;font-weight:800;min-height:34px;border-width:2px;
+  animation:cp-pop .25s ease}
+.cp-chip:hover{transform:translateY(-1px) scale(1.05)}
+@keyframes cp-pop{0%{transform:scale(.6)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+.cp-picker{top:auto;bottom:44px;right:0;align-items:center;padding:7px 10px;gap:3px;
+  border:2px solid rgba(233,196,106,.85)}
+.cp-picker-label{font-size:11px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--ink-soft,#5a6b63);margin-right:3px}
+.cp-picker button{font-size:23px;min-width:44px;min-height:44px;display:grid;place-items:center}
+.cp-quote{display:flex;align-items:center;gap:8px;white-space:normal;padding:8px 11px;border-radius:12px;
+  background:linear-gradient(90deg,rgba(42,157,143,.2),rgba(42,157,143,.07));
+  border-left:5px solid var(--mint,#2a9d8f);font-size:12.5px}
+.cp-quote:hover{background:linear-gradient(90deg,rgba(42,157,143,.32),rgba(42,157,143,.12))}
+.cp-quote-main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-quote-main b{color:var(--teal,#173f35)}
+.cp-quote-jump{flex:none;font-size:10.5px;font-weight:900;color:#14634a;background:#dff2e9;
+  padding:3px 9px;border-radius:999px}
+.cp-mentions{bottom:164px;padding:7px;border:2px solid rgba(42,157,143,.45);border-radius:18px}
+.cp-mention-head{padding:7px 10px 8px;font-size:11.5px;font-weight:900;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--ink-soft,#5a6b63);display:flex;justify-content:space-between;gap:8px}
+.cp-mentions button{min-height:52px;border-radius:13px;gap:11px}
+.cp-mention-disc{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;
+  color:#fff;font-weight:900;font-size:15px;background:var(--mint,#2a9d8f)}
+.cp-mention-name{flex:1;min-width:0}
+.cp-mention-name b{display:block;font-size:14.5px}
+.cp-mention-name span{display:block;font-size:11.5px;color:var(--ink-soft,#5a6b63);font-weight:700;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-mention-near{flex:none;font-size:10.5px;font-weight:900;color:#14634a;background:#dff2e9;
+  padding:3px 9px;border-radius:999px}
+@media (prefers-reduced-motion:reduce){.cp-chip{animation:none}}
 `;
     document.head.appendChild(st);
   }
@@ -419,12 +459,22 @@ body.cp-dnd #labels .bubble{display:none!important}
     const body = node.querySelector(".msg-body");
     if (!body) return;
 
-    // quoted message this one replies to
+    // quoted message this one replies to (wave100 E11: quote card + jump chip)
     if (entry.replyTo && !node.querySelector(".cp-quote")) {
       const orig = history.get(entry.replyTo);
-      const q = el("div", "cp-quote", `↩ ${orig ? (orig.name || "…") + ": " + snippet(orig.voice ? "🎙️ " + tr("voiceMsg") : orig.text, 70) : "…"}`);
-      q.title = tr("reply");
+      const q = el("div", "cp-quote");
+      q.setAttribute("role", "button");
+      q.tabIndex = 0;
+      const main = el("span", "cp-quote-main");
+      main.append(
+        el("b", null, "↩ " + (orig ? (orig.name || "…") : "…") + "  "),
+        document.createTextNode(orig ? snippet(orig.voice ? "🎙️ " + tr("voiceMsg") : orig.text, 70) : "…"),
+      );
+      q.append(main, el("span", "cp-quote-jump", "Jump ↑"));
+      q.title = "Jump to the original message";
+      q.setAttribute("aria-label", "Jump to the original message");
       q.addEventListener("click", () => gotoMessage(entry.replyTo));
+      q.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); gotoMessage(entry.replyTo); } });
       body.before(q);
     }
 
@@ -444,14 +494,15 @@ body.cp-dnd #labels .bubble{display:none!important}
       highlightMentions(body, entry);
     }
 
-    // reply/react buttons
+    // wave100 E9: always-visible labeled Reply / React row (was hover-only
+    // icon circles, nearly invisible on touch).
     if (!node.querySelector(".cp-actions")) {
-      const actions = el("div", "cp-actions");
-      const bReply = el("button", null, "↩"); bReply.type = "button"; bReply.title = tr("reply");
-      bReply.setAttribute("aria-label", tr("reply"));
+      const actions = el("div", "cp-actions cp-act-row");
+      const bReply = el("button", "cp-act-reply", "↩ " + tr("reply")); bReply.type = "button"; bReply.title = tr("reply");
+      bReply.setAttribute("aria-label", tr("reply") + " to " + (entry.name || "this message"));
       bReply.addEventListener("click", () => setReply(entry));
-      const bReact = el("button", null, "😊"); bReact.type = "button"; bReact.title = tr("react");
-      bReact.setAttribute("aria-label", tr("react"));
+      const bReact = el("button", "cp-act-react", "😊 " + tr("react")); bReact.type = "button"; bReact.title = tr("react");
+      bReact.setAttribute("aria-label", tr("react") + " to " + (entry.name || "this message"));
       bReact.addEventListener("click", (e) => { e.stopPropagation(); togglePicker(node, entry); });
       actions.append(bReply, bReact);
       node.appendChild(actions);
@@ -507,6 +558,7 @@ body.cp-dnd #labels .bubble{display:none!important}
     document.querySelectorAll(".cp-picker").forEach((p) => p.remove());
     if (existing) return;
     const picker = el("div", "cp-picker");
+    picker.appendChild(el("span", "cp-picker-label", tr("react"))); // wave100 E10
     for (const emoji of REACT_EMOJIS) {
       const b = el("button", null, emoji);
       b.type = "button";
@@ -809,13 +861,21 @@ body.cp-dnd #labels .bubble{display:none!important}
     renderMentions();
   }
   function renderMentions() {
+    // wave100 E12: mention card with header, initial discs and Nearby chip.
     mentionBox.replaceChildren();
+    const head = el("div", "cp-mention-head");
+    head.append(el("span", null, "Mention a teammate"), el("span", null, "Enter ↵"));
+    mentionBox.appendChild(head);
     mentionItems.forEach((p, i) => {
       const b = el("button", i === mentionSel ? "sel" : null);
       b.type = "button";
-      b.append(el("span", null, "@" + p.name));
-      if (p.title) b.append(el("span", "cp-rmeta", p.title));
-      if (p.near) b.append(el("span", null, "🎧"));
+      const disc = el("span", "cp-mention-disc", (String(p.name || "?")[0] || "?").toUpperCase());
+      disc.setAttribute("aria-hidden", "true");
+      const nameWrap = el("span", "cp-mention-name");
+      nameWrap.append(el("b", null, "@" + p.name), el("span", null, p.title || "Tap to mention"));
+      b.append(disc, nameWrap);
+      if (p.near || nearIds().some((id) => String(id) === String(p.id)))
+        b.append(el("span", "cp-mention-near", "🎧 Nearby"));
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); pickMention(p); });
       mentionBox.appendChild(b);
     });

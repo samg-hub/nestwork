@@ -136,7 +136,51 @@ export function init(ctx) {
 .ux-social-wave-dismiss{border:none;cursor:pointer;flex:none;background:transparent;color:#fff7ea;
   font-size:15px;padding:6px 8px;border-radius:999px}
 @media (prefers-reduced-motion:reduce){.ux-social-card,.ux-social-wave-prompt{animation:none}
-  .ux-social-btn,.ux-social-chip{transition:none}}`;
+  .ux-social-btn,.ux-social-chip{transition:none}}
+/* ---- wave100 E17-E20 ---- */
+body #people-panel{width:min(348px,calc(100vw - 24px));max-height:min(88dvh,760px)}
+body #people-panel .panel-hint{display:none}
+body #people-list{flex:1 1 auto;min-height:196px}
+body .ux-social-section{max-height:40%;flex:0 1 auto}
+.ux-social-presence{padding:2px 12px 10px;font-family:var(--font,system-ui,sans-serif);flex:none}
+.ux-social-me{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:17px;color:#fff7ea;
+  background:linear-gradient(135deg,#123129,#1f5c4d 75%,#2a9d8f);box-shadow:0 10px 24px rgba(20,40,32,.28)}
+.ux-social-me-disc{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
+  background:var(--gold,#e9c46a);color:#4a3510;font-size:19px;font-weight:900;border:2.5px solid rgba(255,247,234,.8)}
+.ux-social-me-text{flex:1;min-width:0;line-height:1.3}
+.ux-social-me-text b{display:block;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ux-social-me-text span{display:block;font-size:12px;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ux-social-status-chips{display:flex;gap:6px;margin-top:9px}
+.ux-social-status-chips button{flex:1;min-height:40px;padding:7px 4px;border-radius:999px;border:2px solid rgba(23,63,53,.16);
+  background:rgba(255,255,255,.7);color:var(--teal,#173f35);font:inherit;font-size:12.5px;font-weight:900;cursor:pointer}
+.ux-social-status-chips button[aria-pressed="true"]{background:var(--teal,#173f35);color:#fff7ea;border-color:var(--teal,#173f35)}
+.ux-social-summary{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:12px;font-weight:900;color:var(--teal,#173f35)}
+.ux-social-summary span{padding:5px 11px;border-radius:999px;background:#e2f2ec;border:1.5px solid rgba(42,157,143,.4)}
+.ux-social-filter{margin-top:9px}
+.ux-social-filter input{width:100%;box-sizing:border-box;min-height:46px;padding:10px 15px;border-radius:999px;
+  border:2px solid #e3d5ba;background:#fffdf7;font:inherit;font-size:14.5px;outline:none}
+.ux-social-filter input:focus{border-color:var(--mint,#2a9d8f);box-shadow:0 0 0 4px rgba(42,157,143,.18)}
+.ux-social-no-match{margin:8px 2px 0;font-size:13px;font-weight:700;color:var(--ink-soft,#5a6b63)}
+#people-list li{flex-wrap:wrap;row-gap:7px}
+#people-list .p-name{min-width:96px}
+#people-list .p-actions{flex-basis:100%;display:flex;gap:6px}
+body #people-list .p-actions button{flex:1;width:auto;height:40px;min-height:40px;border-radius:999px;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:900;
+  color:var(--teal,#173f35);background:rgba(23,63,53,.09);border:1.5px solid rgba(23,63,53,.13)}
+body #people-list .p-actions button:hover{background:rgba(42,157,143,.24)}
+.ux-social-settings-row{display:flex;align-items:center;gap:11px;width:100%;margin-top:12px;padding:12px 14px;
+  border-radius:16px;border:2px solid rgba(23,63,53,.16);background:rgba(255,255,255,.72);cursor:pointer;
+  font:inherit;text-align:start;color:var(--teal,#173f35)}
+.ux-social-settings-row:hover{border-color:var(--mint,#2a9d8f);background:#e2f2ec}
+.ux-social-settings-row .ux-social-gear{flex:none;width:40px;height:40px;border-radius:13px;display:grid;
+  place-items:center;background:var(--teal,#173f35);color:#fff7ea;font-size:19px}
+.ux-social-settings-row b{display:block;font-size:14.5px}
+.ux-social-settings-row span span{display:block;font-size:12px;color:var(--ink-soft,#5a6b63);font-weight:700}
+.ux-social-settings-btn{position:relative}
+@media(max-width:760px){
+  body #people-panel{width:auto;max-height:calc(100dvh - 76px)}
+  .ux-social-filter input{font-size:16px}
+}`;
     document.head.appendChild(style);
   });
 
@@ -307,11 +351,118 @@ export function init(ctx) {
     else if (msg.channel === "*" && msg.data) { applyWaves(msg.data["ux-wave"]); applyBeacons(msg.data["ux-beacon"]); }
   }));
 
+  // ---------- wave100 E17-E20: presence header, filter, settings, me card ----------
+  let presenceEl = null, summaryEl = null, meNameEl = null, meSubEl = null, meDiscEl = null;
+  let statusChipEls = [], filterInput = null, noMatchEl = null;
+  const STATUS_LABELS = ["🟢 Available", "🎯 Focused", "🔴 Busy"];
+  function openSettings() {
+    safe(() => {
+      const dockBtn = document.querySelector('[data-dock="settings"]') || document.querySelector(".hs-fab");
+      if (dockBtn) { dockBtn.click(); return; }
+      // Fallback: surface the dock so the gear is one tap away.
+      const dock = $("dock");
+      if (dock) { dock.scrollIntoView({ block: "nearest" }); dock.classList.add("ux-social-dock-flash"); }
+    });
+  }
+  function applyFilter() {
+    safe(() => {
+      const q = (filterInput?.value || "").trim().toLowerCase();
+      const list = $("people-list");
+      if (!list) return;
+      let shown = 0;
+      for (const row of list.children) {
+        const match = !q || row.textContent.toLowerCase().includes(q);
+        row.style.display = match ? "" : "none";
+        if (match) shown++;
+      }
+      if (noMatchEl) {
+        noMatchEl.hidden = shown > 0;
+        noMatchEl.textContent = q ? `No one matches “${filterInput.value.trim()}”.` : "";
+      }
+    });
+  }
+  function renderPresence() {
+    safe(() => {
+      if (!presenceEl) return;
+      const all = peers();
+      let near = [];
+      try { near = ctx.nearIds ? ctx.nearIds() : []; } catch (_) { near = []; }
+      const available = all.filter((p) => (p.status | 0) === 0).length;
+      const summary = `👥 ${all.length + 1} here · 🎧 ${near.length} nearby · 🟢 ${available + ((S.status | 0) === 0 ? 1 : 0)} available`;
+      if (summaryEl && summaryEl.firstChild?.textContent !== summary)
+        summaryEl.replaceChildren(el("span", null, summary));
+      const name = myName();
+      if (meNameEl) meNameEl.textContent = name + " (you)";
+      if (meDiscEl) meDiscEl.textContent = (name[0] || "?").toUpperCase();
+      if (meSubEl) meSubEl.textContent = (S.title || safeMe()?.title || "In the office") +
+        " · " + STATUS_LABELS[S.status | 0].replace(/^\S+\s/, "");
+      statusChipEls.forEach((chip, i) =>
+        chip.setAttribute("aria-pressed", String((S.status | 0) === i)));
+    });
+  }
+  function buildPresence() {
+    const panel = $("people-panel");
+    if (!panel || presenceEl) return;
+    presenceEl = el("div", "ux-social-presence");
+    const me = el("div", "ux-social-me");
+    meDiscEl = el("span", "ux-social-me-disc", "?");
+    meDiscEl.setAttribute("aria-hidden", "true");
+    const meText = el("span", "ux-social-me-text");
+    meNameEl = el("b", null, "You");
+    meSubEl = el("span", null, "In the office");
+    meText.append(meNameEl, meSubEl);
+    me.append(meDiscEl, meText);
+    const chips = el("div", "ux-social-status-chips");
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", "Your status");
+    statusChipEls = STATUS_LABELS.map((label, i) => {
+      const chip = el("button", null, label);
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => safe(() => {
+        document.querySelector(`#status-menu button[data-status="${i}"]`)?.click();
+        setTimeout(renderPresence, 60);
+      }));
+      chips.appendChild(chip);
+      return chip;
+    });
+    summaryEl = el("div", "ux-social-summary");
+    summaryEl.setAttribute("role", "status");
+    const filter = el("div", "ux-social-filter");
+    filterInput = el("input");
+    filterInput.type = "search";
+    filterInput.placeholder = "🔍 Find a teammate…";
+    filterInput.setAttribute("aria-label", "Find a teammate");
+    filterInput.autocomplete = "off";
+    filterInput.addEventListener("input", applyFilter);
+    filter.appendChild(filterInput);
+    noMatchEl = el("p", "ux-social-no-match");
+    noMatchEl.hidden = true;
+    presenceEl.append(me, chips, summaryEl, filter, noMatchEl);
+    const hint = panel.querySelector(".panel-hint");
+    if (hint) hint.after(presenceEl);
+    else panel.querySelector(".panel-head")?.after(presenceEl);
+    // E19: gear entry in the top bar too (settings was dock-only, easy to miss).
+    const topEnd = document.querySelector("#topbar .top-end");
+    if (topEnd && !topEnd.querySelector(".ux-social-settings-btn")) {
+      const gear = el("button", "icon-btn ux-social-settings-btn", "⚙️");
+      gear.type = "button";
+      gear.title = "Settings";
+      gear.setAttribute("aria-label", "Settings");
+      gear.addEventListener("click", openSettings);
+      const exit = $("exit-btn");
+      if (exit) exit.before(gear); else topEnd.appendChild(gear);
+    }
+    renderPresence();
+  }
+
   // ---------- people panel: section (48/49/46) + row decoration (47/48) ----------
   let sectionEl = null, beaconNoteEl = null, chipEls = {}, recentEl = null, returnEl = null;
   function buildSection() {
     const panel = $("people-panel");
-    if (!panel || sectionEl) return;
+    if (!panel) return;
+    buildPresence();
+    if (sectionEl) return;
     sectionEl = el("div", "ux-social-section");
     sectionEl.appendChild(el("p", "ux-social-section-title", "Looking for"));
     const chips = el("div", "ux-social-chips");
@@ -339,11 +490,22 @@ export function init(ctx) {
     sectionEl.appendChild(recentEl);
     returnEl = el("div");
     sectionEl.appendChild(returnEl);
+    // wave100 E19: clear Settings entry at the foot of the people panel.
+    const settingsRow = el("button", "ux-social-settings-row");
+    settingsRow.type = "button";
+    const settingsText = el("span");
+    settingsText.append(el("b", null, "Settings"),
+      el("span", null, "Theme, sound, camera and accessibility"));
+    settingsRow.append(el("span", "ux-social-gear", "⚙️"), settingsText);
+    settingsRow.addEventListener("click", openSettings);
+    sectionEl.appendChild(settingsRow);
     panel.appendChild(sectionEl);
     renderSection();
   }
   function renderSection() {
     safe(() => {
+      buildPresence();
+      renderPresence();
       if (!sectionEl) { buildSection(); if (!sectionEl) return; }
       const mine = activeBeacon(myId());
       for (const [kind, chip] of Object.entries(chipEls)) {
@@ -416,14 +578,25 @@ export function init(ctx) {
         } else if (chip) chip.remove();
         if (isMe || !peer) return;
         const actions = row.querySelector(".p-actions");
-        if (!actions || actions.querySelector(".ux-social-wave-btn")) return;
+        if (!actions) return;
+        // wave100 E18: label the icon-only row actions (Find/Follow/Knock).
+        for (const b of actions.querySelectorAll("button:not(.ux-social-wave-btn)")) {
+          if (b.querySelector(".ux-social-act-label")) continue;
+          const word = (b.title || "").split(" ")[0];
+          if (["Find", "Follow", "Knock"].includes(word))
+            b.appendChild(el("span", "ux-social-act-label", word));
+        }
+        if (actions.querySelector(".ux-social-wave-btn")) return;
         const btn = el("button", "ux-social-wave-btn", "\u{1F44B}");
         btn.type = "button";
+        btn.appendChild(el("span", "ux-social-act-label", "Wave"));
         btn.title = "Wave at " + str(peer.name, 24);
         btn.setAttribute("aria-label", "Wave at " + str(peer.name, 24));
         btn.addEventListener("click", (e) => { e.stopPropagation(); sendWave(peer, false); });
         actions.appendChild(btn);
       });
+      applyFilter();
+      renderPresence();
     });
   }
   safe(() => {

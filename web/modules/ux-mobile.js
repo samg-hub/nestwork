@@ -240,7 +240,7 @@ export function init(ctx = {}) {
       dockToggle = document.createElement("button");
       dockToggle.type = "button";
       dockToggle.className = "ux-mobile-dock-toggle";
-      dockToggle.innerHTML = "\u{1F9F0}<span class=\"ux-mobile-dock-count\" style=\"display:none\"></span>";
+      dockToggle.innerHTML = "\u{1F9F0}<span class=\"ux-mobile-dock-label\">Tools</span><span class=\"ux-mobile-dock-count\" style=\"display:none\"></span>";
       dockToggle.addEventListener("click", () => {
         store.set(DOCK_KEY, dockCollapsed() ? "expanded" : "collapsed");
         applyDock();
@@ -526,3 +526,23 @@ export function init(ctx = {}) {
 
   return { toggleDock: () => dockToggle?.click(), ping: sendPing, buzz };
 }
+
+// Wave100 C7: on touch screens the interact prompt must not say "- E"
+// (there is no E key). Rewrite "Notice board - E" -> "✋ Notice board".
+try {
+  const promptEl = document.getElementById("interact-prompt");
+  const coarse = window.matchMedia && window.matchMedia("(pointer: coarse), (max-width: 760px)");
+  const fixPrompt = () => {
+    try {
+      if (!promptEl || !(coarse && coarse.matches)) return;
+      const t = (promptEl.textContent || "").trim();
+      const next = t.replace(/\s*[-\u00b7]\s*E$/i, "");
+      const labelled = next && !next.startsWith("\u270b") ? "\u270b " + next : next;
+      if (labelled && labelled !== t) promptEl.textContent = labelled;
+    } catch (_) { /* ignore */ }
+  };
+  if (promptEl && typeof MutationObserver !== "undefined") {
+    new MutationObserver(fixPrompt).observe(promptEl, { childList: true, characterData: true, subtree: true });
+    fixPrompt();
+  }
+} catch (_) { /* ignore */ }

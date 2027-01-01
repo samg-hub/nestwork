@@ -331,8 +331,22 @@ export function init(ctx = {}) {
     toast(ok ? "Message copied" : "Could not copy the message");
   }
 
+  const INITIAL_COLORS = ["#ef6461", "#2a9d8f", "#4361ee", "#8338ec", "#ff5d8f", "#e07a2f", "#43aa8b", "#3d5a80"];
   function decorateNode(node, entry, grouped) {
     if (grouped) node.classList.add("ux-chat-grouped");
+    // wave100 E8: colored sender-initial disc in the name line.
+    safe(() => {
+      const who = node.querySelector(":scope > .msg-who");
+      if (who && !who.querySelector(".ux-chat-initial")) {
+        const name = String(entry?.name || who.textContent || "?").trim();
+        const disc = el("span", "ux-chat-initial", (name[0] || "?").toUpperCase());
+        disc.setAttribute("aria-hidden", "true");
+        let h = 0;
+        for (const ch of name) h = ((h * 31) + ch.charCodeAt(0)) >>> 0;
+        disc.style.background = INITIAL_COLORS[h % INITIAL_COLORS.length];
+        who.prepend(disc);
+      }
+    });
     if (node.querySelector(":scope > .ux-chat-meta")) return;
     const meta = el("div", "ux-chat-meta");
     if (entry?.ts) {
@@ -548,8 +562,85 @@ html[data-theme="dark"] .ux-chat-copy{background:rgba(255,255,255,.12);color:#f2
   #office #chat-panel .panel-close{width:44px;height:44px;min-width:44px}
   #office #chat-input{font-size:16px}
 }
+/* ---- wave100 E5-E8 ---- */
+.msg .msg-who{display:flex;align-items:center;gap:6px}
+.msg.mine .msg-who{flex-direction:row-reverse}
+.ux-chat-initial{flex:none;width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;
+  color:#fff;font-size:11.5px;font-weight:900;box-shadow:0 2px 6px rgba(20,40,32,.3)}
+.ux-chat-scope{display:flex;align-items:center;gap:8px;margin:0 12px 6px;padding:8px 12px;border-radius:13px;
+  font-size:12.5px;font-weight:800;line-height:1.35;background:#dff2e9;color:#14634a;flex:none}
+.ux-chat-scope i{flex:none;width:10px;height:10px;border-radius:50%;background:#2a9d8f;
+  box-shadow:0 0 0 3px rgba(42,157,143,.28)}
+.ux-chat-scope[data-scope="near"]{background:#fdf0d5;color:#8a5a08}
+.ux-chat-scope[data-scope="near"] i{background:#e9a13b;box-shadow:0 0 0 3px rgba(233,161,59,.3)}
+.ux-chat-scope[data-scope="dm"]{background:#e7e2fb;color:#4b348f}
+.ux-chat-scope[data-scope="dm"] i{background:#8338ec;box-shadow:0 0 0 3px rgba(131,56,236,.25)}
+.ux-chat-expand{display:grid;place-items:center;width:40px;height:40px;min-width:40px;border-radius:50%;
+  background:rgba(23,63,53,.12);color:var(--teal,#173f35);font-size:17px;font-weight:900;cursor:pointer;
+  border:none;font-family:inherit}
+.ux-chat-expand:hover{background:rgba(42,157,143,.3)}
+#office #chat-panel{transition:transform .26s ease,opacity .18s ease,height .25s ease,visibility 0s}
+#office #chat-panel.ux-chat-tall{height:min(86dvh,780px);max-height:calc(100dvh - 76px)}
+.ux-chat-count{flex:none;align-self:center;min-width:52px;text-align:center;padding:5px 7px;border-radius:999px;
+  background:rgba(23,63,53,.09);color:var(--ink-soft,#5a6b63);font-size:11px;font-weight:900;
+  font-variant-numeric:tabular-nums}
+.ux-chat-count[data-warn="1"]{background:#fde8e7;color:#a52a26}
+#chat-send{opacity:.45;filter:grayscale(.6)}
+#chat-send.ux-chat-send-ready{opacity:1;filter:none;transform:scale(1.08);
+  box-shadow:0 8px 20px rgba(42,157,143,.6)}
+@media (max-width:760px){
+  #office #chat-panel.ux-chat-tall{height:min(76dvh,720px);
+    max-height:calc(100dvh - var(--ux-av-vv-gap,0px) - 120px)}
+  .ux-chat-expand{width:44px;height:44px;min-width:44px}
+  .ux-chat-scope{margin:0 10px 5px;padding:7px 11px}
+  .ux-chat-count{min-width:46px}
+}
+@media (prefers-reduced-motion:reduce){#office #chat-panel{transition:none}}
 `;
     document.head.appendChild(st);
+  }
+
+  // ================= wave100 E5-E7 helpers =================
+  let scopeBar = null, countEl = null, expandBtn = null;
+  function updateScope() {
+    safe(() => {
+      if (!scopeBar) return;
+      const tab = currentTab();
+      let text;
+      if (tab === "near") text = "Nearby only — just teammates standing close to you see this.";
+      else if (tab === "dm") {
+        const peer = safe(() => ctx.peers?.().find((p) => String(p.id) === String(S?.dmTarget)));
+        text = peer ? `Private — only you and ${peer.name} see this.` : "Private — pick someone from People to message them.";
+      } else text = "Everyone in the office sees this message.";
+      if (scopeBar.dataset.scope !== tab || scopeBar.lastChild?.textContent !== text) {
+        scopeBar.dataset.scope = tab;
+        scopeBar.replaceChildren(el("i"), el("span", null, text));
+      }
+      if (input) input.placeholder = tab === "near" ? "Message people near you…"
+        : tab === "dm" ? "Write a private message…" : "Message everyone…";
+    });
+  }
+  function updateCount() {
+    safe(() => {
+      if (!countEl || !input) return;
+      const n = input.value.length;
+      countEl.textContent = `${n}/500`;
+      countEl.dataset.warn = n >= 450 ? "1" : "0";
+      byId("chat-send")?.classList.toggle("ux-chat-send-ready", input.value.trim().length > 0);
+    });
+  }
+  function setTall(on) {
+    safe(() => {
+      panel?.classList.toggle("ux-chat-tall", !!on);
+      if (expandBtn) {
+        expandBtn.textContent = on ? "⤡" : "⤢";
+        expandBtn.title = on ? "Compact chat" : "Expand chat";
+        expandBtn.setAttribute("aria-label", on ? "Make chat compact" : "Expand chat");
+        expandBtn.setAttribute("aria-expanded", String(!!on));
+      }
+      try { localStorage.setItem("nestwork-ux-chat-tall", on ? "1" : "0"); } catch (_) {}
+      setTimeout(() => safe(() => { if (log) log.scrollTop = log.scrollHeight; }), 280);
+    });
   }
 
   // ================= wiring =================
@@ -575,6 +666,28 @@ html[data-theme="dark"] .ux-chat-copy{background:rgba(255,255,255,.12);color:#f2
     pill.addEventListener("click", jumpToLatest);
     panel.appendChild(pill);
 
+    // wave100 E6: audience scope banner under the tabs.
+    scopeBar = el("div", "ux-chat-scope");
+    scopeBar.setAttribute("role", "status");
+    const head = panel.querySelector(".panel-head");
+    if (head) head.after(scopeBar); else panel.prepend(scopeBar);
+    // wave100 E5: expand / compact sheet toggle in the header.
+    expandBtn = el("button", "ux-chat-expand", "⤢");
+    expandBtn.type = "button";
+    expandBtn.addEventListener("click", () => setTall(!panel.classList.contains("ux-chat-tall")));
+    const closeBtn = panel.querySelector(".panel-close");
+    if (closeBtn) closeBtn.before(expandBtn); else head?.appendChild(expandBtn);
+    let tall = false;
+    try { tall = localStorage.getItem("nestwork-ux-chat-tall") === "1"; } catch (_) {}
+    setTall(tall);
+    // wave100 E7: character counter beside Send.
+    countEl = el("span", "ux-chat-count", "0/500");
+    countEl.setAttribute("aria-label", "Characters used");
+    const sendBtn = byId("chat-send");
+    if (form && sendBtn) form.insertBefore(countEl, sendBtn);
+    updateScope();
+    updateCount();
+
     // Scrolling to the bottom reads everything in this view.
     let scrollQueued = false;
     log.addEventListener("scroll", () => {
@@ -591,6 +704,7 @@ html[data-theme="dark"] .ux-chat-copy{background:rgba(255,255,255,.12);color:#f2
 
     input.addEventListener("input", () => {
       queueSaveDraft();
+      updateCount();
       if (input.value.trim()) sendTyping(true);
       else sendTyping(false);
     });
@@ -644,6 +758,8 @@ html[data-theme="dark"] .ux-chat-copy{background:rgba(255,255,255,.12);color:#f2
     if (changed) renderTyping();
     if (panel && log) {
       checkViewChange();
+      updateScope();
+      updateCount();
       if (panelVisible() && isNearBottom() && unread.has(viewKey())) markRead(viewKey());
     }
   }), 600);

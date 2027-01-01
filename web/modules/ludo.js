@@ -342,7 +342,9 @@ function ludoBoardSVG() {
     s += `<rect x="${x + 34}" y="${y + 34}" width="172" height="172" rx="18" fill="#fffdf7" stroke="${seat.color}" stroke-width="3"/>`;
     LUDO_YARD[i].forEach(([cx, cy]) => {
       s += `<circle cx="${cx * 40}" cy="${cy * 40}" r="27" fill="${seat.soft}" stroke="${seat.color}" stroke-width="3"/>`;
+      s += `<circle cx="${cx * 40}" cy="${cy * 40}" r="19" fill="none" stroke="${seat.color}" stroke-width="1.6" stroke-dasharray="4 5" opacity=".65"/>`;
     });
+    s += `<text x="${x + 120}" y="${y + 26}" text-anchor="middle" font-size="17" font-weight="900" letter-spacing="3" fill="${seat.dark}">${seat.name.toUpperCase()}</text>`;
   });
   // Track
   LUDO_TRACK.forEach(([c, r], abs) => {
@@ -350,7 +352,8 @@ function ludoBoardSVG() {
     const fill = startSeat >= 0 ? LUDO_SEATS[startSeat].color : "#ffffff";
     s += cell(c, r, fill, `stroke="#e3d5ba" stroke-width="1.5"`);
     if (LUDO_SAFE.has(abs) && startSeat < 0) {
-      s += `<text x="${c * 40 + 20}" y="${r * 40 + 27}" text-anchor="middle" font-size="21" fill="#c9a227">★</text>`;
+      s += `<circle cx="${c * 40 + 20}" cy="${r * 40 + 20}" r="14.5" fill="#fdf3d7" stroke="#e9c46a" stroke-width="2.5"/>`;
+      s += `<text x="${c * 40 + 20}" y="${r * 40 + 27}" text-anchor="middle" font-size="19" fill="#c9a227">★</text>`;
     }
     if (startSeat >= 0) {
       s += `<text x="${c * 40 + 20}" y="${r * 40 + 27}" text-anchor="middle" font-size="19" fill="#ffffff">➤</text>`;
@@ -371,6 +374,7 @@ function ludoBoardSVG() {
   wedges.forEach((d, i) => {
     s += `<path d="${d}" fill="${LUDO_SEATS[i].color}" stroke="#fffdf7" stroke-width="3"/>`;
   });
+  s += `<circle cx="300" cy="300" r="24" fill="#fdf3d7" stroke="#e9c46a" stroke-width="3.5"/>`;
   s += `<circle cx="300" cy="300" r="17" fill="#fffdf7"/><text x="300" y="308" text-anchor="middle" font-size="19">🏆</text>`;
   s += `</svg>`;
   return s;
@@ -428,13 +432,37 @@ export function renderLudoBoard(state, opts = {}) {
     const seat = LUDO_SEATS[tk.seat];
     const label = `${seat.name} token ${tk.ti + 1}${tk.t === -1 ? ", in yard" :
       tk.t === LUDO_FINISH ? ", finished" : tk.t >= 51 ? ", in home column" : ""}${isLegal ? ", tap to move" : ""}`;
-    return `<button type="button" class="hg-ludo-token${isLegal ? " legal" : ""}${isLast ? " last" : ""}"
+    return `<button type="button" class="hg-ludo-token${isLegal ? " legal" : ""}${isLast ? " last" : ""}${tk.t === LUDO_FINISH ? " finished" : ""}"
       data-ludo-token="${tk.ti}" data-ludo-player="${tk.pi}" ${isLegal ? "" : "disabled"}
       aria-label="${label}"${slide}>
       <span class="hg-ludo-pawn" style="background:radial-gradient(circle at 35% 28%,#ffffffcc,transparent 42%),${seat.color};border-color:${seat.dark};transform:scale(${shrink})"></span>
+      ${tk.t === LUDO_FINISH ? '<span class="hg-crown" aria-hidden="true">👑</span>' : ""}
     </button>`;
   }).join("");
-  return `<div class="hg-ludo-board" role="group" aria-label="Ludo board">${cachedSVG}${tokens}</div>`;
+  // Destination ghost rings for every legal token (where it would land).
+  let ghosts = "";
+  if (opts.myTurn && opts.dice && state.phase === "move") {
+    const me = state.players[state.turn];
+    for (const ti of legal) {
+      const from = me.tokens[ti];
+      const to = from === -1 ? 0 : from + opts.dice;
+      const [gx, gy] = ludoTokenXY(me.seat, ti, to);
+      const caps = ludoCapturesAt(state, state.turn, ti, opts.dice).length;
+      const kind = caps ? "capture" : to === LUDO_FINISH ? "home" : from === -1 ? "enter" : "";
+      ghosts += `<span class="hg-ghost ${kind}" aria-hidden="true"
+        style="left:${(gx / 15) * 100}%;top:${(gy / 15) * 100}%"><b>${caps ? "⚔" : ti + 1}</b></span>`;
+    }
+  }
+  // Capture burst at the square where the last capture landed.
+  let burst = "";
+  const lm = state.lastMove;
+  if (lm && lm.captured && lm.captured.length && state.players[lm.player]) {
+    const seat = state.players[lm.player].seat;
+    const [bx, by] = ludoTokenXY(seat, lm.token, lm.to);
+    burst = `<span class="hg-burst" aria-hidden="true" style="left:${(bx / 15) * 100}%;top:${(by / 15) * 100}%">
+      <i></i><i></i><b>⚔️</b></span>`;
+  }
+  return `<div class="hg-ludo-board" role="group" aria-label="Ludo board">${cachedSVG}${ghosts}${tokens}${burst}</div>`;
 }
 
 // Human-readable description of a legal move, for the move-button list.

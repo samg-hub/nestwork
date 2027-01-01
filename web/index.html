@@ -34,7 +34,7 @@
       <button id="join-btn" type="submit">Enter the office</button>
       <p id="login-error" class="login-error" role="alert" hidden></p>
     </form>
-    <p class="login-hint">🔒 Microphone and camera only turn on when you enable them. Hold <b>V</b> to talk.</p>
+    <p class="login-hint">🔒 Microphone and camera only turn on when you enable them. Hold <kbd>V</kbd> to talk (mic only).</p>
   </div>
   <div class="login-decor" aria-hidden="true">
     <span class="decor-chip dc1">Coffee bar</span>
@@ -56,7 +56,7 @@
       <span id="conn-badge" class="conn-off" title="Connection status"><i></i><span>Connecting...</span></span>
     </div>
     <div class="top-end">
-      <button id="invite-btn" class="icon-btn" title="Copy invite link" aria-label="Copy invite link">&#128279;</button>
+      <button id="invite-btn" class="icon-btn" title="Copy invite link" aria-label="Copy invite link">&#128279;<span class="invite-label">Invite</span></button>
       <button id="search-btn" class="icon-btn" title="Search people, rooms and objects (Ctrl+K)" aria-label="Search (Ctrl+K)">&#128270;<span>Search</span><span class="search-kbd">Ctrl K</span></button>
       <button id="people-btn" class="icon-btn" title="People" aria-label="People" aria-expanded="false" aria-controls="people-panel">&#128101;<span id="people-count" class="count-badge">1</span></button>
       <button id="help-btn" class="icon-btn" title="Help" aria-label="Help">?</button>
@@ -98,7 +98,7 @@
   <button id="interact-prompt" hidden aria-label="Interact"></button>
 
   <div id="joystick" aria-hidden="true"><div id="joystick-knob"></div></div>
-  <button id="interact-btn" aria-label="Interact">&#9995;</button>
+  <button id="interact-btn" aria-label="Interact"><span aria-hidden="true">&#9995;</span><span class="interact-label" aria-hidden="true">Use</span></button>
 
   <nav id="controls" aria-label="Controls">
     <button id="mic-btn" class="ctl-btn off" title="Microphone (hold V to talk)" aria-label="Microphone" aria-pressed="false"><span class="ctl-icon">&#127897;</span><span class="ctl-label">Mic</span></button>

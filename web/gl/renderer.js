@@ -615,6 +615,9 @@ export function createRenderer(canvas) {
         quadW(tx, top, tw + 0.012, capH, U('wall_top'), 1.02, 1.0, 0.97, 1);
       }
       quadW(x, base - 0.045, w, 0.045, WHITE, 0.32, 0.24, 0.16, 0.35);
+      // wave100: ambient-occlusion shadow pooling at the wall foot
+      quadW(x - 0.05, base, w + 0.10, 0.42, DISC, 0.16, 0.11, 0.07, 0.20);
+      quadW(x, base, w, 0.16, WHITE, 0.16, 0.11, 0.07, 0.22);
       // windows on the outer north wall (skip where window objects sit)
       if (y < 1.0 && w >= 7 && R.window) {
         for (let wx = x + 1.6; wx + 1.7 < x + w - 0.6; wx += 5.6) {
@@ -1319,17 +1322,46 @@ export function createRenderer(canvas) {
       if (zid === 7 || !inView(z.x, z.y, z.w, z.h, 1)) continue;
       const st = ZONE_STYLE[zid], c = st.inlay;
       const ix = z.x + 0.14, iy = z.y + 0.14, iw = z.w - 0.28, ih = z.h - 0.28, lw = 0.07;
-      const ia = 0.20 + 0.10 * pal.windowA;
+      const ia = 0.34 + 0.14 * pal.windowA; // wave100 stronger inlay
       glowW(ix, iy, iw, lw, WHITE, c[0], c[1], c[2], ia);
       glowW(ix, iy + ih - lw, iw, lw, WHITE, c[0], c[1], c[2], ia);
       glowW(ix, iy, lw, ih, WHITE, c[0], c[1], c[2], ia);
       glowW(ix + iw - lw, iy, lw, ih, WHITE, c[0], c[1], c[2], ia);
+      // wave100: inner hairline + corner diamonds so room thresholds read
+      const jx = ix + 0.22, jy = iy + 0.22, jw = iw - 0.44, jh = ih - 0.44;
+      glowW(jx, jy, jw, 0.035, WHITE, c[0], c[1], c[2], ia * 0.8);
+      glowW(jx, jy + jh - 0.035, jw, 0.035, WHITE, c[0], c[1], c[2], ia * 0.8);
+      glowW(jx, jy, 0.035, jh, WHITE, c[0], c[1], c[2], ia * 0.8);
+      glowW(jx + jw - 0.035, jy, 0.035, jh, WHITE, c[0], c[1], c[2], ia * 0.8);
+      for (const [cx2, cy2] of [[ix, iy], [ix + iw, iy], [ix, iy + ih], [ix + iw, iy + ih]])
+        glowW(cx2 - 0.14, cy2 - 0.14, 0.28, 0.28, DISC, c[0], c[1], c[2], ia + 0.25);
       glowW(z.x + z.w * 0.08, z.y + z.h * 0.08, z.w * 0.55, z.h * 0.55,
         DISC, st.light[0], st.light[1], st.light[2], st.lightA * pal.pool);
       glowW(z.x + z.w * 0.42, z.y + z.h * 0.42, z.w * 0.52, z.h * 0.52,
         DISC, st.light[0], st.light[1], st.light[2], st.lightA * 0.8 * pal.pool);
     }
 
+    // wave100: lobby brass medallion + runner rails + marble sheen.
+    // Flat decals on the wide central path: identity without crowding.
+    if (inView(8, 36, 9, 13, 1)) {
+      const mx = 12, my = 42.6;
+      glowW(mx - 1.85, my - 1.12, 3.7, 2.24, RING, 0.72, 0.53, 0.20, 0.55);
+      glowW(mx - 1.38, my - 0.82, 2.76, 1.64, RING, 0.08, 0.33, 0.18, 0.50);
+      glowW(mx - 0.42, my - 0.26, 0.84, 0.52, DISC, 0.72, 0.53, 0.20, 0.45);
+      glowW(mx - 0.16, my - 0.16, 0.32, 0.32, DOT, 0.08, 0.33, 0.18, 0.85);
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2;
+        glowW(mx + Math.cos(a) * 1.8 - 0.07, my + Math.sin(a) * 1.08 - 0.07,
+          0.14, 0.14, DOT, 0.85, 0.65, 0.28, 0.8);
+      }
+      for (const rx of [10.35, 13.65]) // runner rails toward welcome desk
+        glowW(rx - 0.045, 38.2, 0.09, 8.6, WHITE, 0.72, 0.53, 0.20, 0.45);
+      for (let i = 0; i < 3; i++) { // glossy sheen bands over marble
+        const sx = 3 + i * 7 + Math.sin(time * 0.25 + i * 2) * 0.4;
+        quadGradW([[sx, 49.6, 0.10], [sx + 2.4, 49.6, 0.10],
+          [sx + 5.2, 36.4, 0], [sx + 2.8, 36.4, 0]], 1, 0.96, 0.86);
+      }
+    }
     // ---- classify visible objects ----
     lamps.length = 0; fires.length = 0; coffees.length = 0;
     ponds.length = 0; fountains.length = 0; windows.length = 0;
@@ -1431,9 +1463,9 @@ export function createRenderer(canvas) {
       for (const [px2, py2, pr, pg, pb, prad] of PENDANTS) {
         if (!inView(px2 - prad, py2 - prad, prad * 2, prad * 2, 1)) continue;
         glowW(px2 - prad, py2 - prad * 0.72, prad * 2, prad * 1.44, DISC,
-          pr, pg, pb, 0.085 * pal.ceil);
+          pr, pg, pb, 0.14 * pal.ceil); // wave100
         glowW(px2 - prad * 0.55, py2 - prad * 0.4, prad * 1.1, prad * 0.8, DISC,
-          pr, pg, pb, 0.07 * pal.ceil);
+          pr, pg, pb, 0.11 * pal.ceil);
       }
     }
     // Lamp pools: nearly off by day, the main warm source at night.
@@ -1441,12 +1473,12 @@ export function createRenderer(canvas) {
       if (o.w < 0.35) continue; // desk lamps get a small glow instead
       const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
       glowW(o.x + o.w / 2 - 2.1, o.y + o.h - 1.55, 4.2, 3.1, DISC,
-        1.0, 0.78, 0.46, 0.028 * pal.pool * pal.ceil * flick);
+        1.0, 0.78, 0.46, 0.055 * pal.pool * pal.ceil * flick); // wave100 warmer nights
     }
     for (const o of fires) {
       const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7) * Math.sin(time * 3.7 + o.y);
       glowW(o.x + o.w / 2 - 2.4, o.y + o.h - 1.8, 4.8, 3.6, DISC,
-        1.0, 0.58, 0.28, 0.045 * pal.pool * pal.ceil * flick);
+        1.0, 0.58, 0.28, 0.075 * pal.pool * pal.ceil * flick);
     }
 
     // ---- soft shadows under furniture / walls ----
@@ -1532,7 +1564,7 @@ export function createRenderer(canvas) {
         if (o.type === 11) { // lamp halo, brighter at night
           const flick = 0.94 + 0.06 * Math.sin(time * 7 + o.x * 3.1);
           glowW(d.x - d.w * 0.85, d.y - d.h * 0.32, d.w * 2.7, d.h * 1.0, DISC,
-            1.0, 0.78, 0.42, 0.20 * pal.glow * flick);
+            1.0, 0.78, 0.42, 0.32 * pal.glow * flick);
         } else if (o.type === 25) {
           const flick = 0.85 + 0.15 * Math.sin(time * 9.3 + o.x * 5.7);
           glowW(d.x - d.w * 0.5, d.y - d.h * 0.2, d.w * 2.0, d.h * 1.1, DISC,
@@ -1580,12 +1612,40 @@ export function createRenderer(canvas) {
     if (pal.ceil > 0.05) {
       for (const [px2, py2, pr, pg, pb] of PENDANTS) {
         if (!inView(px2 - 1, py2 - 1.6, 2, 2.6, 1)) continue;
-        // cord rising north, shade, warm bulb
-        glowW(px2 - 0.018, py2 - 1.05, 0.036, 0.85, WHITE, 0.16, 0.14, 0.12, 0.85);
-        quadW(px2 - 0.30, py2 - 0.30, 0.60, 0.30, DISC, 0.20, 0.18, 0.16, 0.96);
-        glowW(px2 - 0.34, py2 - 0.34, 0.68, 0.44, DISC, pr, pg, pb, 0.30 * pal.ceil);
-        glowW(px2 - 0.09, py2 - 0.13, 0.18, 0.18, DOT, 1.0, 0.90, 0.70,
-          Math.min(1, 0.55 * pal.ceil));
+        // wave100: readable dome pendant (was a thin pole + dot):
+        // short cord, bronze dome seen from above, warm inner disc, bulb
+        glowW(px2 - 0.03, py2 - 0.92, 0.06, 0.62, WHITE, 0.16, 0.14, 0.12, 0.9);
+        glowW(px2 - 0.58, py2 - 0.48, 1.16, 0.86, DISC, pr, pg, pb, 0.38 * pal.ceil);
+        quadW(px2 - 0.34, py2 - 0.30, 0.68, 0.50, DISC, 0.38, 0.29, 0.18, 0.98);
+        quadW(px2 - 0.27, py2 - 0.24, 0.54, 0.40, DISC, 0.62, 0.47, 0.27, 0.98);
+        glowW(px2 - 0.20, py2 - 0.17, 0.40, 0.30, DISC, pr, pg, pb,
+          Math.min(1, 0.85 * pal.ceil));
+        glowW(px2 - 0.11, py2 - 0.13, 0.22, 0.22, DOT, 1.0, 0.92, 0.72,
+          Math.min(1, 0.95 * pal.ceil));
+      }
+    }
+    // wave100: cafe festoon bunting, visible by day, glowing at night
+    for (const [x1, y1, x2, y2] of [[36.6, 15.2, 47.6, 15.2], [36.6, 22.6, 47.6, 22.6]]) {
+      if (!inView(x1, y1 - 1, x2 - x1, 2.4, 1)) continue;
+      const cols = [[0.94,0.47,0.34],[0.96,0.71,0.25],[0.18,0.56,0.51],[0.71,0.35,0.48]];
+      let prevX = x1, prevY = y1;
+      for (let i = 0; i <= 26; i++) {
+        const t = i / 26, bx = lerp(x1, x2, t);
+        const by = lerp(y1, y2, t) + Math.sin(t * Math.PI) * 0.85;
+        if (i > 0) quadGradW([[prevX, prevY, 0.55], [bx, by, 0.55],
+          [bx, by + 0.035, 0.55], [prevX, prevY + 0.035, 0.55]], 0.25, 0.18, 0.12);
+        prevX = bx; prevY = by;
+        if (i % 2 === 0) { // pennant
+          const c = cols[(i / 2) % 4];
+          quadW(bx - 0.16, by, 0.32, 0.20, ROUNDED, c[0], c[1], c[2], 1);
+          quadW(bx - 0.10, by + 0.18, 0.20, 0.18, ROUNDED, c[0], c[1], c[2], 1);
+          quadW(bx - 0.045, by + 0.34, 0.09, 0.16, ROUNDED, c[0], c[1], c[2], 1);
+        } else { // bulb between pennants
+          glowW(bx - 0.17, by - 0.05, 0.34, 0.34, DISC, 1.0, 0.78, 0.42,
+            0.18 + 0.45 * pal.windowA);
+          glowW(bx - 0.06, by + 0.04, 0.12, 0.12, DOT, 1.0, 0.88, 0.62,
+            0.65 + 0.35 * pal.windowA);
+        }
       }
     }
     if (pal.windowA > 0.12) {

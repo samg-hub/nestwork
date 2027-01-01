@@ -53,7 +53,7 @@ const SYNC_CHANNELS = new Set([
   "tasks", "poll", "timer", "calendar", "notes", "board2", "game", "music", "locks", "ux-ping", "ux-focus", "ux-typing", "ux-wave", "ux-beacon",
 ]);
 // look field ranges (avatar-customizer contract)
-const LOOK_RANGES = { skin: 7, hairStyle: 9, hairColor: 11, body: 13, accessory: 8, extra: 5, facialHair: 4, expression: 4, outfitColor: 6, blush: 3 }; // mirror of web/gl/avatar.js
+const LOOK_RANGES = { skin: 7, hairStyle: 12, hairColor: 14, body: 16, accessory: 10, extra: 6, facialHair: 4, expression: 7, outfitColor: 9, blush: 5, eyeColor: 5 }; // mirror of web/gl/avatar.js
 const LOOK_FIELDS = Object.keys(LOOK_RANGES);
 const encoder = new TextEncoder();
 const byteLen = (s) => encoder.encode(s).length;
@@ -118,10 +118,10 @@ const cleanAvatar = (raw) => cleanInt(raw, 0, 7, 0);
 const cleanStatus = (raw) => cleanInt(raw, 0, 5, 0);
 const cleanDir = (raw, fallback) => cleanInt(raw, 0, 3, fallback);
 
-// Sanitize look: plain object or field array in LOOK_RANGES order (10 fields).
+// Sanitize look: plain object or field array in LOOK_RANGES order (11 fields).
 // Invalid/missing fields fall back to defaults (body defaults to avatar).
 function cleanLook(raw, avatar) {
-  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 13), accessory: 0, extra: 0, facialHair: 0, expression: 0, outfitColor: 0, blush: 0 };
+  const defaults = { skin: 1, hairStyle: 0, hairColor: 0, body: clamp(avatar | 0, 0, 16), accessory: 0, extra: 0, facialHair: 0, expression: 0, outfitColor: 0, blush: 0, eyeColor: 0 };
   let src = null;
   if (Array.isArray(raw)) {
     src = {};

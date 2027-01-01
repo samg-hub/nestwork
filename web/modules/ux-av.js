@@ -190,6 +190,63 @@ export function init(ctx = {}) {
   .ux-av-live-chip{bottom:calc(196px + env(safe-area-inset-bottom));font-size:12.5px}
 }
 @media(prefers-reduced-motion:reduce){.ux-av-ptt.ux-av-live{animation:none}.ux-av-ring{transition:none}}
+/* ---- wave100 E13-E16 ---- */
+/* E13 video tiles */
+#office #video-bar{gap:12px;padding:6px}
+#office #video-bar .tile{width:176px;height:124px;border-radius:20px;border:3px solid rgba(255,250,240,.65);
+  background:linear-gradient(150deg,#2a6b58,#123129);box-shadow:0 16px 38px rgba(10,30,24,.45)}
+#office #video-bar .tile.me{border-color:var(--gold,#e9c46a)}
+#office #video-bar .tile.ux-av-speaking{border-color:#2fbf71;box-shadow:0 0 0 4px rgba(47,191,113,.55),0 16px 38px rgba(10,30,24,.45)}
+#office #video-bar .tile .tile-name{left:0;right:0;bottom:0;border-radius:0;padding:16px 12px 8px;
+  font-size:13.5px;font-weight:900;background:linear-gradient(transparent,rgba(8,22,17,.88))}
+#office #video-bar .tile .tile-mic{top:8px;inset-inline-end:8px;width:32px;height:32px;font-size:15px;
+  background:#c0392b;border:2px solid rgba(255,255,255,.75)}
+#office #video-bar .tile.ux-av-mic-live .tile-mic{background:#1c9d5f}
+#office #video-bar .tile .tile-ph canvas{width:78px;height:78px}
+.ux-av-you-badge{position:absolute;top:8px;inset-inline-start:8px;z-index:2;background:var(--gold,#e9c46a);
+  color:#4a3510;font-size:10.5px;font-weight:900;letter-spacing:.05em;padding:3px 9px;border-radius:999px}
+.ux-av-spot-hint{position:absolute;bottom:36px;inset-inline-start:8px;z-index:2;background:rgba(8,22,17,.72);
+  color:#fff7ea;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px;opacity:0;transition:opacity .15s}
+#office #video-bar .tile:hover .ux-av-spot-hint{opacity:1}
+@media(hover:none){.ux-av-spot-hint{opacity:.92}}
+@media(max-width:760px){
+  #office #video-bar .tile{width:128px;height:94px;border-radius:16px}
+  #office #video-bar .tile .tile-name{font-size:12px;padding:12px 9px 6px}
+  .ux-av-spot-hint{display:none}
+}
+/* E14 mic/cam key badges + state colors */
+#mic-btn,#cam-btn{position:relative}
+.ux-av-key{position:absolute;top:-7px;inset-inline-end:-4px;z-index:3;min-width:20px;height:20px;padding:0 5px;
+  display:grid;place-items:center;border-radius:7px;background:#fff7ea;color:#173f35;
+  font-size:11px;font-weight:900;box-shadow:0 3px 8px rgba(0,0,0,.35);pointer-events:none}
+#controls .ctl-btn.on .ctl-label{color:#b9f4d4}
+#controls .ctl-btn.off .ctl-label{opacity:.85}
+#mic-btn.on,#cam-btn.on{box-shadow:inset 0 0 0 2px rgba(47,191,113,.9)}
+/* E15 earshot roster */
+.ux-av-roster{width:224px;border:2px solid rgba(42,157,143,.35);border-radius:19px}
+.ux-av-roster-title{font-size:13.5px}
+.ux-av-roster-title::before{content:"🎧 "}
+.ux-av-roster-mic{padding:6px 9px;border-radius:10px;background:rgba(23,63,53,.08);font-weight:800}
+.ux-av-roster-mic.ux-av-live{background:#dff2e9;color:#14634a}
+.ux-av-roster-row{padding:4px 2px}
+.ux-av-bars{display:inline-flex;align-items:flex-end;gap:2px;flex:none;height:14px}
+.ux-av-bars i{width:4px;border-radius:2px;background:rgba(23,63,53,.18)}
+.ux-av-bars i:nth-child(1){height:5px}.ux-av-bars i:nth-child(2){height:9px}.ux-av-bars i:nth-child(3){height:14px}
+.ux-av-bars i.on{background:#2a9d8f}
+.ux-av-bars[data-level="3"] i.on{background:#1c9d5f}
+/* E16 labeled voice-tools pill + descriptions */
+body #office .ux-av-toolbar .ux-av-toolbar-toggle{width:auto;height:48px;padding:0 16px;border-radius:999px;
+  gap:8px;font-size:13px;font-weight:900;color:#fff7ea}
+body #office .ux-av-toolbar .ux-av-toolbar-toggle span{display:inline}
+.ux-av-tool-desc{display:none}
+body #office .ux-av-toolbar.ux-av-open{width:min(252px,calc(100vw - 24px))}
+body #office .ux-av-toolbar.ux-av-open .ux-av-tool{flex-wrap:wrap;row-gap:1px;padding:10px 12px}
+body #office .ux-av-toolbar.ux-av-open .ux-av-tool-desc{display:block;flex-basis:100%;
+  font-size:11px;font-weight:600;opacity:.78;padding-inline-start:24px;line-height:1.35;white-space:normal}
+@media(max-width:760px){
+  body #office .ux-av-toolbar .ux-av-toolbar-toggle{height:48px;padding:0 14px}
+  .ux-av-roster{width:190px}
+}
 `;
     document.head.appendChild(style);
 
@@ -309,6 +366,11 @@ export function init(ctx = {}) {
     toolbarToggle.title = "Voice and video tools";
     toolbarToggle.setAttribute("aria-label", "Voice and video tools");
     toolbarToggle.setAttribute("aria-expanded", "false");
+    // wave100 E16: one-line description under each voice tool.
+    const addDesc = (btn, text) => btn.appendChild(el("span", "ux-av-tool-desc", text));
+    addDesc(pttBtn, "Hold V (or this button) — mic only, never camera.");
+    addDesc(micTestBtn, "Private level check. Nobody can hear you.");
+    addDesc(camPrevBtn, "Private framing check. Nobody can see you.");
     toolbar.append(pttBtn, micTestBtn, camPrevBtn, toolbarToggle);
     root.appendChild(toolbar);
     const setToolbarOpen = (open) => {
@@ -441,7 +503,13 @@ export function init(ctx = {}) {
           name.title = r.name;
           const dist = el("span", "ux-av-roster-dist",
             r.dist == null ? "nearby" : (r.dist < 0.95 ? "right here" : r.dist.toFixed(1) + " m"));
-          li.append(dot, name, dist);
+          // wave100 E15: earshot signal bars (closer = more bars).
+          const level = r.dist == null ? 2 : r.dist < 1.6 ? 3 : r.dist < 3.2 ? 2 : 1;
+          const bars = el("span", "ux-av-bars");
+          bars.dataset.level = String(level);
+          bars.title = level === 3 ? "Very clear" : level === 2 ? "Clear" : "Faint — step closer";
+          for (let i = 0; i < 3; i++) bars.appendChild(el("i", i < level ? "on" : ""));
+          li.append(dot, name, bars, dist);
           rosterList.appendChild(li);
         }
         if (rows.length > 8) {
@@ -466,7 +534,40 @@ export function init(ctx = {}) {
         meterTrack.appendChild(meterFill);
         micBtn.append(ring, meterTrack);
       }
+      // wave100 E14: V / C key badges on the mic and camera buttons.
+      for (const [id, key] of [["mic-btn", "V"], ["cam-btn", "C"]]) {
+        const btn = byId(id);
+        if (btn && !btn.querySelector(".ux-av-key")) {
+          const badge = el("span", "ux-av-key", key);
+          badge.setAttribute("aria-hidden", "true");
+          btn.appendChild(badge);
+        }
+      }
     } catch (_) {}
+    // wave100 E13: tile state decoration (speaking ring, mic color, badges).
+    // Tiles are rebuilt by app.js, so this runs on tick and only touches
+    // classes / adds a badge once per tile node.
+    function decorateTiles() {
+      try {
+        const bar = byId("video-bar");
+        if (!bar) return;
+        for (const tile of bar.querySelectorAll(".tile")) {
+          const mic = tile.querySelector(".tile-mic");
+          const live = !!mic && !/🔇|🚫/.test(mic.textContent || "");
+          tile.classList.toggle("ux-av-mic-live", live);
+          let speaking = false;
+          try { speaking = !!S.qualityByPeer?.get?.(tile.dataset.key)?.speaking; } catch (_) {}
+          if (tile.classList.contains("me")) speaking = !!rtc?.micOn && ownLevel > 0.07;
+          tile.classList.toggle("ux-av-speaking", speaking);
+          if (tile.classList.contains("me")) {
+            if (!tile.querySelector(".ux-av-you-badge"))
+              tile.appendChild(el("span", "ux-av-you-badge", "YOU"));
+          } else if (!tile.querySelector(".ux-av-spot-hint")) {
+            tile.appendChild(el("span", "ux-av-spot-hint", "Tap to spotlight"));
+          }
+        }
+      } catch (_) {}
+    }
     let ownMeter = null, ownMeterTrack = null, ownRaf = 0, ownLevel = 0;
     function bindOwnMeter() {
       try {
@@ -842,11 +943,12 @@ export function init(ctx = {}) {
       ctx.on?.("tick", (scene) => {
         lastScene = scene || lastScene;
         renderRoster(lastScene);
+        decorateTiles();
         bindOwnMeter();
         kickOwnLoop();
         syncControlsViewport();
       });
-      ctx.on?.("join", () => { renderRoster(lastScene); kickOwnLoop(); syncControlsViewport(); });
+      ctx.on?.("join", () => { renderRoster(lastScene); decorateTiles(); kickOwnLoop(); syncControlsViewport(); });
     } catch (_) {}
     renderRoster(null);
     pttPaint();

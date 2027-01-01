@@ -78,29 +78,30 @@ function lsSet(key, value) {
 
 const CSS = `
 .ux-nav-menu[hidden],.ux-nav-cam[hidden],.ux-nav-tip[hidden]{display:none!important}
-.ux-nav-menu{position:fixed;right:66px;top:calc(58px + env(safe-area-inset-top));z-index:36;
-  width:min(300px,calc(100vw - 84px));max-height:min(calc(100dvh - 380px),620px);display:flex;flex-direction:column;
-  background:var(--glass,rgba(255,250,240,.95));border-radius:18px;
-  box-shadow:var(--shadow,0 14px 36px rgba(0,0,0,.25));padding:14px;font:inherit;
+.ux-nav-menu{position:fixed;right:calc(84px + env(safe-area-inset-right));top:calc(76px + env(safe-area-inset-top));z-index:36;
+  width:min(344px,calc(100vw - 108px));max-height:calc(100dvh - 196px);display:flex;flex-direction:column;
+  background:var(--glass,rgba(255,250,240,.95));border-radius:22px;border:1px solid rgba(23,63,53,.14);
+  backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);
+  box-shadow:var(--shadow,0 14px 36px rgba(0,0,0,.25));padding:18px;font:inherit;
   animation:ux-nav-rise .2s ease}
 @keyframes ux-nav-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .ux-nav-menu-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.ux-nav-menu-head h2{margin:0;font-size:16px;font-weight:900;color:var(--teal,#173f35)}
+.ux-nav-menu-head h2{margin:0;font-size:17.5px;letter-spacing:-.015em;font-weight:900;color:var(--teal,#173f35)}
 .ux-nav-menu-sub{margin:2px 0 10px;font-size:12.5px;color:var(--ink-soft,#5c6b64)}
-.ux-nav-close{width:30px;height:30px;flex:none;border-radius:50%;border:0;cursor:pointer;
+.ux-nav-close{width:44px;height:44px;font-size:15px;flex:none;border-radius:50%;border:0;cursor:pointer;
   background:rgba(23,63,53,.1);font-weight:800;color:var(--ink,#22302b)}
-.ux-nav-search{width:100%;box-sizing:border-box;padding:9px 13px;margin-bottom:8px;font:inherit;font-size:14px;
+.ux-nav-search{width:100%;box-sizing:border-box;min-height:50px;padding:12px 16px;margin-bottom:10px;font:inherit;font-size:15px;
   border:2px solid #e3d5ba;border-radius:999px;background:#fffdf7;color:#22302b;outline:none}
 .ux-nav-search:focus{border-color:var(--mint,#2a9d8f);box-shadow:0 0 0 4px rgba(42,157,143,.18)}
 .ux-nav-list{overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding-right:2px}
 .ux-nav-row{display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;text-align:left;
-  padding:8px 10px;border:0;border-radius:12px;background:transparent;cursor:pointer;font:inherit;
+  min-height:50px;padding:10px 12px;border:0;border-radius:14px;background:transparent;cursor:pointer;font:inherit;
   color:var(--ink,#22302b);transition:background .12s}
 .ux-nav-row:hover{background:rgba(42,157,143,.15)}
 .ux-nav-row.ux-nav-here{background:rgba(233,196,106,.4)}
 .ux-nav-dot{flex:none;width:12px;height:12px;border-radius:4px;border:1.5px solid rgba(23,63,53,.35)}
 .ux-nav-row-icon{flex:none;font-size:16px;line-height:1}
-.ux-nav-row-name{flex:1;min-width:0;font-size:14px;font-weight:700;overflow:hidden;
+.ux-nav-row-name{flex:1;min-width:0;font-size:14.5px;font-weight:700;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 .ux-nav-row-meta{flex:none;font-size:11.5px;font-weight:700;color:var(--ink-soft,#5c6b64);white-space:nowrap}
 .ux-nav-badge{flex:none;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;
@@ -109,24 +110,25 @@ const CSS = `
 .ux-nav-empty{padding:16px 8px;text-align:center;font-size:13px;color:var(--ink-soft,#5c6b64)}
 .ux-nav-menu-foot{margin-top:10px;padding-top:10px;border-top:1px solid rgba(23,63,53,.12);
   display:flex;flex-direction:column;gap:7px;font-size:12.5px;color:var(--ink-soft,#5c6b64)}
-.ux-nav-toggle{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;color:var(--ink,#22302b)}
-.ux-nav-toggle input{width:16px;height:16px;accent-color:var(--mint,#2a9d8f);cursor:pointer}
-.ux-nav-cam{position:fixed;right:72px;bottom:96px;z-index:16;display:flex;align-items:center;gap:2px;padding:4px;
-  border-radius:999px;background:var(--glass,rgba(255,250,240,.92));
+.ux-nav-toggle{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-weight:700;color:var(--ink,#22302b)}
+.ux-nav-toggle input{width:20px;height:20px;flex:none;accent-color:var(--mint,#2a9d8f);cursor:pointer}
+.ux-nav-cam{position:fixed;right:calc(84px + env(safe-area-inset-right));bottom:calc(100px + env(safe-area-inset-bottom));z-index:16;display:flex;align-items:center;gap:2px;padding:5px;
+  border-radius:999px;background:var(--glass-dark,rgba(19,52,43,.92));color:#fff7ea;border:1px solid rgba(255,250,240,.28);
+  backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
   box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18));font:inherit}
 .ux-nav-cam button{border:0;background:transparent;cursor:pointer;font:inherit;color:var(--ink,#22302b);
-  border-radius:999px;padding:5px 9px;font-size:12.5px;font-weight:800;white-space:nowrap;
+  border-radius:999px;min-height:44px;padding:10px 14px;font-size:13px;font-weight:800;white-space:nowrap;color:#fff7ea;
   transition:background .13s}
-.ux-nav-cam button:hover{background:rgba(42,157,143,.16)}
-.ux-nav-zoom-pct{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+.ux-nav-cam button:hover{background:rgba(255,250,240,.18)}
+.ux-nav-zoom-pct{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
 .ux-nav-edge-layer{position:fixed;inset:0;z-index:13;pointer-events:none;overflow:hidden}
 .ux-nav-edge{position:absolute;left:0;top:0;pointer-events:auto;display:inline-flex;align-items:center;gap:6px;
-  max-width:180px;padding:5px 11px 5px 8px;border:0;border-radius:999px;cursor:pointer;font:inherit;
-  font-size:12px;font-weight:800;color:#fff7ea;background:rgba(23,42,36,.85);
+  max-width:200px;min-height:38px;padding:7px 14px 7px 10px;border:0;border-radius:999px;cursor:pointer;font:inherit;
+  font-size:13px;font-weight:800;color:#fff7ea;background:rgba(19,52,43,.92);border:1px solid rgba(255,250,240,.3);
   box-shadow:0 4px 14px rgba(0,0,0,.3);transition:transform .28s ease;will-change:transform}
 .ux-nav-edge:hover{background:rgba(31,92,77,.95)}
-.ux-nav-arrow{display:inline-block;font-size:11px;color:var(--gold,#e9c46a);transition:transform .28s ease}
-.ux-nav-edge-dot{flex:none;width:9px;height:9px;border-radius:50%;border:1.5px solid rgba(255,255,255,.75)}
+.ux-nav-arrow{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;flex:none;font-size:12px;color:#173f35;background:var(--gold,#e9c46a);transition:transform .28s ease}
+.ux-nav-edge-dot{flex:none;width:12px;height:12px;border-radius:50%;border:1.5px solid rgba(255,255,255,.75)}
 .ux-nav-edge-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ux-nav-edge-dist{flex:none;opacity:.75;font-weight:700;font-variant-numeric:tabular-nums}
 .ux-nav-tip{position:fixed;z-index:46;pointer-events:none;padding:5px 11px;border-radius:999px;
@@ -158,8 +160,8 @@ const CSS = `
     clip:rect(0 0 0 0);white-space:nowrap}
   #topbar .icon-btn{width:40px;height:40px;font-size:16px;flex:none}
   .ux-nav-top-toggle{position:fixed;z-index:22;display:inline-flex;align-items:center;gap:6px;
-    left:calc(96px + env(safe-area-inset-left));top:calc(58px + env(safe-area-inset-top));
-    height:40px;padding:0 14px;border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
+    left:calc(8px + env(safe-area-inset-left));top:calc(64px + env(safe-area-inset-top));
+    height:44px;padding:0 16px;font-size:13px;border:0;border-radius:999px;cursor:pointer;white-space:nowrap;
     background:var(--glass-dark,#173f35);color:#fff7ea;font:inherit;font-size:12.5px;font-weight:800;
     box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.18))}
   .ux-nav-top-toggle[hidden]{display:none!important}
@@ -172,7 +174,7 @@ const CSS = `
      rail on the right; nothing overlaps and the centre stays visible. */
   body.ux-nav-top-open   body.ux-nav-top-open .ux-av-roster{top:calc(86px + env(safe-area-inset-top));
     inset-inline-start:calc(96px + env(safe-area-inset-left))}
-  .ux-nav-menu{right:8px;left:8px;width:auto;top:calc(52px + env(safe-area-inset-top))}
+  .ux-nav-menu{right:calc(8px + env(safe-area-inset-right));left:calc(8px + env(safe-area-inset-left));width:auto;top:calc(64px + env(safe-area-inset-top));max-height:calc(100dvh - 158px);border-radius:23px;padding:16px}
   }
 @media(max-width:760px) and (orientation:landscape) and (max-height:500px){
   /* Landscape: the expanded roster moves right of the video column. */

@@ -127,6 +127,54 @@ const CSS = `
   #login .login-sub{margin-bottom:14px}
   .ux-entry-quick{margin-top:16px}
 }
+/* ---- wave100 E1-E4: tour stepper, shuffle, readiness, privacy pills ---- */
+.ux-entry-privacy{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:10px 0 4px}
+.ux-entry-privacy span{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:999px;
+  background:#e2f2ec;border:1.5px solid rgba(42,157,143,.4);color:var(--teal,#173f35);
+  font-size:12px;font-weight:800;line-height:1.2}
+.ux-entry-privacy b{background:var(--teal,#173f35);color:#fff7ea;border-radius:5px;padding:0 6px;font-size:11px}
+#login .login-hint{display:none}
+.ux-entry-avatar-row{display:flex;align-items:center;gap:10px}
+.ux-entry-avatar-row .field-label{flex:1}
+.ux-entry-shuffle{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:7px 14px;
+  border-radius:999px;background:var(--gold,#e9c46a);color:#4a3510;font-weight:900;font-size:13px;
+  box-shadow:0 4px 12px rgba(20,40,32,.18);transition:transform .12s}
+.ux-entry-shuffle:hover{transform:translateY(-1px) rotate(-1deg)}
+.ux-entry-shuffle:active{transform:scale(.96)}
+.ux-entry-ready{display:flex;gap:6px;margin:14px 0 8px}
+.ux-entry-ready span{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;
+  padding:8px 4px;border-radius:12px;background:rgba(23,63,53,.07);color:var(--ink-soft,#5a6b63);
+  font-size:12px;font-weight:800;text-align:center;transition:all .15s}
+.ux-entry-ready span i{font-style:normal;width:18px;height:18px;flex:none;display:grid;place-items:center;
+  border-radius:50%;background:rgba(23,63,53,.15);font-size:11px}
+.ux-entry-ready span[data-ok="1"]{background:#dff2e9;color:#14634a}
+.ux-entry-ready span[data-ok="1"] i{background:var(--mint,#2a9d8f);color:#fff}
+#join-btn.ux-entry-join-ready{box-shadow:0 10px 28px rgba(42,157,143,.55),0 0 0 3px rgba(233,196,106,.8)}
+.ux-entry-tour{margin:18px 0 2px;padding:16px;border-radius:20px;text-align:start;color:#fff7ea;
+  background:linear-gradient(140deg,#123129,#1f5c4d 72%,#2a9d8f);box-shadow:0 14px 34px rgba(20,40,32,.3);
+  animation:ux-entry-pop .25s ease}
+.ux-entry-tour-head{display:flex;align-items:center;gap:8px}
+.ux-entry-tour-head b{flex:1;font-size:15px}
+.ux-entry-tour-count{font-size:11.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+.ux-entry-tour-skip{min-height:36px;padding:5px 12px;border-radius:999px;background:rgba(255,247,234,.16);
+  color:#fff7ea;font-weight:800;font-size:12.5px}
+.ux-entry-tour-body{display:flex;gap:13px;align-items:flex-start;margin:12px 0 4px;min-height:64px}
+.ux-entry-tour-icon{font-size:34px;line-height:1;flex:none;width:58px;height:58px;display:grid;place-items:center;
+  border-radius:17px;background:rgba(255,247,234,.14)}
+.ux-entry-tour-body h3{margin:1px 0 4px;font-size:16.5px}
+.ux-entry-tour-body p{margin:0;font-size:13.5px;line-height:1.55;color:rgba(255,247,234,.88)}
+.ux-entry-tour-body kbd{background:#fff7ea;color:#173f35;border-radius:6px;padding:0 7px;font-weight:900;font-family:inherit}
+.ux-entry-tour-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
+.ux-entry-tour-dots{display:flex;gap:6px;flex:1}
+.ux-entry-tour-dots i{width:9px;height:9px;border-radius:50%;background:rgba(255,247,234,.35);transition:all .15s}
+.ux-entry-tour-dots i.on{width:26px;border-radius:99px;background:var(--gold,#e9c46a)}
+.ux-entry-tour-nav{min-height:44px;padding:9px 18px;border-radius:999px;font-weight:900;font-size:14px;
+  background:rgba(255,247,234,.16);color:#fff7ea}
+.ux-entry-tour-next{background:var(--gold,#e9c46a);color:#4a3510;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.ux-entry-tour-nav:disabled{opacity:.4}
+.ux-entry-tour-replay{display:block;margin:14px auto 0;min-height:40px;padding:7px 16px;border-radius:999px;
+  background:rgba(23,63,53,.08);color:var(--teal,#173f35);font-weight:800;font-size:13px}
+@media (prefers-reduced-motion:reduce){.ux-entry-tour{animation:none}.ux-entry-shuffle:hover{transform:none}}
 `;
 
 let booted = false;
@@ -585,7 +633,150 @@ function build(ctx) {
     byId("recent-rooms")?.addEventListener("click", refreshSoon);
   } catch (_) {}
 
-  refreshAll = () => { updatePreview(); updateHints(); };
+  // ---------- wave100 E1-E4 ----------
+  const mk = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  try {
+    // E4. Privacy pills under the subtitle (replace the plain hint line).
+    const sub = form.parentNode?.querySelector(".login-sub");
+    if (sub && !form.parentNode.querySelector(".ux-entry-privacy")) {
+      const pills = mk("div", "ux-entry-privacy");
+      pills.setAttribute("aria-label", "Microphone and camera privacy");
+      const pill = (html) => { const s = mk("span"); s.innerHTML = html; return s; };
+      pills.append(
+        pill("🔒 Mic off until you enable it"),
+        pill("📷 Camera off by default"),
+        pill("Hold <b>V</b> = mic only, never camera"),
+      );
+      sub.after(pills);
+    }
+    // E2. Shuffle-my-look button beside the avatar label.
+    const avatarLabel = byId("avatar-label");
+    if (avatarLabel && picker && !form.querySelector(".ux-entry-shuffle")) {
+      const row = mk("div", "ux-entry-avatar-row");
+      avatarLabel.before(row);
+      row.appendChild(avatarLabel);
+      const shuffle = mk("button", "ux-entry-shuffle", "🎲 Shuffle look");
+      shuffle.type = "button";
+      shuffle.title = "Pick a random avatar";
+      shuffle.addEventListener("click", () => {
+        try {
+          const opts = [...picker.querySelectorAll(".avatar-opt")];
+          if (!opts.length) return;
+          let next = Math.floor(Math.random() * opts.length);
+          if (opts.length > 1 && opts[next].classList.contains("selected")) next = (next + 1) % opts.length;
+          opts[next].click();
+          setTimeout(() => { updatePreview(); updateReady(); }, 0);
+        } catch (_) {}
+      });
+      row.appendChild(shuffle);
+    }
+    // E3. Readiness checklist above the join button.
+    let readyEls = null;
+    if (joinBtn && !form.querySelector(".ux-entry-ready")) {
+      const ready = mk("div", "ux-entry-ready");
+      ready.setAttribute("aria-label", "Ready to join checklist");
+      readyEls = ["Name", "Avatar", "Title"].map((label) => {
+        const s = mk("span");
+        s.append(mk("i", null, "…"), document.createTextNode(label));
+        ready.appendChild(s);
+        return s;
+      });
+      joinBtn.before(ready);
+    }
+    var updateReady = () => {
+      try {
+        if (!readyEls) return;
+        const states = [
+          (nameInput.value || "").trim().length > 0,
+          true, // an avatar is always selected
+          (titleInput?.value || "").trim().length > 0,
+        ];
+        const labels = ["Name set", "Avatar picked", states[2] ? "Title set" : "Title optional"];
+        readyEls.forEach((s, i) => {
+          s.dataset.ok = states[i] ? "1" : "0";
+          s.firstChild.textContent = states[i] ? "✓" : "…";
+          s.lastChild.textContent = labels[i];
+        });
+        joinBtn?.classList.toggle("ux-entry-join-ready", states[0]);
+      } catch (_) {}
+    };
+    nameInput.addEventListener("input", updateReady);
+    titleInput?.addEventListener("input", updateReady);
+    picker?.addEventListener("click", () => setTimeout(updateReady, 0));
+    updateReady();
+
+    // E1. "First 60 seconds" guided tour stepper (after the form).
+    const TOUR_KEY = "nestwork-ux-tour60";
+    const TOUR = [
+      ["🚶", "Walk to people", "Use WASD, arrow keys, tap, or click anywhere. Voice gets louder as you step closer."],
+      ["🎙️", "Hold V to talk", "Hold <kbd>V</kbd> for push-to-talk — microphone only, it never turns your camera on."],
+      ["📷", "Camera is your choice", "Press <kbd>C</kbd> or the Camera button only when you want to be seen."],
+      ["💬", "Chat, react, wave", "Open Chat for Everyone / Nearby / Private, react to messages, and wave from the People list."],
+    ];
+    const tourHost = form.parentNode;
+    if (tourHost && !tourHost.querySelector(".ux-entry-tour,.ux-entry-tour-replay")) {
+      const buildTour = () => {
+        tourHost.querySelector(".ux-entry-tour-replay")?.remove();
+        let step = 0;
+        const card = mk("section", "ux-entry-tour");
+        card.setAttribute("aria-label", "First 60 seconds tour");
+        const head = mk("div", "ux-entry-tour-head");
+        const count = mk("span", "ux-entry-tour-count");
+        const skip = mk("button", "ux-entry-tour-skip", "Skip tour");
+        skip.type = "button";
+        head.append(mk("b", null, "⚡ Your first 60 seconds"), count, skip);
+        const body = mk("div", "ux-entry-tour-body");
+        const icon = mk("div", "ux-entry-tour-icon");
+        icon.setAttribute("aria-hidden", "true");
+        const texts = mk("div");
+        const h = mk("h3"), p = mk("p");
+        texts.append(h, p);
+        body.append(icon, texts);
+        const foot = mk("div", "ux-entry-tour-foot");
+        const dots = mk("div", "ux-entry-tour-dots");
+        const dotEls = TOUR.map(() => { const d = mk("i"); dots.appendChild(d); return d; });
+        const back = mk("button", "ux-entry-tour-nav", "Back");
+        back.type = "button";
+        const next = mk("button", "ux-entry-tour-nav ux-entry-tour-next", "Next");
+        next.type = "button";
+        foot.append(dots, back, next);
+        card.append(head, body, foot);
+        const render = () => {
+          const [ic, title, text] = TOUR[step];
+          icon.textContent = ic;
+          h.textContent = title;
+          p.innerHTML = text;
+          count.textContent = `Step ${step + 1} of ${TOUR.length}`;
+          dotEls.forEach((d, i) => d.classList.toggle("on", i === step));
+          back.disabled = step === 0;
+          next.textContent = step === TOUR.length - 1 ? "Done ✓" : "Next →";
+        };
+        const finish = () => { lsSet(TOUR_KEY, "done"); card.remove(); addReplay(); };
+        skip.addEventListener("click", finish);
+        back.addEventListener("click", () => { if (step > 0) { step--; render(); } });
+        next.addEventListener("click", () => { if (step < TOUR.length - 1) { step++; render(); } else finish(); });
+        render();
+        const hint = tourHost.querySelector(".login-hint");
+        if (hint) tourHost.insertBefore(card, hint); else tourHost.appendChild(card);
+      };
+      const addReplay = () => {
+        if (tourHost.querySelector(".ux-entry-tour-replay")) return;
+        const replay = mk("button", "ux-entry-tour-replay", "⚡ Replay the 60-second tour");
+        replay.type = "button";
+        replay.addEventListener("click", buildTour);
+        const hint = tourHost.querySelector(".login-hint");
+        if (hint) tourHost.insertBefore(replay, hint); else tourHost.appendChild(replay);
+      };
+      if (lsGet(TOUR_KEY) === "done") addReplay(); else buildTour();
+    }
+  } catch (_) {}
+
+  refreshAll = () => { updatePreview(); updateHints(); try { updateReady(); } catch (_) {} };
   updatePreview();
   updateHints();
   return { refresh: refreshAll };

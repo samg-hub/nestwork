@@ -393,10 +393,13 @@ export function renderBgBoard(state, opts = {}) {
     const cls = ["hg-bg-point", top ? "top" : "bottom", dark ? "dark" : "light",
       legalTo.has(point) ? "dest" : "", legalFrom.has(point) ? "src" : "",
       opts.selected === point ? "sel" : ""].join(" ");
+    const destDice = [...new Set(legal.filter((m) =>
+      (opts.selected == null || m.from === opts.selected) && m.to === point).map((m) => m.die))];
     points += `<button type="button" class="${cls}" data-bg-point="${point}"
       style="left:${x - w / 2}%;width:${w}%"
-      aria-label="Point ${point + 1}${isHome0 ? " (cream home)" : isHome1 ? " (walnut home)" : ""}">
-      <span class="hg-bg-tri"></span><span class="hg-bg-num">${point + 1}</span></button>`;
+      aria-label="Point ${point + 1}${isHome0 ? " (cream home)" : isHome1 ? " (walnut home)" : ""}${destDice.length ? `, move here with die ${destDice.join(" or ")}` : ""}">
+      <span class="hg-bg-tri"></span><span class="hg-bg-num">${point + 1}</span>
+      ${destDice.length ? `<span class="hg-bg-dest-badge">${destDice.join("/")}</span>` : ""}</button>`;
   }
   // Checkers
   let checkers = "";
@@ -417,7 +420,7 @@ export function renderBgBoard(state, opts = {}) {
         const from = checkerXY(last.from, Math.min(prevCount, 5) - 1, prevCount, flip);
         slide = `--dx:${(from.x - x).toFixed(2)}cqw;--dy:${((from.y - y) * 0.78).toFixed(2)}cqw;`;
       }
-      checkers += `<span class="hg-bg-checker p${player}${isLast ? " last" : ""}${legalFrom.has(point) && opts.myTurn && player === state.turn ? " movable" : ""}"
+      checkers += `<span class="hg-bg-checker p${player}${isLast ? " last" : ""}${opts.selected === point && player === state.turn ? " sel" : ""}${legalFrom.has(point) && opts.myTurn && player === state.turn ? " movable" : ""}"
         style="left:${x}%;top:${y}%;${slide}" aria-hidden="true">${isTop && count > 5 ? `<b>${count}</b>` : ""}</span>`;
     }
   }
@@ -432,7 +435,7 @@ export function renderBgBoard(state, opts = {}) {
         style="left:${(6.5 / BG_COLS) * 100}%;top:${y}%" aria-hidden="true">${i === Math.min(n, 5) - 1 && n > 5 ? `<b>${n}</b>` : ""}</span>`;
     }
   });
-  const barBtn = `<button type="button" class="hg-bg-bar${legalFrom.has(-1) ? " src" : ""}${opts.selected === -1 ? " sel" : ""}"
+  const barBtn = `<button type="button" class="hg-bg-bar${legalFrom.has(-1) ? " src" : ""}${opts.selected === -1 ? " sel" : ""}${state.bar[0] || state.bar[1] ? " has-bar" : ""}"
     data-bg-point="-1" style="left:${(6 / BG_COLS) * 100}%;width:${100 / BG_COLS}%"
     aria-label="Bar: cream ${state.bar[0]}, walnut ${state.bar[1]}"><span>BAR</span></button>`;
   // Borne-off trays on the right edge, one per player.
@@ -447,8 +450,16 @@ export function renderBgBoard(state, opts = {}) {
       aria-label="${BG_PLAYERS[player].name} borne off: ${n} of 15${canOff ? ", tap to bear off" : ""}">
       <span class="hg-bg-tray-pips">${pips}</span><b>${n}/15</b></button>`;
   };
+  let burst = "";
+  if (last && last.hit && last.to >= 0 && last.to <= 23) {
+    const { x, y } = checkerXY(last.to, Math.min(Math.abs(state.points[last.to]) || 1, 5) - 1,
+      Math.abs(state.points[last.to]) || 1, flip);
+    burst = `<span class="hg-burst" aria-hidden="true" style="left:${x}%;top:${y}%"><i></i><i></i><b>⚔️</b></span>`;
+  }
+  const labels = `<span class="hg-bg-quad q-tl">OUTER</span><span class="hg-bg-quad q-tr">HOME</span>
+    <span class="hg-bg-quad q-bl">OUTER</span><span class="hg-bg-quad q-br">HOME 🏁</span>`;
   return `<div class="hg-bg-board" role="group" aria-label="Backgammon board">
-    <div class="hg-bg-field">${points}${barBtn}${bar}${checkers}</div>
+    <div class="hg-bg-field">${points}${labels}${barBtn}${bar}${checkers}${burst}</div>
     <div class="hg-bg-trays">${tray(flip ? 0 : 1)}${tray(flip ? 1 : 0)}</div>
   </div>`;
 }

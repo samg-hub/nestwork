@@ -31,12 +31,25 @@ body .hac-head h2:focus-visible{box-shadow:none!important}
 .hac-opt span{display:block;min-height:26px;line-height:1.15}
 .hac-close{border:0;background:#efe9e0;width:40px;height:40px;border-radius:12px;font-size:17px;cursor:pointer;color:#5a5266}
 .hac-stage{flex:none;border-radius:18px;padding:8px 8px 6px;text-align:center;position:relative;overflow:hidden;
-  background:radial-gradient(circle at 50% 88%,rgba(47,143,131,.20),transparent 62%),
-    linear-gradient(180deg,#d9efe9,#f3ead9 78%);box-shadow:0 6px 18px rgba(60,50,30,.14)}
-.hac-stage canvas{width:150px;height:200px;max-width:56vw}
-.hac-plate{display:inline-flex;align-items:center;gap:5px;max-width:88%;padding:3px 11px;border-radius:999px;
-  background:rgba(23,42,36,.85);color:#fff7ea;font-size:12.5px;font-weight:700;white-space:nowrap;
-  box-shadow:0 3px 10px rgba(0,0,0,.3);margin-top:-6px;position:relative}
+  background:
+    radial-gradient(circle at 84% 16%,rgba(255,209,102,.95) 0 26px,rgba(255,209,102,.35) 27px 44px,transparent 45px),
+    radial-gradient(ellipse 64px 20px at 16% 18%,rgba(255,255,255,.75) 55%,transparent 72%),
+    radial-gradient(ellipse 44px 16px at 24% 13%,rgba(255,255,255,.7) 55%,transparent 72%),
+    radial-gradient(ellipse 84px 22px at 68% 10%,rgba(255,255,255,.6) 55%,transparent 72%),
+    radial-gradient(ellipse 46% 13% at 50% 82%,rgba(47,143,131,.34),transparent 70%),
+    radial-gradient(ellipse 62% 17% at 50% 84%,rgba(47,143,131,.16),transparent 72%),
+    linear-gradient(180deg,#bfe6da 0,#e6f2df 52%,#f3ead9 78%,#ecd9b8 100%);
+  box-shadow:0 6px 18px rgba(60,50,30,.14),inset 0 0 0 1.5px rgba(255,255,255,.55);
+  animation:hac-sky-drift 14s ease-in-out infinite alternate}
+@keyframes hac-sky-drift{from{background-position:0 0,0 0,0 0,0 0,0 0,0 0,0 0}
+  to{background-position:0 0,26px 4px,20px 3px,-30px 6px,0 0,0 0,0 0}}
+.hac-stage canvas{width:168px;height:224px;max-width:60vw;position:relative;z-index:1;
+  filter:drop-shadow(0 10px 10px rgba(70,50,20,.22))}
+.hac-plate{display:inline-flex;align-items:center;gap:6px;max-width:88%;padding:4px 12px;border-radius:999px;
+  background:linear-gradient(180deg,rgba(38,74,62,.94),rgba(18,40,33,.94));color:#fff7ea;
+  font-size:12.5px;font-weight:700;white-space:nowrap;border:1px solid rgba(255,233,180,.45);
+  box-shadow:0 4px 12px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.22);margin-top:-6px;position:relative;z-index:1}
+.hac-plate .hac-plate-title{background:rgba(255,247,234,.16);border-radius:999px;padding:1px 8px}
 .hac-plate .hac-dot{width:8px;height:8px;border-radius:50%;background:#3ecf6e;flex:none;
   box-shadow:0 0 0 2px rgba(255,255,255,.85)}
 .hac-plate .hac-plate-title{font-weight:500;opacity:.85;overflow:hidden;text-overflow:ellipsis}
@@ -44,7 +57,11 @@ body .hac-head h2:focus-visible{box-shadow:none!important}
 .hac-modes{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:6px 0 2px}
 .hac-modes button{border:1.5px solid #d8cfc0;background:#fff;border-radius:999px;padding:6px 12px;min-height:38px;
   font:inherit;font-size:13px;cursor:pointer;color:#5a5266}
-.hac-modes button.hac-sel{background:#2f8f83;border-color:#2f8f83;color:#fff;font-weight:700}
+.hac-modes button.hac-sel{background:linear-gradient(180deg,#37a894,#247a6c);border-color:#247a6c;color:#fff;
+  font-weight:700;box-shadow:0 4px 10px rgba(36,122,108,.35)}
+.hac-shuffle{border:1.5px solid #d8cfc0;background:#fff;color:#2f8f83;font:inherit;font-size:11.5px;
+  font-weight:700;border-radius:999px;padding:3px 10px;min-height:28px;cursor:pointer;vertical-align:2px;margin-left:6px}
+.hac-shuffle:hover{border-color:#2f8f83;background:#e9f5f2}
 .hac-facing{display:flex;gap:4px;justify-content:center;padding:4px 0 6px}
 .hac-facing button{border:0;background:transparent;font:inherit;font-size:12px;color:#8a8199;cursor:pointer;
   padding:4px 9px;min-height:38px;border-radius:999px}
@@ -54,17 +71,19 @@ body .hac-head h2:focus-visible{box-shadow:none!important}
 .hac-preset{flex:none;border:2px solid #e6ded0;background:#fff;border-radius:14px;padding:4px 6px 3px;cursor:pointer;
   font:inherit;font-size:11px;color:#5a5266;display:flex;flex-direction:column;align-items:center;gap:0}
 .hac-preset canvas{width:42px;height:56px;pointer-events:none}
-.hac-preset:hover{border-color:#2f8f83}
+.hac-preset{transition:transform .16s,border-color .16s,box-shadow .16s}
+.hac-preset:hover{border-color:#2f8f83;transform:translateY(-3px);box-shadow:0 8px 16px rgba(60,50,30,.16)}
 .hac-tabs{display:flex;gap:6px;flex:none;padding:8px 0 2px}
 .hac-tab{flex:1;border:0;background:#efe9e0;color:#5a5266;font:inherit;font-size:13.5px;font-weight:600;
   padding:10px 4px;min-height:42px;border-radius:12px;cursor:pointer}
-.hac-tab[aria-selected="true"]{background:#2f8f83;color:#fff}
+.hac-tab[aria-selected="true"]{background:linear-gradient(180deg,#37a894,#247a6c);color:#fff;
+  box-shadow:0 4px 10px rgba(36,122,108,.3)}
 .hac-scroll{overflow-y:auto;overscroll-behavior:contain;flex:1;padding-bottom:14px;scrollbar-width:thin}
 .hac-sec{margin-top:16px}
 .hac-sec h3{font-size:14.5px;margin:0 0 8px;color:#4a4358}
 .hac-sec h3 .hac-sec-val{font-weight:500;color:#2f8f83}
-.hac-swatches{display:grid;grid-template-columns:repeat(8,44px);gap:7px}
-.hac-swatch{width:44px;height:44px;border-radius:50%;border:2px solid rgba(0,0,0,.14);cursor:pointer;padding:0;position:relative}
+.hac-swatches{display:grid;grid-template-columns:repeat(8,42px);gap:6px}
+.hac-swatch{width:42px;height:42px;border-radius:50%;border:2px solid rgba(0,0,0,.14);cursor:pointer;padding:0;position:relative}
 .hac-swatch.hac-sel{border-color:#2f8f83;box-shadow:0 0 0 3px #fff,0 0 0 5.5px #2f8f83}
 .hac-swatch.hac-sel::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;
   color:#fff;font-size:19px;font-weight:800;text-shadow:0 1px 3px rgba(0,0,0,.65)}
@@ -122,7 +141,7 @@ html[data-theme="dark"] .hac-readout{color:#a99fc0}
   .hac-backdrop{align-items:flex-end}
   .hac-panel{width:100vw;height:min(94dvh,820px);border-radius:22px 22px 0 0;transform:translateY(28px);
     padding:12px 14px 0}
-  .hac-stage canvas{width:100px;height:133px}
+  .hac-stage canvas{width:112px;height:149px}
   .hac-modes{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
   .hac-modes::-webkit-scrollbar{display:none}
   .hac-modes button{padding:6px 10px;font-size:12.5px;flex:none}
@@ -131,20 +150,32 @@ html[data-theme="dark"] .hac-readout{color:#a99fc0}
   .hac-grid{grid-template-columns:repeat(auto-fill,minmax(62px,1fr))}
 }
 @media (prefers-reduced-motion:reduce){
-  .hac-backdrop,.hac-panel{transition:none}
+  .hac-backdrop,.hac-panel,.hac-preset{transition:none}
+  .hac-stage{animation:none}
 }
 /* ---- Nameplate polish (in-world labels owned by app.js/style.css) ---- */
-body .label .nametag{backdrop-filter:blur(4px);border:1px solid rgba(255,247,234,.28);
-  max-width:min(220px,60vw);text-shadow:0 1px 2px rgba(0,0,0,.45)}
-body .label .nametag .p-title{font-weight:500;opacity:.85;overflow:hidden;text-overflow:ellipsis}
+body .label .nametag{backdrop-filter:blur(5px);
+  background:linear-gradient(180deg,rgba(34,66,56,.92),rgba(15,36,29,.92))!important;
+  border:1px solid rgba(255,233,180,.38);border-radius:999px;
+  box-shadow:0 4px 12px rgba(10,25,20,.38),inset 0 1px 0 rgba(255,255,255,.2);
+  max-width:min(230px,62vw);text-shadow:0 1px 2px rgba(0,0,0,.45)}
+body .label.me .nametag{background:linear-gradient(180deg,rgba(47,143,131,.96),rgba(31,92,77,.96))!important;
+  border-color:rgba(233,196,106,.85)}
+body .label .nametag .p-title{font-weight:500;opacity:.92;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(255,247,234,.16);border-radius:999px;padding:0 7px}
 body .label .st-dot{box-shadow:0 0 0 2px rgba(255,255,255,.9)}
 body .label .st-1,body .label .st-2{animation:hac-status-pulse 1.6s ease-in-out infinite}
 @keyframes hac-status-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.35)}}
 body .label.speaking .nametag{animation:hac-speaking-ring 1.1s ease-out infinite}
+body .label.speaking .nametag::before{content:"";width:15px;height:11px;flex:none;border-radius:2px;
+  background:repeating-linear-gradient(90deg,#3ecf6e 0 3px,transparent 3px 6px);
+  transform-origin:center;animation:hac-eq .55s ease-in-out infinite alternate}
+@keyframes hac-eq{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
 @keyframes hac-speaking-ring{
-  0%{box-shadow:0 0 0 0 rgba(62,207,110,.55)}
-  100%{box-shadow:0 0 0 9px rgba(62,207,110,0)}}
-body .label.hac-typing .nametag::after{content:"•••";letter-spacing:2px;color:#9fe8d8;
+  0%{box-shadow:0 0 0 0 rgba(62,207,110,.55),0 4px 12px rgba(10,25,20,.38)}
+  100%{box-shadow:0 0 0 9px rgba(62,207,110,0),0 4px 12px rgba(10,25,20,.38)}}
+body .label.hac-typing .nametag::after{content:"•••";letter-spacing:2px;color:#0f2a22;
+  background:#9fe8d8;border-radius:999px;padding:0 7px 2px;font-size:11px;line-height:1.2;
   animation:hac-typing-blink 1s steps(2,start) infinite}
 @keyframes hac-typing-blink{50%{opacity:.35}}
 @media (max-width:640px){
@@ -152,12 +183,13 @@ body .label.hac-typing .nametag::after{content:"•••";letter-spacing:2px;co
 }
 @media (prefers-reduced-motion:reduce){
   body .label .st-1,body .label .st-2,body .label.speaking .nametag,
+  body .label.speaking .nametag::before,
   body .label.hac-typing .nametag::after{animation:none}
 }
 `;
 
 const TABS = [
-  { id: 'face', label: 'Face', sections: [['skin', 'swatch'], ['expression', 'zoom'], ['blush', 'zoom'], ['facialHair', 'zoom']] },
+  { id: 'face', label: 'Face', sections: [['skin', 'swatch'], ['expression', 'zoom'], ['eyeColor', 'swatch'], ['blush', 'zoom'], ['facialHair', 'zoom']] },
   { id: 'hair', label: 'Hair', sections: [['hairStyle', 'zoom'], ['hairColor', 'swatch']] },
   { id: 'outfit', label: 'Outfit', sections: [['body', 'mini'], ['outfitColor', 'swatch']] },
   { id: 'extras', label: 'Extras', sections: [['accessory', 'zoom'], ['extra', 'zoom']] },
@@ -170,6 +202,9 @@ const PRESETS = [
   { label: 'Bookish', look: { skin: 6, hairStyle: 6, hairColor: 9, body: 10, accessory: 1, extra: 2, expression: 0, blush: 3 } },
   { label: 'Garden', look: { skin: 5, hairStyle: 1, hairColor: 11, body: 8, accessory: 5, extra: 4, expression: 1, outfitColor: 5 } },
   { label: 'Focus', look: { skin: 1, hairStyle: 4, hairColor: 8, body: 3, accessory: 3, expression: 2 } },
+  { label: 'Rainy day', look: { skin: 2, hairStyle: 10, hairColor: 12, body: 14, accessory: 9, extra: 6, expression: 5, blush: 4, eyeColor: 3 } },
+  { label: 'Royal', look: { skin: 6, hairStyle: 11, hairColor: 13, body: 15, accessory: 10, extra: 2, expression: 7, blush: 5, eyeColor: 4 } },
+  { label: 'Cozy', look: { skin: 4, hairStyle: 12, hairColor: 14, body: 16, accessory: 3, expression: 6, eyeColor: 2 } },
 ];
 
 function loadStored() {
@@ -309,6 +344,20 @@ export function initAvatarCustomizer(ctx = {}) {
     sec.className = 'hac-sec';
     const h = document.createElement('h3');
     h.innerHTML = `${opt.label} <span class="hac-sec-val"></span>`;
+    const shuffle = document.createElement('button');
+    shuffle.type = 'button';
+    shuffle.className = 'hac-shuffle';
+    shuffle.textContent = '⟳ Shuffle';
+    shuffle.setAttribute('aria-label', `Shuffle ${opt.label.toLowerCase()}`);
+    shuffle.addEventListener('click', () => {
+      const values = opt.values.map((v) => v.value).filter((v) => v !== look[key]);
+      pushHistory();
+      look = { ...look, [key]: values[Math.floor(Math.random() * values.length)] };
+      try { navigator.vibrate?.(8); } catch { /* no haptics */ }
+      refreshAll();
+      apply();
+    });
+    h.appendChild(shuffle);
     sec.appendChild(h);
     sectionHeads.set(key, h.querySelector('.hac-sec-val'));
     const wrap = document.createElement('div');
@@ -400,7 +449,9 @@ export function initAvatarCustomizer(ctx = {}) {
     }
     const labelOf = (key) => LOOK_OPTIONS[key].values.find((x) => x.value === look[key])?.label || '';
     readoutEl.textContent =
-      `${labelOf('hairStyle')} hair · ${labelOf('body')} · ${labelOf('expression')}`;
+      `${labelOf('hairStyle')} hair · ${labelOf('body')} · ${labelOf('expression')}` +
+      (look.accessory ? ` · ${labelOf('accessory')}` : '') +
+      ` · ${labelOf('eyeColor')} eyes`;
     plateName.textContent = (typeof ctx.me === 'function' && ctx.me()?.name) || 'You';
     plateTitle.textContent = title;
     countEl.textContent = `${title.length}/32`;
